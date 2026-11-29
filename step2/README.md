@@ -59,7 +59,8 @@ nalaz. Pri batch-u 1 stanje čini mali deo saobraćaja u poređenju sa težinama
 velikom batch-u stanje dominira (D3: oko 235 GB po koraku, naspram 55 GB težina), ali je tada
 toliko veliko (oko 118 GB) da ga nijedan SRAM ne može primiti. Čak i neograničeni State Fabric
 podiže D3 sa 179 na oko 405 tokena/s, a 512 MB SRAM-a samo na 180.
-**Stanje u BF16 umesto FP32 donosi više (D3: 179 → 288) nego 512 MB SRAM-a.** Zato je merenje
+**Stanje u 2 bajta (BF16 ili FP16) umesto FP32 donosi više (D3: 179 → 288) nego 512 MB SRAM-a.**
+Preliminarno merenje (`step1/STATE_PRECISION.md`) pokazuje da je FP16 za to bolji izbor od BF16. Zato je merenje
 tačnosti stanja u BF16 (i FP8) u koraku 1 sada prioritet, a uloga State Fabric-a mora da se
 preispita (vidi otvoreno pitanje Q-003 u `DECISIONS.md`).
 

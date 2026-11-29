@@ -14,7 +14,11 @@ GPU-u. Rezultati služe kao osnova za poređenje u koracima 2, 5 i 6 i kao ulaz 
    zbir slojeva iz tačke 1 treba da se slaže sa celim modelom.
 3. **`layers_ref.py`** — referentne implementacije slojeva u čistom PyTorch-u. Koriste se kao
    rezervni put i kao zlatni model ponašanja za kasnije korake.
-4. **`run_step1.sh`** — jedna skripta koja instalira sve, pokreće merenja i pakuje rezultate.
+4. **`state_precision.py`** — da li rekurentno stanje može da se čuva u BF16, FP16 ili FP8
+   umesto u FP32 (otvoreno pitanje Q-002). Sintetički deo radi na stvarnim dimenzijama bez
+   preuzimanja; drugi deo meri perpleksiju pravog Nemotron-H 8B (samo na GPU-u sa ≥ 40 GB).
+   Prvi, preliminarni rezultati sa procesora su u `STATE_PRECISION.md`.
+5. **`run_step1.sh`** — jedna skripta koja instalira sve, pokreće merenja i pakuje rezultate.
 
 ## Mašina
 
@@ -24,7 +28,7 @@ GPU-u. Rezultati služe kao osnova za poređenje u koracima 2, 5 i 6 i kao ulaz 
 | CPU / RAM | ≥ 16 jezgara, ≥ 64 GB | prevođenje mamba-ssm je zahtevno za CPU |
 | Disk | ≥ 100 GB | model 16 GB + keš paketa |
 | OS | Ubuntu 22.04 ili 24.04, CUDA drajver 12.4+ | većina provajdera nudi gotovu sliku „PyTorch + CUDA" |
-| Trajanje | procena: H100 30–90 min, RTX 4090/5090 25–60 min | najveći deo je instalacija; prevođenje mamba-ssm je ograničeno na 30 min |
+| Trajanje | procena: H100 45–110 min, RTX 4090/5090 25–60 min | najveći deo je instalacija; prevođenje mamba-ssm je ograničeno na 30 min; merenje stanja na modelu dodaje ~10–20 min na H100 (ograničeno na 45 min) |
 
 Gde se iznajmljuje (na sat, bez dugoročnog ugovora): Lambda, RunPod, Vast.ai, a u EU na primer
 Scaleway ili Nebius. Cene se menjaju svakodnevno, pa ih proveri na dan iznajmljivanja.

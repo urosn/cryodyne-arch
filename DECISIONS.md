@@ -42,7 +42,11 @@ Korak 2a pokazuje da od propusnosti zavisi gotovo sve; bez njega se gubi oko 25%
 Pitati dobavljače IP-a.
 
 **Q-002 · Preciznost rekurentnog stanja.** Da li BF16 (ili FP8) čuva tačnost? Stanje u BF16
-diže D3 sa 179 na 288 tokena/s, više od bilo kog povećanja SRAM-a. Meri se u koraku 1.
+diže D3 sa 179 na 288 tokena/s, više od bilo kog povećanja SRAM-a. Meri se u koraku 1
+(`step1/state_precision.py`).
+*Preliminarno (29. nov, sintetički, procesor):* FP16 stanje je oko 8 puta tačnije od BF16 uz iste
+2 bajta; jednostavno FP8 ne dolazi u obzir; Mamba-2 nagomilava grešku, delta-pravilo (GDN, KDA) ne.
+Konačno posle merenja PPL-a na Nemotron-H 8B. Detalji: `step1/STATE_PRECISION.md`.
 
 **Q-003 · Uloga State Fabric-a.** Korak 2a pokazuje da SRAM State Fabric na 22 nm skoro ne menja
 brzinu: pri batch-u 1 stanje je mali deo saobraćaja, a pri velikom batch-u ne staje u SRAM.
