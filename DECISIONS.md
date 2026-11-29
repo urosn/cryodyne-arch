@@ -1,0 +1,56 @@
+# CRYODYNE™ — istorija odluka
+
+Jedan unos po odluci: datum, odluka, obrazloženje, posledice. Odluka se ne menja tiho: ako se
+promeni, dodaje se novi unos koji se poziva na stari. Otvorena pitanja su na kraju.
+
+## Odluke
+
+**D-001 · 12. nov 2026 · Tehnološki čvor i put do silicijuma**
+Čvor 22/28 nm. MVP u tri stepenika: simulator → FPGA → MPW test čip.
+*Zašto:* pristupačna cena maski i MPW krugova za startap; zreli PDK-ovi.
+*Otvoreno uz to:* test čip na 130 nm kao jeftina prva provera i kasniji prelaz na napredniji čvor.
+
+**D-002 · 22. nov 2026 · Ciljni skup algoritama**
+Hibridi linearne rekurencije (Mamba-2, Gated DeltaNet, KDA) sa retkom softmax atencijom (GQA/MLA)
+i MoE-om. Opšta jedinica za rekurenciju, ne „Mamba-2 čip". Rezerva u programabilnom delu za
+operacije nad kodnim knjigama (NCM).
+*Zašto:* hibridi su glavni tok otvorenih modela; primitivi se brzo menjaju.
+*Izmenjeno:* deo o formatima brojeva zamenjen odlukom D-004.
+
+**D-003 · 23. nov 2026 · Prvi proizvod**
+Prva izlazi kartica za radne stanice; serverska kartica kasnije, od istog silicijuma
+(po uzoru na Tenstorrent Blackhole). Veze čip–čip postoje na čipu i kad ih jeftinija kartica ne izvodi.
+*Zašto:* preko kartice za radne stanice se razvija softver čipa; prodaja počinje ranije.
+*Zamenjuje:* ranije (12. nov) izabranu serversku karticu kao prvi proizvod.
+
+**D-004 · 29. nov 2026 · Bez BitNet/ternarnih i sub-1-bit formata**
+Primarni formati: FP8 i 4-bitni blok-formati (MXFP4, NVFP4); INT8 kao rezerva.
+Ternarni i sub-1-bit putevi se ne projektuju u prvoj generaciji.
+*Zašto:* ternarni modeli još nisu dokazani na velikoj skali; jedini stvarni nativni model je BitNet 2B.
+*Posledice:* oko 2.5 puta više bajtova težina po tokenu nego sa ternarnim formatom; kartica za
+radne stanice treba 48–64 GB umesto 32 GB; korak 4 modeluje MX dekompresiju i FP8/FP4 množače.
+*Zamenjuje:* ternarni format kao primarni iz D-002 (22–24. nov).
+
+**D-005 · 29. nov 2026 · Skup opterećenja v0.2**
+P6 (BitNet) izbačen; dodat P7 (grananje stanja: 8 grana iz zajedničkog prefiksa, za agente,
+world modele i spekulativno dekodiranje); formati P1, P2, P5 → MXFP4, D3 → FP8; osnovna kartica 48 GB.
+
+## Otvorena pitanja
+
+**Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
+Korak 2a pokazuje da od propusnosti zavisi gotovo sve; bez njega se gubi oko 25% brzine.
+Pitati dobavljače IP-a.
+
+**Q-002 · Preciznost rekurentnog stanja.** Da li BF16 (ili FP8) čuva tačnost? Stanje u BF16
+diže D3 sa 179 na 288 tokena/s, više od bilo kog povećanja SRAM-a. Meri se u koraku 1.
+
+**Q-003 · Uloga State Fabric-a.** Korak 2a pokazuje da SRAM State Fabric na 22 nm skoro ne menja
+brzinu: pri batch-u 1 stanje je mali deo saobraćaja, a pri velikom batch-u ne staje u SRAM.
+Moguće nove uloge: čuvanje stanja aktivnih sesija agenata, brzo grananje i nastavak sesije,
+kompresija stanja. Odluka posle koraka 1 i 3.
+
+**Q-004 · Namenska rekurentna jedinica.** Ne menja brzinu u koraku 2a; zadržava se samo ako
+korak 3/4 pokaže dobitak u energiji ili površini.
+
+**Q-005 · Javnost repozitorijuma.** Repozitorijum je privremeno javan radi `git clone` na
+iznajmljenim mašinama u koraku 1; vratiti ga u privatan posle merenja.

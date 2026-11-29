@@ -1,0 +1,60 @@
+# CRYODYNE(TM) - korak 2a: varijante arhitekture za analiticku procenu, v0.1, 2026-11-29
+# SVE vrednosti za CRYODYNE varijante su PRETPOSTAVKE (assumption) za cvor 22/28 nm i moraju se
+# kalibrisati u koraku 1 (merenja), koraku 3 (povrsina/energija) i koraku 6 (simulacija po taktu).
+# Referentne kartice (rtx5090, h100) koriste javne specifikacije; oznake "approx" su priblizne.
+#
+# Polja:
+#   mm_tflops     - vrsna snaga matricne jedinice, FP8 gusto (FP4 se racuna isto - ogranicenje je memorija)
+#   vec_tflops    - vrsna snaga vektorske/rekurentne jedinice
+#   rec_unit      - true: rekurencija ide na namensku jedinicu (vec_tflops, efikasnost 0.6)
+#                   false: rekurencija ide na opstu vektorsku putanju niske efikasnosti (0.15)
+#   sram_mb       - SRAM na cipu; state_fabric: true => do 60% SRAM-a drzi rekurentno stanje izmedju koraka
+#   dram_gbs      - propusnost spoljne memorije; dram_gb - kapacitet na kartici
+#   layer_overhead_us - fiksni trosak po sloju po koraku (sinhronizacija, pokretanje); staticki raspored ga smanjuje
+#   chips         - broj cipova na kartici (kod vise cipova sve se sabira, uz 10% gubitka na vezama)
+
+defaults:
+  dram_eff: 0.80        # assumption: iskoriscenje propusnosti DRAM-a
+  mm_eff: 0.70          # assumption: iskoriscenje matricne jedinice (GEMM)
+  attn_eff: 0.30        # assumption: atencija u dekodiranju (matrica-vektor nad KV)
+  rec_eff_unit: 0.60    # assumption: namenska rekurentna jedinica
+  rec_eff_generic: 0.15 # assumption: rekurencija na opstoj putanji
+  state_fabric_share: 0.60
+  prefill_tokens: 8192
+
+variants:
+  V1_base:        {mm_tflops: 64,  vec_tflops: 8,  rec_unit: true,  sram_mb: 64,  state_fabric: true,  dram_gbs: 273,  dram_gb: 48,  layer_overhead_us: 0.5, chips: 1,
+                   note: "osnova: LPDDR5X-8533, 256 bita"}
+  V2_bw512:       {mm_tflops: 64,  vec_tflops: 8,  rec_unit: true,  sram_mb: 64,  state_fabric: true,  dram_gbs: 546,  dram_gb: 64,  layer_overhead_us: 0.5, chips: 1,
+                   note: "LPDDR5X 512 bita"}
+  V3_lpddr5:      {mm_tflops: 64,  vec_tflops: 8,  rec_unit: true,  sram_mb: 64,  state_fabric: true,  dram_gbs: 205,  dram_gb: 48,  layer_overhead_us: 0.5, chips: 1,
+                   note: "rizik PHY-ja: samo LPDDR5-6400 na 22 nm"}
+  V4_sram128:     {mm_tflops: 64,  vec_tflops: 8,  rec_unit: true,  sram_mb: 128, state_fabric: true,  dram_gbs: 273,  dram_gb: 48,  layer_overhead_us: 0.5, chips: 1,
+                   note: "vise SRAM-a, uzi bus"}
+  V5_sram128_bw512: {mm_tflops: 64, vec_tflops: 8, rec_unit: true,  sram_mb: 128, state_fabric: true,  dram_gbs: 546,  dram_gb: 64,  layer_overhead_us: 0.5, chips: 1,
+                   note: "kandidat: vise SRAM-a i 512 bita"}
+  V6_memcentric:  {mm_tflops: 32,  vec_tflops: 8,  rec_unit: true,  sram_mb: 192, state_fabric: true,  dram_gbs: 546,  dram_gb: 64,  layer_overhead_us: 0.5, chips: 1,
+                   note: "malo racunanja, mnogo SRAM-a"}
+  V7_computecentric: {mm_tflops: 128, vec_tflops: 16, rec_unit: true, sram_mb: 32, state_fabric: true, dram_gbs: 546, dram_gb: 64, layer_overhead_us: 0.5, chips: 1,
+                   note: "mnogo racunanja, malo SRAM-a"}
+  V8_no_recunit:  {mm_tflops: 64,  vec_tflops: 8,  rec_unit: false, sram_mb: 128, state_fabric: true,  dram_gbs: 546,  dram_gb: 64,  layer_overhead_us: 0.5, chips: 1,
+                   note: "V5 bez namenske rekurentne jedinice - vrednost jedinice"}
+  V9_no_fabric:   {mm_tflops: 64,  vec_tflops: 8,  rec_unit: true,  sram_mb: 128, state_fabric: false, dram_gbs: 546,  dram_gb: 64,  layer_overhead_us: 0.5, chips: 1,
+                   note: "V5 bez State Fabric-a - vrednost State Fabric-a"}
+  V10_dual:       {mm_tflops: 64,  vec_tflops: 8,  rec_unit: true,  sram_mb: 128, state_fabric: true,  dram_gbs: 546,  dram_gb: 64,  layer_overhead_us: 0.5, chips: 2,
+                   note: "dva V5 cipa na jednoj kartici"}
+
+references:
+  rtx5090: {mm_tflops: 419, vec_tflops: 105, rec_unit: false, sram_mb: 96, state_fabric: false, dram_gbs: 1792, dram_gb: 32, layer_overhead_us: 4.0, chips: 1,
+            note: "GDDR7 1792 GB/s, 32 GB (javna spec.); FP8 gusto ~419 TFLOPS approx; L2 se ne racuna kao State Fabric; 4 us/sloj approx"}
+  h100_sxm: {mm_tflops: 990, vec_tflops: 67, rec_unit: false, sram_mb: 50, state_fabric: false, dram_gbs: 3350, dram_gb: 80, layer_overhead_us: 4.0, chips: 1,
+            note: "HBM3 3.35 TB/s, 80 GB, FP8 gusto ~990 TFLOPS (javna spec.); 4 us/sloj approx"}
+
+# Gruba povrsina (samo za CRYODYNE varijante, 22 nm) - VRLO nesigurno, raspon u izvestaju
+area_model:
+  sram_mm2_per_mb: 1.8      # assumption, raspon 1.4-2.5 mm2/MB sa periferijom
+  mm_mm2_per_tflops: 0.6    # assumption FP8 MAC + lokalni registri
+  vec_mm2_per_tflops: 3.0   # assumption
+  lpddr_phy_mm2_per_32bit: 3.5  # assumption
+  fixed_mm2: 60             # PCIe, RISC-V jezgra, mreza na cipu, I/O (assumption)
+  die_limit_mm2: 450        # prakticna granica za prinos i cenu (procena)

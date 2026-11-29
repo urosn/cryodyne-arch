@@ -1,0 +1,11 @@
+variant,area_mm2_est,low_-25%,high_+40%,over_limit
+V1_base,266,199,372,ne
+V2_bw512,294,220,411,ne
+V3_lpddr5,259,194,362,ne
+V4_sram128,381,286,533,ne
+V5_sram128_bw512,409,307,572,ne
+V6_memcentric,505,379,707,DA
+V7_computecentric,298,224,418,ne
+V8_no_recunit,409,307,572,ne
+V9_no_fabric,409,307,572,ne
+V10_dual,2 x V5,,,

@@ -1,0 +1,51 @@
+slucaj,scenario,tok_s,udeo_stanja_na_cipu,stanje_GB_po_koraku
+V5 stanje FP32 (osnova),P1,90,0.741,0.05
+V5 stanje FP32 (osnova),P2,12,0.084,1.68
+V5 stanje FP32 (osnova),P3,83,1.0,0.0
+V5 stanje FP32 (osnova),P4,38,1.0,0.0
+V5 stanje FP32 (osnova),P5,9,0.0,0.0
+V5 stanje FP32 (osnova),P7,47,0.127,1.05
+V5 stanje FP32 (osnova),D1,350,0.016,9.51
+V5 stanje FP32 (osnova),D2,204,0.057,2.53
+V5 stanje FP32 (osnova),D3,179,0.001,235.17
+V5 stanje FP32 (osnova),D4,116,0.0,0.0
+V5 stanje BF16,P1,91,1.0,0.0
+V5 stanje BF16,P2,12,0.167,0.77
+V5 stanje BF16,P3,83,1.0,0.0
+V5 stanje BF16,P4,38,1.0,0.0
+V5 stanje BF16,P5,9,0.0,0.0
+V5 stanje BF16,P7,50,0.254,0.45
+V5 stanje BF16,D1,372,0.032,4.68
+V5 stanje BF16,D2,208,0.114,1.19
+V5 stanje BF16,D3,288,0.001,117.51
+V5 stanje BF16,D4,116,0.0,0.0
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",P1,91,1.0,0.0
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",P2,12,0.334,1.22
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",P3,83,1.0,0.0
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",P4,38,1.0,0.0
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",P5,9,0.0,0.0
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",P7,49,0.509,0.59
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",D1,352,0.064,9.05
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",D2,206,0.229,2.07
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",D3,180,0.003,234.71
+"V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)",D4,116,0.0,0.0
+"V5 stanje BF16, SRAM 512 MB",P1,91,1.0,0.0
+"V5 stanje BF16, SRAM 512 MB",P2,12,0.668,0.3
+"V5 stanje BF16, SRAM 512 MB",P3,83,1.0,0.0
+"V5 stanje BF16, SRAM 512 MB",P4,38,1.0,0.0
+"V5 stanje BF16, SRAM 512 MB",P5,9,0.0,0.0
+"V5 stanje BF16, SRAM 512 MB",P7,53,1.0,0.0
+"V5 stanje BF16, SRAM 512 MB",D1,375,0.127,4.22
+"V5 stanje BF16, SRAM 512 MB",D2,210,0.458,0.73
+"V5 stanje BF16, SRAM 512 MB",D3,288,0.005,117.05
+"V5 stanje BF16, SRAM 512 MB",D4,116,0.0,0.0
+granica: neograniceni State Fabric,P1,91,1.0,0.0
+granica: neograniceni State Fabric,P2,12,1.0,0.0
+granica: neograniceni State Fabric,P3,83,1.0,0.0
+granica: neograniceni State Fabric,P4,38,1.0,0.0
+granica: neograniceni State Fabric,P5,9,0.0,0.0
+granica: neograniceni State Fabric,P7,53,1.0,0.0
+granica: neograniceni State Fabric,D1,397,1.0,0.0
+granica: neograniceni State Fabric,D2,212,1.0,0.0
+granica: neograniceni State Fabric,D3,405,1.0,0.0
+granica: neograniceni State Fabric,D4,116,0.0,0.0

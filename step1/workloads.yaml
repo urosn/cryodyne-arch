@@ -1,4 +1,6 @@
-# CRYODYNE(TM) - korak 0: skup opterecenja (workload suite), verzija 0.1, 2026-11-23
+# CRYODYNE(TM) - korak 0: skup opterecenja (workload suite), verzija 0.2, 2026-11-29
+# v0.2: bez BitNet/ternarnih i sub-1-bit formata (odluka D-004 u DECISIONS.md);
+#       P6 izbacen, dodat P7 (grananje stanja), opcije memorije kartice 32/48/64 GB.
 # Dimenzije modela preuzete iz zvanicnih config.json fajlova na Hugging Face-u (vidi "source").
 # Polja oznacena "assumption" su procene i moraju se potvrditi u koraku 1.
 
@@ -47,16 +49,6 @@ models:
     vocab: 163840
     tied_embeddings: false
 
-  bitnet_b158_2b4t:
-    family: transformer_ternary_native
-    source: https://huggingface.co/microsoft/bitnet-b1.58-2B-4T/raw/main/config.json
-    hidden: 2560
-    layers: {attention: 30, mlp: 30}
-    attention: {q_heads: 20, kv_heads: 5, head_dim: 128}
-    mlp: {intermediate: 6912, gated: true}          # relu2 aktivacija
-    vocab: 128256
-    max_context: 4096
-    tied_embeddings: true    # assumption
 
   llama31_70b:
     family: transformer_baseline
@@ -73,26 +65,31 @@ formats:
   bf16: 16
   fp8: 8
   mxfp4: 4.25          # 4 bita + 8-bitni faktor na blok od 32
-  ternary: 1.6         # 5 trita u bajtu; teorijski 1.58 (assumption o pakovanju)
-  sub1bit: 0.7         # primer: LittleBit/NanoQuant oblast; menja se po metodi
+  # ternary (1.6) i sub1bit (0.7) uklonjeni u v0.2 - odluka D-004
 embedding_bits: 8      # assumption: embedding i lm_head ostaju 8-bitni u svim formatima
 kv_bits: 16            # KV kes u BF16; varijanta FP8 se racuna posebno
 state_bits: 32         # assumption: stanje rekurencije u FP32 zbog tacnosti
 
 cards:
-  individual: {memory_gb: 32, note: "assumption - klasa Blackhole p150 / RTX 5090"}
-  datacenter: {memory_gb: 64, note: "assumption"}
+  individual: {memory_gb: 48, options_gb: [32, 48, 64], note: "assumption - v0.2: 48 GB jer MXFP4 hibrid 56B ne staje u 32 GB"}
+  datacenter: {memory_gb: 64, options_gb: [64, 96, 128], note: "assumption"}
 
 scenarios:
   # ---- individualni korisnici: batch 1, meri se tok/s za jednog korisnika
-  - {id: P1, segment: individual, model: nemotron_h_8b,       format: ternary, batch: 1, context: 32768,   note: "osnovni lokalni hibrid"}
-  - {id: P2, segment: individual, model: nemotron_h_56b,      format: ternary, batch: 1, context: 131072,  note: "HIPOTETICKI ternarni hibrid ~56B - nosilac price"}
+  - {id: P1, segment: individual, model: nemotron_h_8b,       format: mxfp4,   batch: 1, context: 32768,   note: "osnovni lokalni hibrid"}
+  - {id: P2, segment: individual, model: nemotron_h_56b,      format: mxfp4,   batch: 1, context: 131072,  note: "veliki lokalni hibrid - nosilac price (stvaran model)"}
   - {id: P3, segment: individual, model: qwen3_next_80b_a3b,  format: mxfp4,   batch: 1, context: 131072,  note: "lokalni MoE hibrid"}
   - {id: P4, segment: individual, model: kimi_linear_48b_a3b, format: mxfp4,   batch: 1, context: 1048576, note: "vrlo dug kontekst"}
-  - {id: P5, segment: individual, model: llama31_70b,         format: sub1bit, batch: 1, context: 32768,   note: "transformer + sub-1-bit skladistenje"}
-  - {id: P6, segment: individual, model: bitnet_b158_2b4t,    format: ternary, batch: 1, context: 4096,    note: "jedini stvarni nativni ternarni model - referenca tacnosti"}
+  - {id: P5, segment: individual, model: llama31_70b,         format: mxfp4,   batch: 1, context: 32768,   note: "cist transformer - poredjenje"}
+  # P6 (BitNet b1.58 2B4T, ternarni) izbacen u v0.2 - odluka D-004
+  - {id: P7, segment: individual, model: qwen3_next_80b_a3b,  format: mxfp4,   batch: 1, context: 32768, branches: 8, branch_tokens: 2048,
+     note: "grananje stanja: agent/world model/spekulativno dekodiranje - 8 grana iz zajednickog prefiksa"}
   # ---- data centar: meri se propusnost i kasnjenje pod opterecenjem
   - {id: D1, segment: datacenter, model: qwen3_next_80b_a3b,  format: fp8,     batch: 64,  context: 8192,   note: "chat/agent saobracaj"}
   - {id: D2, segment: datacenter, model: kimi_linear_48b_a3b, format: fp8,     batch: 32,  context: 131072, note: "dugi dokumenti, agenti"}
-  - {id: D3, segment: datacenter, model: nemotron_h_56b,      format: ternary, batch: 128, context: 4096,   note: "HIPOTETICKI ternarni - visoka propusnost"}
+  - {id: D3, segment: datacenter, model: nemotron_h_56b,      format: fp8,     batch: 128, context: 4096,   note: "visoka propusnost - stanje dominira memorijom"}
   - {id: D4, segment: datacenter, model: llama31_70b,         format: fp8,     batch: 64,  context: 8192,   note: "poredjenje sa GPU"}
+
+# Modeli izbaceni iz aktivnog skupa (ne mere se u koraku 1, ne ulaze u korak 2):
+excluded_models:
+  bitnet_b158_2b4t: {reason: "D-004 - ternarni modeli jos nisu dokazani na velikoj skali", source: https://huggingface.co/microsoft/bitnet-b1.58-2B-4T}

@@ -1,17 +1,19 @@
 # CRYODYNE™ — arhitektura čipa pre RTL-a
 
 Radni repozitorijum za korake 0–9 projektovanja arhitekture CRYODYNE AI čipa
-(hibridni SSM/linearna rekurencija + atencija, ternarni i sub-1-bit formati).
+(hibridni SSM/linearna rekurencija + atencija; formati FP8 i MXFP4/NVFP4 — vidi `DECISIONS.md`).
 
 ## Struktura
 
 | Direktorijum | Korak | Sadržaj | Status |
 | --- | --- | --- | --- |
-| `step0/` | 0 — skup opterećenja | `workloads.yaml` (modeli, formati, scenariji), `footprint.py` (memorijski otisak) | gotovo, v0.1 |
+| `step0/` | 0 — skup opterećenja | `workloads.yaml` (modeli, formati, scenariji), `footprint.py` (memorijski otisak) | gotovo, v0.2 (bez ternarnih formata) |
 | `step1/` | 1 — karakterizacija na GPU-u | merenje slojeva na stvarnim dimenzijama, ceo Nemotron-H 8B, tragovi za Chakra | čeka pokretanje na GPU-u |
-| `step2/` … `step9/` | 2–9 | dodaju se redom | — |
+| `step2/` | 2a — analitička procena | `arch_model.py`, `variants.yaml`, `results/`, izveštaj u `README.md` | gotovo, v0.1; čeka kalibraciju iz koraka 1 |
+| `step3/` … `step9/` | 3–9 | dodaju se redom | — |
 
-Prva kartica je za radne stanice (scenariji P1–P6 imaju prednost); serverska kartica dolazi druga.
+Prva kartica je za radne stanice (scenariji P1–P7 imaju prednost); serverska kartica dolazi druga.
+Sve odluke i otvorena pitanja: [`DECISIONS.md`](DECISIONS.md).
 
 ## Pravila
 

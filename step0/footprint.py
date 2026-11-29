@@ -6,7 +6,8 @@ Racuna (aproksimativno, iz dimenzija config.json):
   - velicinu tezina u izabranom formatu,
   - KV kes po tokenu i ukupno za kontekst, stanje rekurencije po sekvenci,
   - ukupnu memoriju scenarija i da li staje na karticu,
-  - bajtove tezina procitane po dekodiranom tokenu (batch 1 => ogranicenje propusnim opsegom).
+  - bajtove tezina procitane po dekodiranom tokenu (batch 1 => ogranicenje propusnim opsegom),
+  - najmanju karticu na koju scenario staje i vreme pravljenja grane (v0.2).
 Pokretanje:  python3 footprint.py workloads.yaml
 """
 import sys, csv, yaml
@@ -117,25 +118,36 @@ def main(path):
               f"{s['kv_per_tok']*kvb/8/1e3:14.1f} {s['state_per_seq']*sb/8/1e6:17.1f}")
     print("\nSCENARIJI")
     hdr = ["id", "segment", "model", "format", "batch", "context", "weights_GB", "kv_GB", "state_GB",
-           "total_GB", "card_GB", "fits", "weight_bytes_per_token_GB", "bytes_per_step_full_ctx_GB", "tok_s_upper_bound_at_500GBs"]
+           "total_GB", "card_GB", "fits", "min_card_GB", "weight_bytes_per_token_GB", "bytes_per_step_full_ctx_GB",
+           "tok_s_upper_bound_at_500GBs", "fork_copy_full_ms", "fork_state_only_ms"]
     print(" ".join(f"{x:>10}" for x in hdr))
     for sc in cfg["scenarios"]:
         md = models[sc["model"]]; s = model_stats(md)
         bits = fmts[sc["format"]]
         w = (s["body_total"] * bits + s["emb"] * eb) / 8 / GB
-        kv = s["kv_per_tok"] * sc["context"] * sc["batch"] * kvb / 8 / GB
-        st = s["state_per_seq"] * sc["batch"] * sb / 8 / GB
+        nb = sc.get("branches", 1)            # grananje: nb grana iz zajednickog prefiksa
+        bt = sc.get("branch_tokens", 0)
+        kv_tok = s["kv_per_tok"] * kvb / 8 / GB
+        # KV: prefiks se deli izmedju grana (copy-on-write), svaka grana dodaje svojih bt tokena
+        kv = kv_tok * (sc["context"] + nb * bt if nb > 1 else sc["context"]) * sc["batch"]
+        st = s["state_per_seq"] * sc["batch"] * nb * sb / 8 / GB
         tot = w + kv + st
         card = cfg["cards"][sc["segment"]]["memory_gb"]
+        opts = cfg["cards"][sc["segment"]].get("options_gb", [card])
+        min_card = next((o for o in opts if tot <= o * 0.9), ">" + str(opts[-1]))
         # po dekodiranom koraku procita se aktivni deo tela + lm_head (pola embeddinga ako nisu vezani)
         lm_head = md["vocab"] * md["hidden"]
         wpt = (s["body_active"] * bits + lm_head * eb) / 8 / GB
         # jedan korak dekodiranja (ceo batch) na punom kontekstu: tezine jednom + ceo KV + stanje citanje i upis
         step = wpt + kv + 2 * st
-        tps = 500 / step * sc["batch"]   # gornja granica: kartica 500 GB/s, samo memorijski saobracaj (procena)
+        tps = 500 / step * sc["batch"] * nb  # gornja granica: kartica 500 GB/s, samo memorijski saobracaj (procena)
+        # vreme pravljenja jedne nove grane pri 500 GB/s: pun kopiraj (KV prefiksa + stanje) naspram samo stanja
+        st1 = s["state_per_seq"] * sb / 8 / GB
+        fork_full = (kv_tok * sc["context"] + st1) / 500 * 1e3
+        fork_state = st1 / 500 * 1e3
         r = [sc["id"], sc["segment"], sc["model"], sc["format"], sc["batch"], sc["context"],
-             round(w, 1), round(kv, 1), round(st, 2), round(tot, 1), card, "DA" if tot <= card * 0.9 else "NE", round(wpt, 2),
-             round(step, 1), round(tps)]
+             round(w, 1), round(kv, 1), round(st, 2), round(tot, 1), card, "DA" if tot <= card * 0.9 else "NE", min_card,
+             round(wpt, 2), round(step, 1), round(tps), round(fork_full, 2), round(fork_state, 3)]
         rows.append(r)
         print(" ".join(f"{str(x):>10}" for x in r))
     with open("footprint.csv", "w", newline="") as f:

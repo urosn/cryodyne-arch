@@ -1,0 +1,21 @@
+varijanta                P1       P2       P3       P4       P5       P7       D1       D2       D3       D4
+V1_base                  44        6      41*       21       5*      23*     175*     102*      90*      58*
+V2_bw512                 88       12       82       38        9       47     350*     204*     179*     116*
+V3_lpddr5                33        4      31*       16       3*      17*     131*      77*      67*      43*
+V4_sram128               45        6      41*       21       5*      23*     175*     102*      90*      58*
+V5_sram128_bw512         90       12       83       38        9       47     350*     204*     179*     116*
+V6_memcentric            91       12       83       19        9       47     350*     150*     179*     116*
+V7_computecentric        88       12       81       42        9       46     349*     204*     179*     116*
+V8_no_recunit            90       12       83       38        9       47     350*     204*     179*     116*
+V9_no_fabric             87       12       81       38        9       46     349*     204*     179*     116*
+V10_dual                163       21      149       68       16       86      631      369     323*     208*
+rtx5090                 270      38*     252*     134*      29*     147*    1142*     668*     587*     379*
+h100_sxm                481       70      452      247       54      269    2129*    1246*    1095*     706*
+
+P: tokena/s po korisniku (za P7: po grani); D: ukupno tokena/s. * = ne staje u memoriju kartice.
+OSETLJIVOST (V5): tokena/s
+V5 stanje FP32 (osnova)                        90     12     83     38      9     47    350    204    179    116
+V5 stanje BF16                                 91     12     83     38      9     50    372    208    288    116
+V5 stanje FP32, SRAM 512 MB (eDRAM/3D?)        91     12     83     38      9     49    352    206    180    116
+V5 stanje BF16, SRAM 512 MB                    91     12     83     38      9     53    375    210    288    116
+granica: neograniceni State Fabric             91     12     83     38      9     53    397    212    405    116
