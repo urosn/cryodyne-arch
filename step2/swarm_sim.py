@@ -33,6 +33,20 @@ TOOL_MIN, TOOL_MAX = 1.0, 10.0
 SIM_LIMIT_S = 400.0
 SEED = 7
 
+# Mere za vise agenata (v2). Svaka mera vazi za SVE uredjaje jednako, jer postoji i u softveru za GPU
+# (vLLM/SGLang/FlashInfer/ReplaySSM). Jedina razlika po uredjaju ostaje fiksni trosak premestanja (swap_fix).
+OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 skala)
+           state_bits=16,   # FP16 stanje (Q-002; NVIDIA Nemotron 3.5: FP16 + stohasticko zaokruzivanje)
+           share=False,     # zajednicki prefiks S0 cuva se jednom i cita jednom po koraku (kaskadna atencija)
+           mtp_draft=0,     # broj predlozenih tokena po koraku (0 = bez spekulativnog dekodiranja)
+           mtp_accept=1.0,  # prosecno emitovanih tokena po koraku po agentu (ukljucuje i bonus token)
+           prefetch=0.0,    # vracanje na karticu toliko sekundi pre nego sto stigne izlaz alata (nagovestaj)
+           topk=0,          # retka atencija (kao DeepSeek DSA): svaki upit gleda topk tokena; 0 = puna atencija
+           idx_cost=0.125,  # trosak indeksera po paru (upit, token) u odnosu na punu atenciju (pretpostavka)
+           k1_attn_eff=None,  # samo K1: efikasnost atencije u obradi ulaza (osnova 0.5) - bolji tok podataka
+           k1_mm_scale=1.0,   # samo K1: vise matricnog racunanja (npr. 1.5 = +50% MAC jedinica)
+           gpu_attn_eff=None)  # provera postenja: i GPU/Mac dobijaju bolju atenciju u obradi ulaza
+
 # uredjaj: varijanta iz variants.yaml, PCIe (GB/s efektivno), fiksni trosak premestanja (s), ima_li_RAM_izbacivanje
 DEVICES = {
     "K1-22 Duo 128 GB": ("K1_22_Duo", None, 25.0, 0.001, True),     # PCIe Gen4 x16; hardverski upravljac stanja (assumption)
@@ -47,73 +61,137 @@ ALLV = dict(VC["variants"]); ALLV.update(VC["references"])
 D = VC["defaults"]
 MD = CFG["models"][MODEL]
 MX = am.model_extra(MD)
-SNAP_STATE_GB = MX["state_per_seq"] * 16 / 8 / 1e9          # stanje u FP16 (pretpostavka koraka 1c)
-KV_GB_PER_TOK = MX["kv_per_tok"] * CFG["kv_bits"] / 8 / 1e9
 WEIGHTS_GB = (MX["body_total"] * CFG["formats"][FMT] + MX["emb"] * CFG["embedding_bits"]) / 8 / 1e9
 
 
+def state_gb():
+    return MX["state_per_seq"] * OPT["state_bits"] / 8 / 1e9
+
+
+def kv_gb_tok():
+    return MX["kv_per_tok"] * OPT["kv_bits"] / 8 / 1e9
+
+
 def snap_gb(ctx):
-    return SNAP_STATE_GB + KV_GB_PER_TOK * ctx
+    """Snimak jednog agenta koji je samo njegov (bez deljenog prefiksa, ako se deli)."""
+    own = ctx - S0 if OPT["share"] else ctx
+    return state_gb() + kv_gb_tok() * own
 
 
-@lru_cache(maxsize=None)
-def step_s(vname, mem, batch, ctx_bucket):
+def shared_gb():
+    """Deljeni prefiks: KV za S0 tokena + jedan snimak stanja na granici prefiksa, cuva se jednom."""
+    return (kv_gb_tok() * S0 + state_gb()) if OPT["share"] else 0.0
+
+
+def _v(vname, mem):
     v = dict(ALLV[vname])
     if mem:
         v["dram_gb"] = mem / v.get("chips", 1)
-    sc = {"id": "S", "segment": "x", "model": None, "format": FMT, "batch": batch, "context": ctx_bucket}
-    return am.eval_scenario(sc, MD, MX, v, D, CFG)["step_ms"] / 1e3
+    return v
 
 
 @lru_cache(maxsize=None)
-def prefill_s(vname, mem, T, ctx_bucket):
-    v = dict(ALLV[vname])
-    if mem:
-        v["dram_gb"] = mem / v.get("chips", 1)
-    return prefill_time(MX, CFG, v, D, MD, FMT, T, ctx_bucket)
+def step_s(vname, mem, batch, ctx_bucket, okey):
+    """Jedan korak dekodiranja za batch agenata. Model prvog reda, iste konstante kao arch_model.eval_scenario,
+    prosiren za: format KV-a, deljeni prefiks (cita se jednom) i spekulativno dekodiranje (MTP)."""
+    o = dict(okey)
+    v = _v(vname, mem); chips = v.get("chips", 1); link = 0.9 if chips > 1 else 1.0
+    bw = v["dram_gbs"] * 1e9 * chips * D["dram_eff"] * link
+    mm = v["mm_tflops"] * 1e12 * chips * link * (o["k1_mm_scale"] if vname.startswith("K1") else 1.0)
+    vec = v["vec_tflops"] * 1e12 * chips * link
+    rec_eff = D["rec_eff_unit"] if v["rec_unit"] else D["rec_eff_generic"]
+    q = 1 + o["mtp_draft"]                       # tokena koji se proveravaju po agentu u jednom prolazu
+    Bt = batch * q
+    ue = am.unique_experts(MX["moe"], Bt) if MX["moe"] else 0
+    w_params = MX["non_expert_active"] + (MX["moe_layers"] * ue * MX["expert_p"] if MX["moe"] else 0)
+    w_bytes = w_params * CFG["formats"][FMT] / 8 + MX["lm_head"] * CFG["embedding_bits"] / 8
+    ctx_kv = ctx_bucket - S0 + S0 / batch if o["share"] else ctx_bucket
+    kv_bytes = MX["kv_per_tok"] * o["kv_bits"] / 8 * batch * ctx_kv     # KV se cita jednom za sve q tokena
+    att_ctx = ctx_bucket
+    if o["topk"]:   # cita se samo izabranih topk tokena + kljucevi indeksera (~1/16 KV, pretpostavka)
+        kv_bytes = MX["kv_per_tok"] * o["kv_bits"] / 8 * batch * (min(o["topk"], ctx_bucket) + ctx_kv / 16)
+        att_ctx = min(o["topk"], ctx_bucket) + ctx_bucket * o["idx_cost"]
+    st_bytes = 2 * MX["state_per_seq"] * o["state_bits"] / 8 * batch   # odlozen upis: jedno citanje + jedan upis
+    act = MX["non_expert_active"] + (MX["moe_layers"] * MX["moe"]["active"] * MX["expert_p"] if MX["moe"] else 0) + MX["lm_head"]
+    t_mem = (w_bytes + kv_bytes + st_bytes) / bw
+    t_mm = 2 * act * Bt / (mm * D["mm_eff"])
+    t_att = MX["att_per_ctx"] * att_ctx * Bt / (mm * D["attn_eff"])
+    t_rec = MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff)   # ponavljanje prihvacenih azuriranja
+    t_ovh = MX["n_layers"] * v["layer_overhead_us"] * 1e-6
+    t = max(t_mem, t_mm, t_att, t_rec) + t_ovh
+    # MTP glava: jedan sloj po predlozenom tokenu, redom (pretpostavka: ~1/n_layers glavnog prolaza + fiksni trosak)
+    t += o["mtp_draft"] * (t / MX["n_layers"] + v["layer_overhead_us"] * 1e-6)
+    return t
+
+
+@lru_cache(maxsize=None)
+def prefill_s(vname, mem, T, ctx_bucket, okey):
+    """Obrada T novih tokena uz postojeci kontekst. Isti model kao agent_cache_model.prefill_time,
+    prosiren za retku atenciju i za K1 skale (efikasnost atencije, kolicina MAC jedinica)."""
+    o = dict(okey); v = _v(vname, mem); cfg = dict(CFG); cfg["kv_bits"] = o["kv_bits"]
+    k1 = vname.startswith("K1")
+    if o["topk"] == 0 and not (k1 and (o["k1_attn_eff"] or o["k1_mm_scale"] != 1.0)) and not (not k1 and o["gpu_attn_eff"]):
+        return prefill_time(MX, cfg, v, D, MD, FMT, T, ctx_bucket)
+    chips = v.get("chips", 1); link = 0.9 if chips > 1 else 1.0
+    bw = v["dram_gbs"] * 1e9 * chips * D["dram_eff"] * link
+    mm = v["mm_tflops"] * 1e12 * chips * link * (o["k1_mm_scale"] if k1 else 1.0)
+    ae = (o["k1_attn_eff"] or 0.5) if k1 else (o["gpu_attn_eff"] or 0.5)
+    act = MX["non_expert_active"] + (MX["moe_layers"] * MX["moe"]["active"] * MX["expert_p"] if MX["moe"] else 0) + MX["lm_head"]
+    w_all = (MX["body_total"] * CFG["formats"][FMT] + MX["emb"] * CFG["embedding_bits"]) / 8
+    kv_read = MX["kv_per_tok"] * o["kv_bits"] / 8 * ctx_bucket
+    pairs = T * (ctx_bucket + T / 2)
+    if o["topk"]:
+        pairs = T * min(o["topk"], ctx_bucket + T / 2) + T * (ctx_bucket + T / 2) * o["idx_cost"]
+    t_mm = 2 * act * T / (mm * D["mm_eff"])
+    t_att = MX["att_per_ctx"] * pairs / (mm * ae)
+    t_rec = MX["rec_per_tok"] * T * 3 / (mm * 0.3)
+    return max((w_all + kv_read) / bw, t_mm + t_att + t_rec) + MX["n_layers"] * v["layer_overhead_us"] * 4e-6
 
 
 def simulate(dev, n_agents):
     vname, mem, pcie, swap_fix, can_offload = DEVICES[dev]
     v = ALLV[vname]
-    cap = (mem or v["dram_gb"] * v.get("chips", 1)) * 0.9 - WEIGHTS_GB
+    cap = (mem or v["dram_gb"] * v.get("chips", 1)) * 0.9 - WEIGHTS_GB - shared_gb()
+    okey = tuple(sorted(OPT.items()))
     rnd = random.Random(SEED)
     # stanje agenta: phase in {"tool","need_prefill","gen","done"}
     ag = [dict(ctx=S0, phase="need_prefill", t_ready=rnd.uniform(0, 2.0), gen_left=GEN, turns=0,
                resident=False, last_active=0.0, t_arrive=None) for _ in range(n_agents)]
     for a in ag:
         a["t_arrive"] = a["t_ready"]
-    t = 0.0; link_free = 0.0; used = 0.0
-    ttft = []; tokens = 0
+    t = 0.0; link_free = 0.0; used = 0.0; peak = 0.0
+    ttft = []; turn_t = []; tokens = 0
     while t < SIM_LIMIT_S and any(a["phase"] != "done" for a in ag):
         # agenti kojima je stigao izlaz alata
         for a in ag:
             if a["phase"] == "tool" and a["t_ready"] <= t:
                 a["phase"] = "need_prefill"; a["t_arrive"] = a["t_ready"]; a["ctx"] += NEW
         # vracanje na karticu (swap-in) agenata koji treba da rade
-        waiting = sorted([a for a in ag if a["phase"] in ("need_prefill", "gen") and not a["resident"]],
-                         key=lambda a: a["t_arrive"])
+        waiting = sorted([a for a in ag if not a["resident"] and (a["phase"] in ("need_prefill", "gen") or
+                          (OPT["prefetch"] > 0 and a["phase"] == "tool" and a["t_ready"] - t <= OPT["prefetch"]))],
+                         key=lambda a: a["t_arrive"] if a["phase"] != "tool" else a["t_ready"])
         for a in waiting:
             need = snap_gb(a["ctx"])
             if used + need > cap:
                 if not can_offload:
                     continue
-                victims = sorted([b for b in ag if b["resident"] and b["phase"] in ("tool", "done")],
+                victims = sorted([b for b in ag if b["resident"] and (b["phase"] == "done" or (b["phase"] == "tool"
+                                  and not (OPT["prefetch"] > 0 and b["t_ready"] - t <= OPT["prefetch"])))],
                                  key=lambda b: b["last_active"])
                 for b in victims:
                     if used + need <= cap:
                         break
-                    sz = snap_gb(b["ctx"]); b["resident"] = False; used -= sz
+                    sz = snap_gb(b["ctx"]); b["resident"] = False; used -= sz; b["evicted"] = True
                     if b["phase"] == "tool":   # izbacivanje u RAM koristi istu PCIe vezu
                         link_free = max(link_free, t) + swap_fix + sz / pcie
                 if used + need > cap:
                     continue
-            if can_offload and a["turns"] > 0 and pcie > 0:
+            if can_offload and a["turns"] > 0 and pcie > 0 and a.get("evicted"):
                 link_free = max(link_free, t) + swap_fix + need / pcie
                 a["swap_done"] = link_free
             else:
                 a["swap_done"] = t
-            a["resident"] = True; used += need
+            a["resident"] = True; used += need; peak = max(peak, used)
         # rad uredjaja u ovom koraku
         pf = [a for a in ag if a["phase"] == "need_prefill" and a["resident"] and a.get("swap_done", 0) <= t]
         gens = [a for a in ag if a["phase"] == "gen" and a["resident"]]
@@ -121,10 +199,10 @@ def simulate(dev, n_agents):
         for a in pf:
             T = a["ctx"] if a["turns"] == 0 else NEW
             ctxb = 0 if a["turns"] == 0 else int(a["ctx"] - NEW) // 4096 * 4096
-            dt += prefill_s(vname, mem, int(T), ctxb)
+            dt += prefill_s(vname, mem, int(T), ctxb, okey)
         if gens:
             avg = int(sum(a["ctx"] for a in gens) / len(gens)) // 4096 * 4096 + 4096
-            dt += step_s(vname, mem, len(gens), avg)
+            dt += step_s(vname, mem, len(gens), avg, okey)
         if dt == 0.0:
             # nista za raditi: skok do sledeceg dogadjaja
             nxt = [a["t_ready"] for a in ag if a["phase"] == "tool"] + \
@@ -138,17 +216,77 @@ def simulate(dev, n_agents):
             if a["turns"] > 0:            # hladan pocetak (prvi krug) se ne racuna u odziv
                 ttft.append(t - a["t_arrive"])
         for a in gens:
-            a["gen_left"] -= 1; tokens += 1; a["last_active"] = t
+            em = min(OPT["mtp_accept"], a["gen_left"])
+            a["gen_left"] -= em; tokens += em; a["last_active"] = t
             if a["gen_left"] <= 0:
+                if a["turns"] > 0:
+                    turn_t.append(t - a["t_arrive"])
                 a["ctx"] += GEN; a["turns"] += 1
                 if a["turns"] >= TURNS:
                     a["phase"] = "done"
                 else:
                     a["phase"] = "tool"; a["t_ready"] = t + rnd.uniform(TOOL_MIN, TOOL_MAX)
-    ttft.sort()
-    p = lambda q: ttft[min(len(ttft) - 1, int(q * len(ttft)))] if ttft else float("nan")
+    ttft.sort(); turn_t.sort()
+    p = lambda q, x=ttft: x[min(len(x) - 1, int(q * len(x)))] if x else float("nan")
     return dict(device=dev, agents=n_agents, turns_done=len(ttft), p50_ttft_s=round(p(0.5), 2),
-                p95_ttft_s=round(p(0.95), 2), tok_s_total=round(tokens / max(t, 1e-9)), sim_time_s=round(t, 1))
+                p95_ttft_s=round(p(0.95), 2),
+                p95_turn_s=round(p(0.95, turn_t), 2), tok_s_total=round(tokens / max(t, 1e-9)),
+                mem_peak_GB=round(peak + WEIGHTS_GB + shared_gb(), 1), sim_time_s=round(t, 1))
+
+
+SOFT = dict(kv_bits=8, share=True, mtp_draft=3, mtp_accept=2.5, prefetch=0.5)   # softverske mere, za SVE uredjaje
+LEVERS = [  # (grupa, oznaka, izmene OPT)
+    ("A", "osnova (stanje FP16, KV BF16)", {}),
+    ("A", "KV u FP8", dict(kv_bits=8)),
+    ("A", "deljeni prefiks", dict(share=True)),
+    ("A", "MTP 3 predloga, 2.5 prihvaceno", dict(mtp_draft=3, mtp_accept=2.5)),
+    ("A", "unapred vracanje 0.5 s", dict(prefetch=0.5)),
+    ("B", "softver za sve (FP8+prefiks+MTP+vracanje)", SOFT),
+    ("B", "  isto, KV NVFP4", dict(SOFT, kv_bits=4.5)),
+    ("B", "  isto, MTP slabiji (1.8)", dict(SOFT, mtp_accept=1.8)),
+    ("C", "  + K1 atencija 0.5->0.7", dict(SOFT, k1_attn_eff=0.7)),
+    ("C", "  + K1 +50% MAC", dict(SOFT, k1_mm_scale=1.5)),
+    ("C", "  + K1 oba", dict(SOFT, k1_attn_eff=0.7, k1_mm_scale=1.5)),
+    ("C", "  + K1 oba, i GPU/Mac atencija 0.7", dict(SOFT, k1_attn_eff=0.7, k1_mm_scale=1.5, gpu_attn_eff=0.7)),
+    ("D", "  + retka atencija top-2048 (svi)", dict(SOFT, topk=2048)),
+    ("D", "  + retka atencija + K1 oba", dict(SOFT, topk=2048, k1_attn_eff=0.7, k1_mm_scale=1.5)),
+]
+TURN_LIMIT_S = 10.0   # kriterijum 2 (pretpostavka): ceo krug (izlaz alata -> 300 tokena gotovo) za p95 < 10 s
+
+
+def max_ok(dev, ns):
+    """Najveci broj agenata za dva kriterijuma: p95 odziva (prvi token) < 1 s, i p95 celog kruga < 10 s."""
+    b1 = b2 = 0; rows = []
+    for n in ns:
+        r = simulate(dev, n); rows.append(r)
+        if r["p95_ttft_s"] < 1.0:
+            b1 = n
+        if r["p95_turn_s"] < TURN_LIMIT_S:
+            b2 = n
+        if r["p95_ttft_s"] > 5 and r["p95_turn_s"] > 3 * TURN_LIMIT_S:
+            break
+    return b1, b2, rows
+
+
+def suite(ns, tag):
+    base = dict(OPT)
+    out = []
+    short = {"K1-22 Duo 128 GB": "K1-22", "K1-16 Duo 256 GB": "K1-16", "RTX PRO 6000 96 GB": "RTX", "Mac M5 Ultra 256 GB": "Mac"}
+    print(f"  {'mera':44} " + "  ".join(f"{v:>11}" for v in short.values()) + "   (odziv<1s / krug<10s)")
+    for grp, name, ch in LEVERS:
+        OPT.clear(); OPT.update(base); OPT.update(ch)
+        cells = []
+        for dev in DEVICES:
+            b1, b2, rows = max_ok(dev, ns)
+            tok = next((r["tok_s_total"] for r in rows if r["agents"] == b2), 0)
+            out.append(dict(context_s0=S0, new=NEW, group=grp, lever=name.strip(), device=dev,
+                            max_agents_ttft_p95_lt_1s=b1, max_agents_turn_p95_lt_10s=b2, tok_s_total_at_turn_max=tok))
+            cells.append(f"{b1:>5}/{b2:<5}")
+        print(f"{grp} {name:44} " + "  ".join(cells))
+    OPT.clear(); OPT.update(base)
+    os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
+    with open(os.path.join(HERE, "results", f"swarm_levers{tag}.csv"), "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
 
 
 def main():
@@ -158,15 +296,22 @@ def main():
     ap.add_argument("--s0", type=int, default=S0); ap.add_argument("--new", type=int, default=NEW)
     ap.add_argument("--turns", type=int, default=TURNS); ap.add_argument("--tag", default="")
     ap.add_argument("--ns", default="8,16,32,48,64,80,96,112,128,160,192,256")
+    ap.add_argument("--kv-bits", type=float, default=OPT["kv_bits"]); ap.add_argument("--share", action="store_true")
+    ap.add_argument("--mtp-draft", type=int, default=0); ap.add_argument("--mtp-accept", type=float, default=1.0)
+    ap.add_argument("--prefetch", type=float, default=0.0)
+    ap.add_argument("--suite", action="store_true", help="pusti svaku meru posebno i sve zajedno")
     a = ap.parse_args(); S0, NEW, TURNS = a.s0, a.new, a.turns
+    OPT.update(kv_bits=a.kv_bits, share=a.share, mtp_draft=a.mtp_draft, mtp_accept=a.mtp_accept, prefetch=a.prefetch)
     ns = [int(x) for x in a.ns.split(",")]
-    print(f"Pocetni kontekst {S0}, novih tokena po krugu {NEW}, krugova {TURNS}")
+    print(f"Pocetni kontekst {S0}, novih tokena po krugu {NEW}, krugova {TURNS}, opcije {OPT}")
+    if a.suite:
+        suite(ns, a.tag); return
     rows = []
     for dev in DEVICES:
         for n in ns:
             r = simulate(dev, n); rows.append(r)
             print(f"{dev:22} {n:4} agenata: odziv p50 {r['p50_ttft_s']:6} s, p95 {r['p95_ttft_s']:6} s, "
-                  f"ukupno {r['tok_s_total']:5} tok/s, krugova {r['turns_done']}")
+                  f"ukupno {r['tok_s_total']:5} tok/s, krugova {r['turns_done']}, memorija najvise {r['mem_peak_GB']} GB")
     os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
     with open(os.path.join(HERE, "results", f"swarm_sim{a.tag}.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)

@@ -25,7 +25,7 @@ import argparse, inspect, json, math, os, time, traceback
 import torch
 import torch.nn.functional as F
 
-FORMATS = ["fp32", "bf16", "fp16", "fp8_e4m3"]
+FORMATS = ["fp32", "bf16", "bf16_sr", "fp16", "fp16_sr", "fp8_e4m3"]
 
 
 # ---------------------------------------------------------------- zaokruzivanje stanja
@@ -37,6 +37,20 @@ def store_round(S, fmt):
         return S.to(torch.bfloat16).float()
     if fmt == "fp16":
         return S.clamp(-65504, 65504).to(torch.float16).float()
+    if fmt in ("fp16_sr", "bf16_sr"):
+        # stohasticko zaokruzivanje (stochastic rounding): izmedju dva susedna broja formata bira se
+        # gornji sa verovatnocom srazmernom blizini - greska je u proseku nula i ne gomila se u istom smeru.
+        # NVIDIA Nemotron 3.5 cuva Mamba stanje kao FP16 + stohasticko zaokruzivanje (tehnicki izvestaj).
+        dt = torch.float16 if fmt == "fp16_sr" else torch.bfloat16
+        x = S.clamp(-65504, 65504) if dt == torch.float16 else S
+        r = x.to(dt)
+        rf = r.float()
+        up = torch.nextafter(r, torch.full_like(r, float("inf"))).float()
+        dn = torch.nextafter(r, torch.full_like(r, float("-inf"))).float()
+        lo = torch.where(rf > x, dn, rf); hi = torch.where(rf > x, rf, up)
+        gap = (hi - lo).clamp_min(1e-45)
+        p = ((x - lo) / gap).clamp(0, 1)
+        return torch.where(torch.rand_like(x) < p, hi, lo)
     if fmt == "fp8_e4m3":
         if not hasattr(torch, "float8_e4m3fn"):
             raise RuntimeError("torch nema float8_e4m3fn")

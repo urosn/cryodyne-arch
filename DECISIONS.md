@@ -53,6 +53,22 @@ cenu kartice određuje memorija, ne čip; K1 je ~1.6–1.9× bolji od Mac Studio
 po 1000 USD, uz grube pretpostavke.
 *Posledica:* D-001 (22/28 nm) važi samo za prvu generaciju; vidi Q-008.
 
+**P-003 · 30. nov 2026 · Gde trošiti površinu za mnogo agenata (predlog, nije zamrznuto)**
+- *Prioritet:* računanje za obradu ulaza u K1-16: +50% MAC jedinica (gruba procena ~+40 mm² na
+  16 nm) i tok podataka za atenciju sa ciljem efikasnosti ~0,7 (Q-012).
+- *Upravljač sesija (session engine), skroman:* deskriptori sesija, tabele KV stranica sa brojačem
+  referenci i kopiranjem pri upisu, DMA sa formatima (MXFP4 težine, FP8/NVFP4 KV, FP16 stanje),
+  podrška za odloženi upis stanja (MTP), DMA koji sakuplja izabrane KV stranice (Q-011).
+- *Stohastičko zaokruživanje pri upisu stanja:* ne ugrađivati unapred. U našem sintetičkom testu
+  povećava grešku ~1,3–1,4× (`step1/STATE_PRECISION.md`); odluka posle merenja na pravom modelu.
+- *Ne raditi:* stanje svih agenata u SRAM-u (36 MB po agentu ne staje); šifrovanje po sesiji pre
+  zahteva kupaca.
+*Zašto:* `step2/SWARM_LEVERS.md`. Kada GPU dobije iste softverske mere (FP8 KV, deljenje prefiksa,
+MTP, ReplaySSM), prednost K1-16 Duo nad RTX PRO 6000 na 64k pada sa ~2× na ~1,25×; upravljanje
+sesijama ne menja rezultat; obe strane ograničava računanje atencije pri obradi ulaza. Dve poluge
+iz prvog reda vraćaju ~1,5–1,8× i uz bolju atenciju na GPU-u (procena simulacije).
+*Ispravka:* odloženi upis stanja nije razlika K1 prema GPU-u, jer postoji softverski (ReplaySSM).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -72,11 +88,17 @@ diže D3 sa 179 na 288 tokena/s, više od bilo kog povećanja SRAM-a. Meri se u 
 *Preliminarno (29. nov, sintetički, procesor):* FP16 stanje je oko 8 puta tačnije od BF16 uz iste
 2 bajta; jednostavno FP8 ne dolazi u obzir; Mamba-2 nagomilava grešku, delta-pravilo (GDN, KDA) ne.
 Konačno posle merenja PPL-a na Nemotron-H 8B. Detalji: `step1/STATE_PRECISION.md`.
+*Dopuna (30. nov):* NVIDIA Nemotron 3.5 čuva Mamba stanje u FP16 sa stohastičkim zaokruživanjem
+(„agresivni" recept), što se slaže sa našim izborom. U `state_precision.py` dodati formati
+`fp16_sr` i `bf16_sr`. Sintetički test (T = 4096): SR povećava grešku ~1,3–1,4× na svim modelima;
+FP16 sa običnim zaokruživanjem ostaje izbor. Detalji u `step1/STATE_PRECISION.md`.
 
 **Q-003 · Uloga State Fabric-a.** Korak 2a pokazuje da SRAM State Fabric na 22 nm skoro ne menja
 brzinu: pri batch-u 1 stanje je mali deo saobraćaja, a pri velikom batch-u ne staje u SRAM.
 Moguće nove uloge: čuvanje stanja aktivnih sesija agenata, brzo grananje i nastavak sesije,
 kompresija stanja. Odluka posle koraka 1 i 3.
+*Dopuna (30. nov):* za mnogo agenata uloga skladišta stanja otpada: stanje Qwen3-Next agenta je
+~36 MB u FP16, a čip ima 64 MB. SRAM ostaje za tabele sesija, bafer za atenciju i težine u letu.
 
 **Q-004 · Namenska rekurentna jedinica.** Ne menja brzinu u koraku 2a; zadržava se samo ako
 korak 3/4 pokaže dobitak u energiji ili površini.
@@ -90,6 +112,8 @@ klasu M5 Ultra po propusnosti. Odluka posle TCO modela.
 
 **Q-007 · KV keš u FP8.** Korak 2a: KV u FP8 umesto BF16 ubrzava P3 za ~43% i P4 za ~67% (dug kontekst).
 Treba izmeriti tačnost, kao kod stanja (Q-002).
+*Dopuna (30. nov):* Nemotron 3.5 izdaje model sa FP8 KV kao podrazumevanim; NVFP4 KV daje medijanu
+oporavka 99,36% (FP8: 99,52%) na 35 testova. FP8 KV treba smatrati osnovom i za GPU u poređenjima.
 
 **Q-008 · Čvor druge generacije (ponovo otvara D-001).** 12/16 nm donosi pouzdan LPDDR5X PHY kod više
 dobavljača, ~2.5× računanja i bus od 1024 bita. Cena maski i IP licenci raste (pretpostavka: ~4.5 M
@@ -104,3 +128,16 @@ pri p95 odziva ispod 1 s", uz tokene/s po 1000 USD kao sporednu meru. Simulacija
 pokazuje da prednost K1-16 Duo nad RTX PRO 6000 zavisi od konteksta: ~1.2× na kontekstu do ~30k,
 ~2× na kontekstu od 64k+. Za agente je obrada ulaza (izlazi alata) usko grlo kod kraćeg konteksta,
 pa računanje za prefill ne treba smanjivati.
+*Dopuna (30. nov, SWARM_LEVERS.md):* odnos ~2× važi samo kad GPU radi sa BF16 KV-om; uz iste
+softverske mere na obe strane ~1,25×. Mera mora da ima dve granice: p95 prvog tokena < 1 s i p95
+celog kruga < 10 s (MTP po prvoj izgleda štetno, a po drugoj najviše pomaže). Rečenicu „2× more
+concurrent long-context agents than an RTX PRO 6000" ne koristiti u materijalima.
+
+**Q-011 · Retka atencija u hibridima.** Ako modeli usvoje top-k atenciju (kao DeepSeek DSA) uz
+linearne slojeve, računanje prestaje da bude zid i ponovo odlučuje kapacitet memorije: K1-16 Duo sa
+polugama iz P-003 ~1,8–2,15× nad RTX PRO 6000 (simulacija). Pratiti modele; u DMA ugraditi
+sakupljanje izabranih stranica kao jeftinu mogućnost, ne kao osnovu čipa.
+
+**Q-012 · Efikasnost atencije na sistoličkom nizu.** Pretpostavka 0,5 u obradi ulaza je glavni
+pokretač rezultata na dugom kontekstu. Izmeriti u koraku 3/4 (tok podataka po uzoru na
+FlashAttention, glava 256, GQA 16:2, softmax na vektorskoj jedinici).

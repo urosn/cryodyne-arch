@@ -67,3 +67,13 @@ računa u odziv. Mera: najveći broj agenata za koji je p95 odziva ispod 1 s.
 3. Za agente je obrada ulaza (prefill) važnija nego što je pretpostavljeno: agent čita mnogo
    više tokena (izlazi alata) nego što generiše. To je argument za više računanja u K1-16.
 4. Mac je u ovom radu najslabiji, jer ima najmanje računanja za obradu ulaza.
+
+## Dopuna v2 (30. nov): iste softverske mere za sve uređaje
+
+Tabela iznad je dobijena dok je GPU radio sa KV-om u BF16 i bez MTP-a, a korak dekodiranja čitao
+stanje u FP32. U v2 je stanje svuda FP16, dodata je druga granica (p95 celog kruga < 10 s) i
+mere koje postoje i u softveru za GPU (FP8/NVFP4 KV, deljenje prefiksa, MTP sa odloženim upisom,
+unapred vraćanje). Sa istim merama na obe strane, K1-16 Duo prema RTX PRO 6000 na 64k: **40/40
+prema 32/32 (~1,25×)** umesto 48 prema 24. Prednost vraćaju samo hardverske poluge u računanju
+obrade ulaza. Sve tabele, nalazi i izvori: `step2/SWARM_LEVERS.md`; rezultati:
+`results/swarm_levers*.csv`. Pokretanje: `python3 swarm_sim.py --suite [--s0 65536 | --new 512]`.
