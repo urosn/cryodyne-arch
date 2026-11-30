@@ -153,11 +153,63 @@ def concept_c(ink=INK, accent=RED, pad=GREY, bg=None, sub=INK):
     return svg(W, H, body, bg)
 
 
+# ---------- pojednostavljena ikonica (favicon) — mreža 32 px, ivice na celim pikselima ----------
+# Bez okvira i bočnih kontakata: 4 × 4 polja (4 px, razmak 2 px) i po jedna memorijska traka
+# gore i dole. 3 + 2 + 22 + 2 + 3 = 32 px po visini, pa je slika oštra na 16/32/48 px.
+def simple_rects(ink, accent):
+    r = [f'<rect x="5" y="0" width="22" height="3" fill="{accent}"/>',
+         f'<rect x="5" y="29" width="22" height="3" fill="{accent}"/>']
+    for i in range(4):
+        for j in range(4):
+            r.append(f'<rect x="{5 + 6*j}" y="{5 + 6*i}" width="4" height="4" fill="{ink}"/>')
+    return "".join(r)
+
+
+# Za 16 px poseban raspored: polja 2 px, razmak 1 px, a srednji razmak 2 px (kao u rev B:
+# redovi 0–1 uz gornju memoriju, redovi 2–3 uz donju). Trake od 1 px: 1+1+12+1+1 = 16.
+def simple_rects16(ink, accent):
+    pos = [2, 5, 9, 12]
+    r = [f'<rect x="2" y="0" width="12" height="1" fill="{accent}"/>',
+         f'<rect x="2" y="15" width="12" height="1" fill="{accent}"/>']
+    for y in pos:
+        for x in pos:
+            r.append(f'<rect x="{x}" y="{y}" width="2" height="2" fill="{ink}"/>')
+    return "".join(r)
+
+
+def simple_icon16(ink=INK, accent=RED):
+    return svg(16, 16, simple_rects16(ink, accent))
+
+
+def simple_icon(ink=INK, accent=RED, bg=None):
+    return svg(32, 32, simple_rects(ink, accent), bg)
+
+
+def simple_icon_auto(light, dark):
+    """Jedan SVG favicon koji sam menja boje po temi pregledača (prefers-color-scheme)."""
+    body = (f'<style>.i{{fill:{light["ink"]}}}.a{{fill:{light["accent"]}}}'
+            f'@media (prefers-color-scheme: dark){{.i{{fill:{dark["ink"]}}}.a{{fill:{dark["accent"]}}}}}</style>')
+    body += simple_rects("X", "Y").replace('fill="X"', 'class="i"').replace('fill="Y"', 'class="a"')
+    return svg(32, 32, body)
+
+
+# Palete: crvena (SWISS) i plava („bluecollar“, ista kao na sajtu u plavoj varijanti)
+PALETTES = {
+    "": dict(light=dict(ink=INK, sub=INK, pad=GREY, accent=RED),
+             dark=dict(ink="#F0F3F6", sub="#F0F3F6", pad="#7D8590", accent=RED)),
+    "-blue": dict(light=dict(ink=INK, sub=INK, pad=GREY, accent="#2456A6"),
+                  dark=dict(ink="#F0F3F6", sub="#F0F3F6", pad="#7D8590", accent="#6FA3F2")),
+}
+
 if __name__ == "__main__":
     import sys
     out = sys.argv[1] if len(sys.argv) > 1 else "."
-    dark = dict(ink="#F0F3F6", sub="#F0F3F6", pad="#7D8590")
-    open(f"{out}/k1-logo-light.svg", "w").write(concept_a())
-    open(f"{out}/k1-logo-dark.svg", "w").write(concept_a(**dark))
-    open(f"{out}/k1-icon-light.svg", "w").write(icon_a())
-    open(f"{out}/k1-icon-dark.svg", "w").write(icon_a(ink=dark["ink"], pad=dark["pad"]))
+    for suf, p in PALETTES.items():
+        for theme in ("light", "dark"):
+            c = p[theme]
+            open(f"{out}/k1-logo{suf}-{theme}.svg", "w").write(concept_a(**c))
+            open(f"{out}/k1-icon{suf}-{theme}.svg", "w").write(
+                icon_a(ink=c["ink"], accent=c["accent"], pad=c["pad"]))
+            open(f"{out}/k1-favicon{suf}-{theme}.svg", "w").write(simple_icon(c["ink"], c["accent"]))
+            open(f"{out}/k1-favicon16{suf}-{theme}.svg", "w").write(simple_icon16(c["ink"], c["accent"]))
+        open(f"{out}/k1-favicon{suf}.svg", "w").write(simple_icon_auto(p["light"], p["dark"]))
