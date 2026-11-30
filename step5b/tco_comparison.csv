@@ -1,0 +1,10 @@
+device,price_usd,P3_tok_s,P3_tok_s_per_1000usd,P2_tok_s,P2_prompt8k_s
+"K1-22 (1 cip, 64 GB)",3129,81.1,25.9,11.8,10.1
+K1-22 Duo (128 GB),5233,146.9,28.1,21.2,5.6
+K1-16 Duo (256 GB),9818,296.8,30.2,42.5,2.2
+Mac Studio M5 Max 128 GB,5100,89.2,17.5,13.2,21.6
+Mac Studio M5 Ultra 256 GB,10799,171.6,15.9,25.6,10.8
+Mac Studio M5 Ultra 512 GB,22299,171.6,7.7,25.6,10.8
+DGX Spark 128 GB,4699,40.1,8.5,5.9,5.2
+Blackhole p150a 32 GB,1399,ne staje,0,ne staje,1.8
+RTX 5090 32 GB,1999,ne staje,0,ne staje,3.1

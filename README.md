@@ -9,7 +9,8 @@ Radni repozitorijum za korake 0–9 projektovanja arhitekture CRYODYNE AI čipa
 | --- | --- | --- | --- |
 | `step0/` | 0 — skup opterećenja | `workloads.yaml` (modeli, formati, scenariji), `footprint.py` (memorijski otisak) | gotovo, v0.2 (bez ternarnih formata) |
 | `step1/` | 1 — karakterizacija na GPU-u | merenje slojeva na stvarnim dimenzijama, ceo Nemotron-H 8B, tragovi za Chakra | čeka pokretanje na GPU-u |
-| `step2/` | 2a — analitička procena | `arch_model.py`, `variants.yaml`, `results/`, izveštaj u `README.md` | gotovo, v0.1; čeka kalibraciju iz koraka 1 |
+| `step2/` | 2a — analitička procena | `arch_model.py`, `noc_model.py`, `agent_cache_model.py`, `variants.yaml`, `K1_REVB.md`, `BENCHMARK_AGENT.md`, `results/` | gotovo, v0.1; čeka kalibraciju iz koraka 1 |
+| `step5b/` | 5b — TCO model kartice i servera | `tco_model.py`, `tco_assumptions.yaml`, rezultati i `README.md` | v0.1 |
 | `step3/` … `step9/` | 3–9 | dodaju se redom | — |
 
 Prva kartica je za radne stanice (scenariji P1–P7 imaju prednost); serverska kartica dolazi druga.

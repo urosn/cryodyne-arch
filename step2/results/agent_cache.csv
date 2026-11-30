@@ -1,0 +1,10 @@
+variant,model,turns,final_context,ttft_last_no_cache_s,ttft_last_cache_s,speedup_last_turn,total_no_cache_s,total_cache_s,snapshot_GB_at_final_ctx,snapshots_in_card,snapshots_in_host_256GB
+K1_revB,nemotron_h_56b,20,55152,81.17,3.31,24.5,1388.9,526.1,2.719,9,94
+K1_revB,qwen3_next_80b_a3b,20,55152,9.63,0.53,18.3,138.3,49.2,1.393,10,183
+K1_revB,llama31_70b,20,55152,146.72,7.69,19.1,2179.7,791.4,18.072,1,14
+K1_22_Duo,nemotron_h_56b,20,55152,45.1,1.84,24.5,771.5,292.1,2.719,30,94
+K1_22_Duo,qwen3_next_80b_a3b,20,55152,5.35,0.29,18.3,76.6,27.1,1.393,52,183
+K1_22_Duo,llama31_70b,20,55152,81.51,4.27,19.1,1211.2,439.9,18.072,4,14
+K1_16_Duo,nemotron_h_56b,20,55152,18.04,0.74,24.5,333.7,141.9,2.719,73,94
+K1_16_Duo,qwen3_next_80b_a3b,20,55152,2.14,0.12,18.3,32.7,12.9,1.393,134,183
+K1_16_Duo,llama31_70b,20,55152,32.6,1.71,19.1,521.4,212.9,18.072,10,14

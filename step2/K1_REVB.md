@@ -51,3 +51,11 @@ Promena u odnosu na osnovu, u procentima tokena/s (P = po korisniku, D = ukupno)
 
 Model ne obuhvata: nebalans i kašnjenje MoE eksperata, kašnjenje memorije, neidealno
 preklapanje računanja i prenosa, energiju. Ti efekti se procenjuju u koraku 6.
+
+## Serverska verzija: ECC (dodato 30. nov)
+
+Serverski kupci traže zaštitu memorije od grešaka. LPDDR5X nema bočni ECC kakav imaju serverski
+DDR5 moduli, pa se dodaje **inline ECC** u memorijskom kontroleru: kodovi se čuvaju u istoj
+memoriji. Pretpostavka u TCO modelu: gubitak ~12.5% kapaciteta i ~10% propusnosti. Ostalo za
+serversku karticu: pasivno hlađenje, spoljne veze čip–čip na konektorima, BMC/telemetrija,
+SR-IOV i izolacija korisnika. Čip je isti (D-003).

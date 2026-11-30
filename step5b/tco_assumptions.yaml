@@ -1,0 +1,41 @@
+# CRYODYNE(TM) korak 5b: pretpostavke za TCO model, v0.1, 2026-11-30
+# SVE vrednosti oznacene "assumption" su grube procene i moraju se zameniti ponudama
+# (livnica, dobavljaci IP-a, proizvodjaci memorije, proizvodjac kartica).
+# Cene konkurenata su javne cene sa izvorima navedenim u README.md.
+
+memory_usd_per_gb: {low: 8, base: 15, high: 21}     # LPDDR5X; raspon iz izvestaja o ugovorima 2026
+
+nodes:
+  n22: {wafer_usd: 3500, d0_per_cm2: 0.08, masks_usd: 1500000, ip_licenses_usd: 3000000}   # assumption
+  n16: {wafer_usd: 7000, d0_per_cm2: 0.10, masks_usd: 4000000, ip_licenses_usd: 6000000}   # assumption
+
+die:
+  K1_revB:    {node: n22, area_mm2: 310}     # step2 procena ~300 + drugi komplet memorijskih blokova
+  K1_16_1024: {node: n16, area_mm2: 360}     # assumption: vise racunanja + PHY na cetiri ivice
+
+package_test_usd: 55          # assumption: FC-BGA + test po cipu
+board_usd: {single: 250, duo: 380}       # assumption: PCB, VRM, hladnjak, konektori
+markup: 1.8                   # assumption: prodajna cena = BOM x markup (kanal, garancija, marza)
+volumes: [10000, 50000]       # za amortizaciju maski i IP licenci (bez plata tima)
+
+ecc:                          # serverska verzija: inline ECC u kontroleru (assumption)
+  capacity_loss: 0.125
+  bandwidth_loss: 0.10
+
+products:
+  K1-22 (1 cip, 64 GB):        {variant: K1_revB,   die: K1_revB,    chips: 1, mem_gb: 64,  board: single}
+  K1-22 Duo (128 GB):          {variant: K1_22_Duo, die: K1_revB,    chips: 2, mem_gb: 128, board: duo}
+  K1-16 Duo (256 GB):          {variant: K1_16_Duo, die: K1_16_1024, chips: 2, mem_gb: 256, board: duo}
+
+competitors:                  # javne cene (USD), vidi README.md za izvore
+  Mac Studio M5 Max 128 GB:    {variant: mac_m5_max,   price: 5100}
+  Mac Studio M5 Ultra 256 GB:  {variant: mac_m5_ultra, price: 10799, mem_gb: 256}
+  Mac Studio M5 Ultra 512 GB:  {variant: mac_m5_ultra, price: 22299}
+  DGX Spark 128 GB:            {variant: dgx_spark,    price: 4699}
+  Blackhole p150a 32 GB:       {variant: blackhole_p150a, price: 1399}
+  RTX 5090 32 GB:              {variant: rtx5090,      price: 1999}   # preporucena cena; trziste vise
+
+server:
+  cards: 8
+  host_usd: 12000             # assumption: 4U kuciste, CPU, RAM, mreza, PCIe prekidaci
+  h100_server_usd: 250000     # assumption: 8x H100 server, red velicine

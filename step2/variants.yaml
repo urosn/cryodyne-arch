@@ -46,12 +46,29 @@ variants:
 
   K1_revB:       {mm_tflops: 128, vec_tflops: 16, rec_unit: true, sram_mb: 32, state_fabric: true, dram_gbs: 546, dram_gb: 64, layer_overhead_us: 0.5, chips: 1,
                    note: "kandidat K1 rev B (30. nov): kao V7; PHY na dve ivice, NoC raspored C (vidi K1_REVB.md)"}
+  K1_22_Duo:     {mm_tflops: 128, vec_tflops: 16, rec_unit: true, sram_mb: 32, state_fabric: true, dram_gbs: 546, dram_gb: 64, layer_overhead_us: 0.5, chips: 2,
+                   note: "prva generacija (P-002): dva K1 rev B na kartici, 128 GB"}
+  K1_16:         {mm_tflops: 320, vec_tflops: 40, rec_unit: true, sram_mb: 64, state_fabric: true, dram_gbs: 546, dram_gb: 64, layer_overhead_us: 0.5, chips: 1,
+                   note: "12/16 nm, ~2.5x racunanja na slicnoj povrsini (procena), bus 512 bita"}
+  K1_16_1024:    {mm_tflops: 320, vec_tflops: 40, rec_unit: true, sram_mb: 64, state_fabric: true, dram_gbs: 1092, dram_gb: 128, layer_overhead_us: 0.5, chips: 1,
+                   note: "12/16 nm, LPDDR5X 1024 bita na cetiri ivice, 128 GB"}
+  K1_16_Duo:     {mm_tflops: 320, vec_tflops: 40, rec_unit: true, sram_mb: 64, state_fabric: true, dram_gbs: 1092, dram_gb: 128, layer_overhead_us: 0.5, chips: 2,
+                   note: "druga generacija (P-002): dva K1-16 sa 1024 bita, 256 GB, ~2.2 TB/s"}
 
 references:
   rtx5090: {mm_tflops: 419, vec_tflops: 105, rec_unit: false, sram_mb: 96, state_fabric: false, dram_gbs: 1792, dram_gb: 32, layer_overhead_us: 4.0, chips: 1,
             note: "GDDR7 1792 GB/s, 32 GB (javna spec.); FP8 gusto ~419 TFLOPS approx; L2 se ne racuna kao State Fabric; 4 us/sloj approx"}
   h100_sxm: {mm_tflops: 990, vec_tflops: 67, rec_unit: false, sram_mb: 50, state_fabric: false, dram_gbs: 3350, dram_gb: 80, layer_overhead_us: 4.0, chips: 1,
             note: "HBM3 3.35 TB/s, 80 GB, FP8 gusto ~990 TFLOPS (javna spec.); 4 us/sloj approx"}
+
+  mac_m5_max:  {mm_tflops: 60, vec_tflops: 30, rec_unit: false, sram_mb: 0, state_fabric: false, dram_gbs: 614, dram_gb: 128, layer_overhead_us: 4.0, chips: 1,
+            note: "Mac Studio M5 Max 40-GPU: 128 GB, 614 GB/s (javno); racunanje approx, ne koristi se za poredjenje obrade ulaza"}
+  mac_m5_ultra: {mm_tflops: 120, vec_tflops: 60, rec_unit: false, sram_mb: 0, state_fabric: false, dram_gbs: 1200, dram_gb: 512, layer_overhead_us: 4.0, chips: 1,
+            note: "Mac Studio M5 Ultra: do 512 GB, 1.2 TB/s (javno); racunanje approx"}
+  dgx_spark:   {mm_tflops: 250, vec_tflops: 30, rec_unit: false, sram_mb: 0, state_fabric: false, dram_gbs: 273, dram_gb: 128, layer_overhead_us: 4.0, chips: 1,
+            note: "NVIDIA DGX Spark: 128 GB, 273 GB/s (javno); FP8 gusto approx"}
+  blackhole_p150a: {mm_tflops: 700, vec_tflops: 50, rec_unit: false, sram_mb: 210, state_fabric: false, dram_gbs: 512, dram_gb: 32, layer_overhead_us: 4.0, chips: 1,
+            note: "Tenstorrent p150a: 32 GB GDDR6, 512 GB/s (javno); FP8 ~660-770 po izvorima"}
 
 # Gruba povrsina (samo za CRYODYNE varijante, 22 nm) - VRLO nesigurno, raspon u izvestaju
 area_model:

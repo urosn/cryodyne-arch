@@ -42,6 +42,17 @@ memorijski blokovi na obe ivice sa po 4 ulaza, CVA6 za upravljanje. Detalji: `st
 *Zašto:* korak 2a (memorija odlučuje, veliki SRAM ne pomaže) i proračun mreže (raspored sa
 jednom ivicom pravi usko grlo od ~200 GB/s na jednoj vezi).
 
+**P-002 · 30. nov 2026 · Plan dve generacije (predlog, nije zamrznuto)**
+- *Prva generacija — K1-22 Duo:* dva K1 rev B (22 nm) na kartici, 128 GB, ~1.1 TB/s. Kartica za
+  radne stanice; cilj je softver, zajednica i dokaz pamćenja stanja za agente, a ne pobeda nad Apple-om.
+- *Druga generacija — K1-16 Duo:* dva čipa na 12/16 nm sa LPDDR5X od 1024 bita po čipu, 256 GB,
+  ~2.2 TB/s, ~320 TFLOPS po čipu; verzija za radne stanice i serverska verzija (ECC, pasivno
+  hlađenje, spoljne veze). Proizvod koji se takmiči 2029–2030.
+*Zašto:* korak 2a (memorija i propusnost odlučuju), proračun mreže, TCO model (`step5b/`):
+cenu kartice određuje memorija, ne čip; K1 je ~1.6–1.9× bolji od Mac Studio-a po tokenima/s
+po 1000 USD, uz grube pretpostavke.
+*Posledica:* D-001 (22/28 nm) važi samo za prvu generaciju; vidi Q-008.
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -79,3 +90,11 @@ klasu M5 Ultra po propusnosti. Odluka posle TCO modela.
 
 **Q-007 · KV keš u FP8.** Korak 2a: KV u FP8 umesto BF16 ubrzava P3 za ~43% i P4 za ~67% (dug kontekst).
 Treba izmeriti tačnost, kao kod stanja (Q-002).
+
+**Q-008 · Čvor druge generacije (ponovo otvara D-001).** 12/16 nm donosi pouzdan LPDDR5X PHY kod više
+dobavljača, ~2.5× računanja i bus od 1024 bita. Cena maski i IP licenci raste (pretpostavka: ~4.5 M
+USD → ~10 M USD), ali cena kartice skoro ne raste, jer je određuje memorija. Odluka posle ponuda
+livnica i dobavljača IP-a.
+
+**Q-009 · Cilj „2× bolji od najboljeg konkurenta".** TCO model (v0.1) daje ~1.6–1.9×. Poluge:
+KV u FP8 (Q-007), stanje u FP16 (Q-002), niža marža na memoriju, LPDDR6 u drugoj generaciji.
