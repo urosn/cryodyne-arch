@@ -54,3 +54,47 @@ kao orijentacija.
 - RTX 5090: preporučena cena 1 999 USD; tržišna cena je viša.
 - Cena LPDDR: SemiAnalysis (~10 USD/GB početkom 2026), ugovori 8–21 USD/GB (wccftech, maj 2026),
   TrendForce (4Q26: cene i dalje rastu, ali sporije).
+
+## Cena memorije kao parametar (dodato 30. nov)
+
+    python3 tco_model.py --mem-price 8          # ceo izveštaj sa cenom 8 USD/GB
+    python3 tco_model.py --sweep 21,15,10,8,6,4 # tabela konkurentnosti -> tco_memory_sweep.csv
+
+Mac Studio M5 Ultra 256 GB se u tabeli računa u dva slučaja: Apple zadrži cenu, ili prenese
+kupcima celu uštedu na sirovoj memoriji. Rezultat (najbolja K1 kartica / Mac):
+
+| USD/GB | 21 | 15 | 10 | 8 | 6 | 4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Mac zadrži cenu | 1.5× | 1.9× | 2.5× | 2.8× | 3.3× | 3.9× |
+| Mac prenese uštedu | 1.7× | 1.9× | 2.2× | 2.4× | 2.6× | 2.9× |
+
+Cilj „bar 2× od najboljeg konkurenta" postiže se oko 10 USD/GB i niže.
+
+## Zamenljivi moduli memorije (provereno 30. nov)
+
+- **LPCAMM2** (za laptopove): modul od 128 bita, komercijalno do 8533 MT/s, specifikacija i
+  Micron do 9600 MT/s. U praksi platforme često ograničavaju brzinu (npr. 7467–7500 MT/s) zbog
+  ploče i konektora. Veličina oko 3.3 × 7.8 cm.
+- **SOCAMM2** (JEDEC JESD328, za AI servere): LPDDR5X do 9600 MT/s, ~153.6 GB/s po modulu (128 bita),
+  kapacitet do 192–256 GB po modulu (Micron uzorci).
+- **Za K1:** bus od 512 bita = 4 modula, 1024 bita = 8 modula, kartica sa dva čipa i 1024 bita po
+  čipu = 16 modula. Zaključak (procena): 4 modula na kartici sa jednim čipom su izvodljiva, ali
+  uz rizik da realna brzina bude ~7500 MT/s (oko −12%); 16 modula na PCIe kartici nisu izvodljiva.
+  **Za K1-16 Duo memorija ostaje zalemljena.** Moduli imaju smisla za **serversku ploču** (ne PCIe
+  karticu): 8 SOCAMM2 modula po čipu bi dalo do 1.5–2 TB po čipu, zamenljivo i nadogradivo.
+  Pre odluke potrebna je simulacija integriteta signala (SI) konektora na 8533–9600 MT/s.
+
+## Dugoročni ugovori za memoriju (provereno 30. nov)
+
+- Micron je potpisao 16 strateških ugovora (SCA), uglavnom za 2026–2030: obaveza otkupa količine
+  („take-or-pay"), raspon cena sa donjom i gornjom granicom; gornja granica je vezana za cene
+  iz 2. kvartala 2026, a donja čuva istorijski visoke marže Microna. Kupci plaćaju unapred.
+- SK hynix, prema izveštajima, u svojim ugovorima više ne primenjuje gornju granicu.
+- Samsung uvodi donje granice cene; za velike američke kupce pojavili su se i kraći ugovori sa
+  naknadnim usklađivanjem cene po tržištu.
+- **Posledica za CRYODYNE (procena):** ovakvi ugovori su za velike kupce sa avansima i ne
+  odgovaraju startapu u prvoj seriji. Uz to, **donja granica bi poništila dobitak od pada cene
+  memorije**, koji je upravo naša najveća prilika (tabela iznad). Gornja granica štiti od rasta,
+  ali je postavljena na već visokom nivou. Za prvu generaciju je zato verovatno bolje kupovati
+  kroz distributere ili proizvođače modula, sa kraćim ugovorima, a strateški razgovor sa
+  proizvođačem memorije voditi kao partnerstvo ili investiciju, ne kao ugovor sa donjom granicom.

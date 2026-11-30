@@ -107,5 +107,55 @@ def main():
         w.writerows([[n_, round(c), round(t), round(t / c * 1000, 1)] for n_, c, t in srv])
 
 
+def card_price(pname, usd_gb, volume=None):
+    """Prodajna cena CRYODYNE kartice za zadatu cenu memorije (USD/GB) i seriju."""
+    p = A["products"][pname]; die = A["die"][p["die"]]; n = A["nodes"][die["node"]]
+    dc, _, _ = die_cost(die)
+    bom = p["chips"] * (dc + A["package_test_usd"]) + p["mem_gb"] * usd_gb + A["board_usd"][p["board"]]
+    nre = (n["masks_usd"] + n["ip_licenses_usd"]) / (volume or A["volumes"][0])
+    return (bom + nre) * A["markup"], p["mem_gb"] * usd_gb / bom
+
+
+def memory_sweep(prices):
+    """Tabela: konkurentnost u zavisnosti od cene memorije.
+    Mac Studio M5 Ultra 256 GB u dva slucaja: (a) Apple zadrzi cenu, (b) Apple prenese kupcima
+    celu ustedu na sirovoj memoriji u odnosu na osnovnu cenu iz tco_assumptions.yaml."""
+    base = A["memory_usd_per_gb"]["base"]
+    mac = A["competitors"]["Mac Studio M5 Ultra 256 GB"]
+    mac_tps, _, _ = perf(mac["variant"], "P3", mem_gb=mac["mem_gb"])
+    rows = []
+    print(f"{'USD/GB':>6} | " + " | ".join(f"{n} cena, udeo mem, tok/s/1000$" for n in A["products"]) + " | Mac fiks | Mac prenosi")
+    for g in prices:
+        line = [g]; vals = {}
+        for name, p in A["products"].items():
+            pr, share = card_price(name, g)
+            tps, fits, _ = perf(p["variant"], "P3")
+            m = tps / pr * 1000 if fits else 0
+            vals[name] = m
+            line += [round(pr), round(100 * share), round(m, 1)]
+        mac_fix = mac_tps / mac["price"] * 1000
+        mac_pass = mac_tps / (mac["price"] - mac["mem_gb"] * (base - g)) * 1000
+        best = max(vals.values())
+        line += [round(mac_fix, 1), round(mac_pass, 1), round(best / mac_fix, 2), round(best / mac_pass, 2)]
+        rows.append(line)
+        print(" | ".join(str(x) for x in line))
+    hdr = ["usd_per_gb"]
+    for n in A["products"]:
+        hdr += [f"{n} cena", f"{n} udeo_memorije_%", f"{n} tok_s_po_1000usd"]
+    hdr += ["Mac256 fiksna cena", "Mac256 prenosi ustedu", "najbolji K1 / Mac fiks", "najbolji K1 / Mac prenosi"]
+    with open(os.path.join(HERE, "tco_memory_sweep.csv"), "w", newline="") as f:
+        w = csv.writer(f); w.writerow(hdr); w.writerows(rows)
+
+
 if __name__ == "__main__":
-    main()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mem-price", type=float, default=None, help="cena LPDDR5X u USD/GB (zamenjuje osnovnu)")
+    ap.add_argument("--sweep", type=str, default=None, help="lista cena za tabelu, npr. 21,15,8,4")
+    a = ap.parse_args()
+    if a.mem_price is not None:
+        A["memory_usd_per_gb"]["base"] = a.mem_price
+    if a.sweep:
+        memory_sweep([float(x) for x in a.sweep.split(",")])
+    else:
+        main()

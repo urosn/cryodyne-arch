@@ -1,4 +1,4 @@
 server,cena_usd,tok_s,tok_s_po_1000usd
-8 x K1-22 Duo (128 GB) + ECC,53864,4530,84.1
-8 x K1-16 Duo (256 GB) + ECC,90544,9067,100.1
+8 x K1-22 Duo (128 GB) + ECC,40960,4530,110.6
+8 x K1-16 Duo (256 GB) + ECC,64736,9067,140.1
 8 x H100 (optimisticno: kao da model staje u 1 GPU),250000,17035,68.1
