@@ -54,6 +54,12 @@ variants:
                    note: "12/16 nm, LPDDR5X 1024 bita na cetiri ivice, 128 GB"}
   K1_16_Duo:     {mm_tflops: 320, vec_tflops: 40, rec_unit: true, sram_mb: 64, state_fabric: true, dram_gbs: 1092, dram_gb: 128, layer_overhead_us: 0.5, chips: 2,
                    note: "druga generacija (P-002): dva K1-16 sa 1024 bita, 256 GB, ~2.2 TB/s"}
+  K1_16C:        {mm_tflops: 480, vec_tflops: 60, rec_unit: true, sram_mb: 64, state_fabric: false, dram_gbs: 1092, dram_gb: 128, layer_overhead_us: 0.5, chips: 1,
+                   note: "K1-16 rev C (P-004): 24 polja (mreza 6x4), 2 niza 64x64 po polju, ~1.22 GHz, 1024 bita LPDDR5X; vidi step2/K1_REVC.md"}
+  K1_16C_640:    {mm_tflops: 640, vec_tflops: 80, rec_unit: true, sram_mb: 80, state_fabric: false, dram_gbs: 1092, dram_gb: 128, layer_overhead_us: 0.5, chips: 2,
+                   note: "istrazivanje prostora: 32 polja (8x4) x 2 niza 64x64, ~1.22 GHz, po cipu"}
+  K1_16C_Duo:    {mm_tflops: 480, vec_tflops: 60, rec_unit: true, sram_mb: 64, state_fabric: false, dram_gbs: 1092, dram_gb: 128, layer_overhead_us: 0.5, chips: 2,
+                   note: "dva K1-16 rev C, 256 GB, ~2.2 TB/s, ~960 TFLOPS FP8 ukupno"}
 
 references:
   rtx5090: {mm_tflops: 419, vec_tflops: 105, rec_unit: false, sram_mb: 96, state_fabric: false, dram_gbs: 1792, dram_gb: 32, layer_overhead_us: 4.0, chips: 1,
@@ -71,8 +77,8 @@ references:
             note: "Tenstorrent p150a: 32 GB GDDR6, 512 GB/s (javno); FP8 ~660-770 po izvorima"}
   strix_halo:  {mm_tflops: 60, vec_tflops: 30, rec_unit: false, sram_mb: 0, state_fabric: false, dram_gbs: 256, dram_gb: 128, layer_overhead_us: 4.0, chips: 1,
             note: "AMD Strix Halo (Ryzen AI Max+): 128 GB, 256 GB/s (javno); racunanje approx"}
-  rtx_pro_6000: {mm_tflops: 500, vec_tflops: 120, rec_unit: false, sram_mb: 0, state_fabric: false, dram_gbs: 1792, dram_gb: 96, layer_overhead_us: 4.0, chips: 1,
-            note: "NVIDIA RTX PRO 6000: 96 GB GDDR7, ~1.8 TB/s; racunanje approx"}
+  rtx_pro_6000: {mm_tflops: 1008, vec_tflops: 125, rec_unit: false, sram_mb: 0, state_fabric: false, dram_gbs: 1792, dram_gb: 96, layer_overhead_us: 4.0, chips: 1,
+            note: "NVIDIA RTX PRO 6000 Workstation: 96 GB GDDR7, 1792 GB/s; FP8 gusto 1007.6 TFLOPS (i sa FP32 akumulacijom), FP4 gusto 2015 (NVIDIA RTX Blackwell PRO Architecture v1.1, Tabela 4). Ispravka 30. nov: ranije 500 (pogresno)"}
 
 # Gruba povrsina (samo za CRYODYNE varijante, 22 nm) - VRLO nesigurno, raspon u izvestaju
 area_model:

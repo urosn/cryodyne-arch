@@ -77,3 +77,6 @@ unapred vraćanje). Sa istim merama na obe strane, K1-16 Duo prema RTX PRO 6000 
 prema 32/32 (~1,25×)** umesto 48 prema 24. Prednost vraćaju samo hardverske poluge u računanju
 obrade ulaza. Sve tabele, nalazi i izvori: `step2/SWARM_LEVERS.md`; rezultati:
 `results/swarm_levers*.csv`. Pokretanje: `python3 swarm_sim.py --suite [--s0 65536 | --new 512]`.
+
+> **ISPRAVKA (30. nov):** sva poređenja sa RTX PRO 6000 u ovom dokumentu koriste 500 TFLOPS FP8;
+> tačno je 1008. Važeći brojevi: `K1_REVC.md`.

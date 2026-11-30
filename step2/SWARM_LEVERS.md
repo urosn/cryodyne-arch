@@ -1,5 +1,12 @@
 # Mere za više agenata i prednost za hibride (swarm_sim v2, 30. nov 2026)
 
+> **ISPRAVKA (isti dan, kasnije):** tabele ispod su izračunate sa RTX PRO 6000 od 500 TFLOPS FP8.
+> Tačno je 1008 TFLOPS (FP4 2015). Sa ispravkom, uz isti softver za sve, K1-16 Duo **gubi** od
+> RTX PRO 6000 (8k: 120/80 prema 176/120; 64k: 40/40 prema 80/64). Ponovo izračunati CSV-ovi su
+> u `results/swarm_levers*.csv` (kolone sada uključuju i rev C). Nalazi 3 (upravljanje sesijama
+> ne menja rezultat) i 2 (zid je računanje obrade ulaza) i dalje važe i još su jači. Nova
+> arhitektura i važeći brojevi: `K1_REVC.md`.
+
 Pitanje: da li možemo da pojačamo prednost K1 za hibridne modele i hardversko upravljanje
 sesijama, da bi kartica izvršavala više agenata? Ovaj dokument daje provere izvora, proširenu
 simulaciju i zaključak. Sve brojke iz simulacije su **procene modela prvog reda**, a ne merenja.

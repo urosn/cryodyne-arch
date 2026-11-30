@@ -1,57 +1,85 @@
 context_s0,new,group,lever,device,max_agents_ttft_p95_lt_1s,max_agents_turn_p95_lt_10s,tok_s_total_at_turn_max
 8192,2048,A,"osnova (stanje FP16, KV BF16)",K1-22 Duo 128 GB,40,16,374
 8192,2048,A,"osnova (stanje FP16, KV BF16)",K1-16 Duo 256 GB,120,40,890
-8192,2048,A,"osnova (stanje FP16, KV BF16)",RTX PRO 6000 96 GB,104,32,782
+8192,2048,A,"osnova (stanje FP16, KV BF16)",K1-16C Duo 256 GB,176,40,940
+8192,2048,A,"osnova (stanje FP16, KV BF16)",K1-16C-640 Duo 256 GB,224,48,1017
+8192,2048,A,"osnova (stanje FP16, KV BF16)",RTX PRO 6000 96 GB,176,40,909
 8192,2048,A,"osnova (stanje FP16, KV BF16)",Mac M5 Ultra 256 GB,16,8,263
 8192,2048,A,KV u FP8,K1-22 Duo 128 GB,40,16,406
 8192,2048,A,KV u FP8,K1-16 Duo 256 GB,120,48,1052
-8192,2048,A,KV u FP8,RTX PRO 6000 96 GB,104,40,919
+8192,2048,A,KV u FP8,K1-16C Duo 256 GB,176,56,1188
+8192,2048,A,KV u FP8,K1-16C-640 Duo 256 GB,224,64,1308
+8192,2048,A,KV u FP8,RTX PRO 6000 96 GB,192,56,1139
 8192,2048,A,KV u FP8,Mac M5 Ultra 256 GB,16,16,353
 8192,2048,A,deljeni prefiks,K1-22 Duo 128 GB,40,16,392
 8192,2048,A,deljeni prefiks,K1-16 Duo 256 GB,120,40,968
-8192,2048,A,deljeni prefiks,RTX PRO 6000 96 GB,104,40,886
+8192,2048,A,deljeni prefiks,K1-16C Duo 256 GB,176,48,1107
+8192,2048,A,deljeni prefiks,K1-16C-640 Duo 256 GB,224,48,1153
+8192,2048,A,deljeni prefiks,RTX PRO 6000 96 GB,192,48,1051
 8192,2048,A,deljeni prefiks,Mac M5 Ultra 256 GB,16,8,264
 8192,2048,A,"MTP 3 predloga, 2.5 prihvaceno",K1-22 Duo 128 GB,40,16,403
 8192,2048,A,"MTP 3 predloga, 2.5 prihvaceno",K1-16 Duo 256 GB,104,64,1341
-8192,2048,A,"MTP 3 predloga, 2.5 prihvaceno",RTX PRO 6000 96 GB,88,56,1133
+8192,2048,A,"MTP 3 predloga, 2.5 prihvaceno",K1-16C Duo 256 GB,160,80,1677
+8192,2048,A,"MTP 3 predloga, 2.5 prihvaceno",K1-16C-640 Duo 256 GB,224,96,1946
+8192,2048,A,"MTP 3 predloga, 2.5 prihvaceno",RTX PRO 6000 96 GB,176,80,1625
 8192,2048,A,"MTP 3 predloga, 2.5 prihvaceno",Mac M5 Ultra 256 GB,8,16,353
 8192,2048,A,unapred vracanje 0.5 s,K1-22 Duo 128 GB,40,16,374
 8192,2048,A,unapred vracanje 0.5 s,K1-16 Duo 256 GB,120,40,890
-8192,2048,A,unapred vracanje 0.5 s,RTX PRO 6000 96 GB,104,32,782
+8192,2048,A,unapred vracanje 0.5 s,K1-16C Duo 256 GB,176,40,940
+8192,2048,A,unapred vracanje 0.5 s,K1-16C-640 Duo 256 GB,224,48,1017
+8192,2048,A,unapred vracanje 0.5 s,RTX PRO 6000 96 GB,176,40,909
 8192,2048,A,unapred vracanje 0.5 s,Mac M5 Ultra 256 GB,16,8,263
 8192,2048,B,softver za sve (FP8+prefiks+MTP+vracanje),K1-22 Duo 128 GB,40,24,510
 8192,2048,B,softver za sve (FP8+prefiks+MTP+vracanje),K1-16 Duo 256 GB,120,80,1705
-8192,2048,B,softver za sve (FP8+prefiks+MTP+vracanje),RTX PRO 6000 96 GB,88,72,1475
+8192,2048,B,softver za sve (FP8+prefiks+MTP+vracanje),K1-16C Duo 256 GB,160,112,2324
+8192,2048,B,softver za sve (FP8+prefiks+MTP+vracanje),K1-16C-640 Duo 256 GB,224,144,2926
+8192,2048,B,softver za sve (FP8+prefiks+MTP+vracanje),RTX PRO 6000 96 GB,176,120,2340
 8192,2048,B,softver za sve (FP8+prefiks+MTP+vracanje),Mac M5 Ultra 256 GB,8,16,365
 8192,2048,B,"isto, KV NVFP4",K1-22 Duo 128 GB,40,24,519
 8192,2048,B,"isto, KV NVFP4",K1-16 Duo 256 GB,112,88,1800
-8192,2048,B,"isto, KV NVFP4",RTX PRO 6000 96 GB,88,80,1573
+8192,2048,B,"isto, KV NVFP4",K1-16C Duo 256 GB,160,128,2584
+8192,2048,B,"isto, KV NVFP4",K1-16C-640 Duo 256 GB,224,160,3201
+8192,2048,B,"isto, KV NVFP4",RTX PRO 6000 96 GB,176,144,2807
 8192,2048,B,"isto, KV NVFP4",Mac M5 Ultra 256 GB,16,16,373
 8192,2048,B,"isto, MTP slabiji (1.8)",K1-22 Duo 128 GB,40,16,354
 8192,2048,B,"isto, MTP slabiji (1.8)",K1-16 Duo 256 GB,120,64,1292
-8192,2048,B,"isto, MTP slabiji (1.8)",RTX PRO 6000 96 GB,88,48,1001
+8192,2048,B,"isto, MTP slabiji (1.8)",K1-16C Duo 256 GB,160,80,1608
+8192,2048,B,"isto, MTP slabiji (1.8)",K1-16C-640 Duo 256 GB,224,104,2079
+8192,2048,B,"isto, MTP slabiji (1.8)",RTX PRO 6000 96 GB,192,80,1604
 8192,2048,B,"isto, MTP slabiji (1.8)",Mac M5 Ultra 256 GB,8,8,242
 8192,2048,C,+ K1 atencija 0.5->0.7,K1-22 Duo 128 GB,40,24,527
 8192,2048,C,+ K1 atencija 0.5->0.7,K1-16 Duo 256 GB,128,96,1874
-8192,2048,C,+ K1 atencija 0.5->0.7,RTX PRO 6000 96 GB,88,72,1475
+8192,2048,C,+ K1 atencija 0.5->0.7,K1-16C Duo 256 GB,192,128,2564
+8192,2048,C,+ K1 atencija 0.5->0.7,K1-16C-640 Duo 256 GB,224,160,3118
+8192,2048,C,+ K1 atencija 0.5->0.7,RTX PRO 6000 96 GB,176,120,2340
 8192,2048,C,+ K1 atencija 0.5->0.7,Mac M5 Ultra 256 GB,8,16,365
 8192,2048,C,+ K1 +50% MAC,K1-22 Duo 128 GB,56,32,655
 8192,2048,C,+ K1 +50% MAC,K1-16 Duo 256 GB,160,112,2324
-8192,2048,C,+ K1 +50% MAC,RTX PRO 6000 96 GB,88,72,1475
+8192,2048,C,+ K1 +50% MAC,K1-16C Duo 256 GB,224,160,3150
+8192,2048,C,+ K1 +50% MAC,K1-16C-640 Duo 256 GB,256,176,3528
+8192,2048,C,+ K1 +50% MAC,RTX PRO 6000 96 GB,176,120,2340
 8192,2048,C,+ K1 +50% MAC,Mac M5 Ultra 256 GB,8,16,365
 8192,2048,C,+ K1 oba,K1-22 Duo 128 GB,64,32,675
 8192,2048,C,+ K1 oba,K1-16 Duo 256 GB,192,128,2564
-8192,2048,C,+ K1 oba,RTX PRO 6000 96 GB,88,72,1475
+8192,2048,C,+ K1 oba,K1-16C Duo 256 GB,256,160,3191
+8192,2048,C,+ K1 oba,K1-16C-640 Duo 256 GB,256,176,3537
+8192,2048,C,+ K1 oba,RTX PRO 6000 96 GB,176,120,2340
 8192,2048,C,+ K1 oba,Mac M5 Ultra 256 GB,8,16,365
 8192,2048,C,"+ K1 oba, i GPU/Mac atencija 0.7",K1-22 Duo 128 GB,64,32,675
 8192,2048,C,"+ K1 oba, i GPU/Mac atencija 0.7",K1-16 Duo 256 GB,192,128,2564
-8192,2048,C,"+ K1 oba, i GPU/Mac atencija 0.7",RTX PRO 6000 96 GB,104,80,1593
+8192,2048,C,"+ K1 oba, i GPU/Mac atencija 0.7",K1-16C Duo 256 GB,256,160,3191
+8192,2048,C,"+ K1 oba, i GPU/Mac atencija 0.7",K1-16C-640 Duo 256 GB,256,176,3537
+8192,2048,C,"+ K1 oba, i GPU/Mac atencija 0.7",RTX PRO 6000 96 GB,192,128,2561
 8192,2048,C,"+ K1 oba, i GPU/Mac atencija 0.7",Mac M5 Ultra 256 GB,16,16,386
 8192,2048,D,+ retka atencija top-2048 (svi),K1-22 Duo 128 GB,56,32,634
 8192,2048,D,+ retka atencija top-2048 (svi),K1-16 Duo 256 GB,160,128,2526
-8192,2048,D,+ retka atencija top-2048 (svi),RTX PRO 6000 96 GB,128,112,2120
+8192,2048,D,+ retka atencija top-2048 (svi),K1-16C Duo 256 GB,224,192,3631
+8192,2048,D,+ retka atencija top-2048 (svi),K1-16C-640 Duo 256 GB,288,192,3805
+8192,2048,D,+ retka atencija top-2048 (svi),RTX PRO 6000 96 GB,256,176,3392
 8192,2048,D,+ retka atencija top-2048 (svi),Mac M5 Ultra 256 GB,24,24,500
 8192,2048,D,+ retka atencija + K1 oba,K1-22 Duo 128 GB,88,48,902
 8192,2048,D,+ retka atencija + K1 oba,K1-16 Duo 256 GB,256,192,3626
-8192,2048,D,+ retka atencija + K1 oba,RTX PRO 6000 96 GB,128,112,2120
+8192,2048,D,+ retka atencija + K1 oba,K1-16C Duo 256 GB,288,192,3863
+8192,2048,D,+ retka atencija + K1 oba,K1-16C-640 Duo 256 GB,288,192,3963
+8192,2048,D,+ retka atencija + K1 oba,RTX PRO 6000 96 GB,256,176,3392
 8192,2048,D,+ retka atencija + K1 oba,Mac M5 Ultra 256 GB,24,24,500

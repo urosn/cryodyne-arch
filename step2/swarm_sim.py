@@ -45,12 +45,21 @@ OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 ska
            idx_cost=0.125,  # trosak indeksera po paru (upit, token) u odnosu na punu atenciju (pretpostavka)
            k1_attn_eff=None,  # samo K1: efikasnost atencije u obradi ulaza (osnova 0.5) - bolji tok podataka
            k1_mm_scale=1.0,   # samo K1: vise matricnog racunanja (npr. 1.5 = +50% MAC jedinica)
-           gpu_attn_eff=None)  # provera postenja: i GPU/Mac dobijaju bolju atenciju u obradi ulaza
+           gpu_attn_eff=None,  # provera postenja: i GPU/Mac dobijaju bolju atenciju u obradi ulaza
+           fuse=False,        # spajanje: obrada ulaza svih agenata iz istog koraka i dekodiranje u JEDNOM
+                              # prolazu tezina (chunked prefill + batching) - softver, vazi za sve uredjaje
+           measured=False,    # izmerene efikasnosti (step4/attn_tile_model.py): MoE GEMM 0.53 za jednog agenta,
+                              # 0.85 za dva i vise; K1 atencija u dekodiranju 0.85 * 8q/64 (ograniceno memorijom)
+           mm_eff=None,       # zamena za defaults.mm_eff (analiza osetljivosti)
+           k1_fp4x2=False,    # K1: MAC niz radi FP4 x FP4 dvostrukom brzinom (aktivacije u NVFP4/MXFP4 pri GEMM-u)
+           gpu_fp4x2=False)   # GPU: isto (Blackwell to ima: FP4 2015 prema FP8 1008 TFLOPS)
 
 # uredjaj: varijanta iz variants.yaml, PCIe (GB/s efektivno), fiksni trosak premestanja (s), ima_li_RAM_izbacivanje
 DEVICES = {
     "K1-22 Duo 128 GB": ("K1_22_Duo", None, 25.0, 0.001, True),     # PCIe Gen4 x16; hardverski upravljac stanja (assumption)
     "K1-16 Duo 256 GB": ("K1_16_Duo", None, 50.0, 0.001, True),     # PCIe Gen5 x16 (assumption)
+    "K1-16C Duo 256 GB": ("K1_16C_Duo", None, 50.0, 0.001, True),   # rev C kandidat 480 TF po cipu
+    "K1-16C-640 Duo 256 GB": ("K1_16C_640", None, 50.0, 0.001, True),  # istrazivanje: 640 TF po cipu
     "RTX PRO 6000 96 GB": ("rtx_pro_6000", None, 50.0, 0.005, True), # PCIe Gen5 x16; softversko premestanje (assumption)
     "Mac M5 Ultra 256 GB": ("mac_m5_ultra", 256, 0.0, 0.0, False),   # objedinjena memorija, bez izbacivanja
 }
@@ -148,6 +157,72 @@ def prefill_s(vname, mem, T, ctx_bucket, okey):
     return max((w_all + kv_read) / bw, t_mm + t_att + t_rec) + MX["n_layers"] * v["layer_overhead_us"] * 4e-6
 
 
+def _rates(vname, mem, o):
+    v = _v(vname, mem); chips = v.get("chips", 1); link = 0.9 if chips > 1 else 1.0
+    k1 = vname.startswith("K1")
+    bw = v["dram_gbs"] * 1e9 * chips * D["dram_eff"] * link
+    mm = v["mm_tflops"] * 1e12 * chips * link * (o["k1_mm_scale"] if k1 else 1.0)
+    vec = v["vec_tflops"] * 1e12 * chips * link
+    return v, k1, bw, mm, vec
+
+
+def _mm_eff(o, n_agents_in_pass):
+    if o["mm_eff"]:
+        return o["mm_eff"]
+    if o["measured"]:
+        return 0.53 if n_agents_in_pass <= 1 else 0.85
+    return D["mm_eff"]
+
+
+@lru_cache(maxsize=None)
+def iter_s(vname, mem, pf_items, n_gen, ctx_gen, okey):
+    """Jedan korak uredjaja kada je fuse=True: obrada ulaza (pf_items = ((T, ctx), ...)) i jedan korak
+    dekodiranja za n_gen agenata dele jedan prolaz tezina. Vreme = max(memorija, racunanje) + fiksni trosak."""
+    o = dict(okey); v, k1, bw, mm, vec = _rates(vname, mem, o)
+    ae_pf = ((o["k1_attn_eff"] or 0.5) if k1 else (o["gpu_attn_eff"] or 0.5))
+    rec_eff = D["rec_eff_unit"] if v["rec_unit"] else D["rec_eff_generic"]
+    act = MX["non_expert_active"] + (MX["moe_layers"] * MX["moe"]["active"] * MX["expert_p"] if MX["moe"] else 0) + MX["lm_head"]
+    q = 1 + o["mtp_draft"]; Bt = n_gen * q
+    tok_pf = sum(T for T, _ in pf_items)
+    # tezine: unija eksperata za sve tokene u prolazu
+    ntok = Bt + tok_pf
+    if MX["moe"]:
+        ue = am.unique_experts(MX["moe"], max(1, ntok))
+        w_bytes = (MX["non_expert_active"] + MX["moe_layers"] * ue * MX["expert_p"]) * CFG["formats"][FMT] / 8 + MX["lm_head"] * CFG["embedding_bits"] / 8
+    else:
+        w_bytes = MX["non_expert_active"] * CFG["formats"][FMT] / 8
+    kvt = MX["kv_per_tok"] * o["kv_bits"] / 8
+    kv = 0.0; f_att_pf = 0.0
+    for T, ctx in pf_items:
+        kv += kvt * ctx
+        pairs = T * (ctx + T / 2)
+        if o["topk"]:
+            pairs = T * min(o["topk"], ctx + T / 2) + T * (ctx + T / 2) * o["idx_cost"]
+        f_att_pf += MX["att_per_ctx"] * pairs
+    st = 0.0; f_att_dec = 0.0
+    if n_gen:
+        ctx_kv = ctx_gen - S0 + S0 / n_gen if o["share"] else ctx_gen
+        att_ctx = ctx_gen
+        if o["topk"]:
+            kv += kvt * n_gen * (min(o["topk"], ctx_gen) + ctx_kv / 16)
+            att_ctx = min(o["topk"], ctx_gen) + ctx_gen * o["idx_cost"]
+        else:
+            kv += kvt * n_gen * ctx_kv
+        st = 2 * MX["state_per_seq"] * o["state_bits"] / 8 * n_gen
+        f_att_dec = MX["att_per_ctx"] * att_ctx * Bt
+    ae_dec = (0.85 * min(1.0, 8 * q / 64) if (k1 and o["measured"]) else D["attn_eff"])
+    n_pass = len(pf_items) + (1 if n_gen else 0)
+    t_mem = (w_bytes + kv + st) / bw
+    fp4 = 2.0 if ((k1 and o["k1_fp4x2"]) or (not k1 and vname.startswith("rtx") and o["gpu_fp4x2"])) else 1.0
+    t_cmp = (2 * act * ntok / (mm * fp4 * _mm_eff(o, n_pass)) + f_att_pf / (mm * ae_pf)
+             + (f_att_dec / (mm * ae_dec) if n_gen else 0)
+             + MX["rec_per_tok"] * tok_pf * 3 / (mm * 0.3) + MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff))
+    t = max(t_mem, t_cmp) + MX["n_layers"] * v["layer_overhead_us"] * 1e-6 * (4 if pf_items else 1)
+    if n_gen:
+        t += o["mtp_draft"] * (t / MX["n_layers"] + v["layer_overhead_us"] * 1e-6)
+    return t
+
+
 def simulate(dev, n_agents):
     vname, mem, pcie, swap_fix, can_offload = DEVICES[dev]
     v = ALLV[vname]
@@ -196,11 +271,20 @@ def simulate(dev, n_agents):
         pf = [a for a in ag if a["phase"] == "need_prefill" and a["resident"] and a.get("swap_done", 0) <= t]
         gens = [a for a in ag if a["phase"] == "gen" and a["resident"]]
         dt = 0.0
-        for a in pf:
+        if OPT["fuse"]:
+            items = tuple(sorted((int(a["ctx"] if a["turns"] == 0 else NEW),
+                                  0 if a["turns"] == 0 else int(a["ctx"] - NEW) // 4096 * 4096) for a in pf))
+            avg = (int(sum(a["ctx"] for a in gens) / len(gens)) // 4096 * 4096 + 4096) if gens else 0
+            if items or gens:
+                dt = iter_s(vname, mem, items, len(gens), avg, okey)
+            pf_done = True
+        else:
+            pf_done = False
+        for a in ([] if pf_done else pf):
             T = a["ctx"] if a["turns"] == 0 else NEW
             ctxb = 0 if a["turns"] == 0 else int(a["ctx"] - NEW) // 4096 * 4096
             dt += prefill_s(vname, mem, int(T), ctxb, okey)
-        if gens:
+        if gens and not pf_done:
             avg = int(sum(a["ctx"] for a in gens) / len(gens)) // 4096 * 4096 + 4096
             dt += step_s(vname, mem, len(gens), avg, okey)
         if dt == 0.0:

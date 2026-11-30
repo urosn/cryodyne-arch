@@ -69,6 +69,24 @@ sesijama ne menja rezultat; obe strane ograničava računanje atencije pri obrad
 iz prvog reda vraćaju ~1,5–1,8× i uz bolju atenciju na GPU-u (procena simulacije).
 *Ispravka:* odloženi upis stanja nije razlika K1 prema GPU-u, jer postoji softverski (ReplaySSM).
 
+**P-004 · 30. nov 2026 · K1-16 rev C kao kandidat druge generacije (predlog, nije zamrznuto)**
+Po čipu: 32 polja (mreža 8 × 4), dva sistolička niza 64 × 64 po polju, ~640 TFLOPS FP8 i
+~1280 TFLOPS FP4 × FP4, vektorska jedinica ≥ 128 op/takt po nizu sa jedinicom za exp2,
+obavezno preklapanje faza i senka registara, ~80 MB SRAM, LPDDR5X 1024 bita i 128 GB, skroman
+upravljač sesija (P-003), bez State Fabric-a kao skladišta stanja. Kartica Duo: 256 GB, ~1,3 PFLOPS FP8.
+Detalji: `step2/K1_REVC.md`.
+*Zašto:* ispravka (RTX PRO 6000 ima 1008, a ne 500 TFLOPS FP8) pokazuje da K1-16 Duo iz P-002
+gubi (~0,7–0,8×). Rev C daje ~1,33× (8k), ~1,54× (64k, deljeni kontekst), ~2,0× (64k, pojedinačni
+kontekst) nad RTX PRO 6000 kad oba imaju isti softver i FP4; po dolaru ~1,1–1,7×.
+*Rizik:* preostale nepoznanice pomeraju odnos za ~−40% do −50% naniže i +20% do +50% naviše; najgora kombinacija daje ~0,75×.
+*Menja:* deo P-002 o drugoj generaciji (320 TFLOPS po čipu nije dovoljno).
+
+**ISPRAVKA · 30. nov 2026 · Računanje RTX PRO 6000**
+U `step2/variants.yaml` je bilo 500 TFLOPS FP8; tačno je 1007,6 (FP4 2015). Pogođeni su
+zaključci u Q-009, Q-010, P-002, `SWARM_LEVERS.md` i `BENCHMARK_AGENT.md` gde se K1 poredi sa RTX
+PRO 6000 u obradi ulaza. Dekodiranje (ograničeno memorijom) i TCO po tokenima/s skoro se ne
+menjaju (`step5b`: RTX 252 tok/s, isto kao ranije). Rezultati su ponovo izračunati.
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -141,3 +159,13 @@ sakupljanje izabranih stranica kao jeftinu mogućnost, ne kao osnovu čipa.
 **Q-012 · Efikasnost atencije na sistoličkom nizu.** Pretpostavka 0,5 u obradi ulaza je glavni
 pokretač rezultata na dugom kontekstu. Izmeriti u koraku 3/4 (tok podataka po uzoru na
 FlashAttention, glava 256, GQA 16:2, softmax na vektorskoj jedinici).
+*Izmereno (30. nov, `step4/`):* 0,97 u idealnom toku podataka uz preklapanje faza i dvostruki bafer;
+0,56 bez oba; 0,36 sa sporom eksponencijalnom funkcijom. Koristi se 0,80 (raspon 0,56–0,90).
+Ostaje potvrda po taktu sa SRAM bankama i mrežom (korak 6).
+
+**Q-013 · FP4 aktivacije u obradi ulaza.** Rev C i GPU dobijaju 2× brzinu GEMM-a samo ako aktivacije
+mogu u NVFP4/MXFP4. Ako tačnost ne prođe, oba gube podjednako (odnos se menja za ~+5%), ali se
+površina za FP4 × 2 u rev C ne isplati. Izmeriti u koraku 1 (Qwen3-Next, W4A4 prema W4A8).
+
+**Q-014 · Potrošnja rev C.** 640 TFLOPS po čipu na 16 nm nije modelovano po snazi; kartica Duo
+mora da stane u ~600 W kao RTX PRO 6000 (pretpostavka). Korak 3 (Accelergy + PDK).

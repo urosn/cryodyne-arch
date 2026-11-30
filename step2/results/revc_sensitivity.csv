@@ -1,0 +1,24 @@
+case,8k_k1c,8k_rtx,8k_ratio,8k_change_pct,64k_k1c,64k_rtx,64k_ratio,64k_change_pct
+K1 atencija 0.56 (bez preklapanja i dvostrukog bafera),304,240,1.27,-5,120,104,1.15,-25
+K1 atencija 0.70,320,240,1.33,0,152,104,1.46,-5
+K1 atencija 0.90,320,240,1.33,0,168,104,1.62,5
+GPU atencija 0.50,320,232,1.38,3,160,88,1.82,18
+GPU atencija 0.75 (kao FA3 FP16 / FA4),320,256,1.25,-6,160,120,1.33,-13
+MoE GEMM 0.5 svima,296,208,1.42,7,144,96,1.5,-3
+MoE GEMM 0.9 svima,320,240,1.33,0,168,104,1.62,5
+MTP prihvatanje 1.8,200,152,1.32,-1,120,72,1.67,8
+MTP prihvatanje 3.5,384,312,1.23,-8,176,120,1.47,-5
+KV u BF16 (FP8 ne prodje test tacnosti),208,168,1.24,-7,144,88,1.64,6
+KV u NVFP4,384,272,1.41,6,168,104,1.62,5
+bez deljenja prefiksa,264,208,1.27,-5,96,48,2.0,30
+DRAM iskoriscenje 0.70 svima,280,208,1.35,1,168,96,1.75,14
+DRAM iskoriscenje 0.90 svima,352,256,1.38,3,168,104,1.62,5
+K1 PHY 6400 MT/s (-25% propusnosti),232,240,0.97,-27,144,104,1.38,-10
+"RTX takt -15% (radna temperatura, 600 W granica)",320,208,1.54,15,160,88,1.82,18
+K1 takt -15% (1.04 umesto 1.22 GHz),304,240,1.27,-5,136,104,1.31,-15
+K1 bez FP4x2 (aktivacije FP4 ne prodju tacnost),280,200,1.4,5,144,88,1.64,6
+alati brzi: 0.5-3 s,152,112,1.36,2,88,64,1.38,-11
+alati spori: 5-30 s,608,416,1.46,10,320,184,1.74,13
+duzi odgovori: 1000 tokena,16,16,1.0,-25,16,8,2.0,30
+model sa retkom atencijom top-2048,608,448,1.36,2,480,352,1.36,-11
+veci model: tezine 70 GB umesto 42 (isti aktivni deo),320,240,1.33,0,160,104,1.54,0
