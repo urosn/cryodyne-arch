@@ -42,3 +42,28 @@ retkih slojeva sa atencijom, a ne rekurentno stanje (oko 0.04–0.1 GB); KV u FP
 - **Faza 3 (silicijum):** isti test na kartici, objavljen javno sa skriptama.
 
 Objavljivanje ovog testa (skripte i rezultati) predlaže se kao deo izgradnje zajednice.
+
+## Simulacija sa čekanjem na alate (step2/swarm_sim.py, dodato 30. nov)
+
+Simulacija po događajima: N agenata, Qwen3-Next 80B (MXFP4), svaki krug = izlaz alata (NEW tokena)
+→ obrada novih tokena uz pamćenje stanja → 300 generisanih tokena → čekanje na alat 1–10 s.
+Kada nema memorije, snimci agenata koji čekaju alat izbacuju se u RAM računara preko PCIe-a
+(K1: 25–50 GB/s i 1 ms fiksno, hardverski upravljač stanja; RTX PRO 6000: 50 GB/s i 5 ms,
+softversko premeštanje — pretpostavke). Mac nema odvojen RAM. Prvi krug (hladan početak) se ne
+računa u odziv. Mera: najveći broj agenata za koji je p95 odziva ispod 1 s.
+
+| Scenario | K1-22 Duo | K1-16 Duo | RTX PRO 6000 | Mac M5 Ultra 256 |
+| --- | --- | --- | --- | --- |
+| Osnovni: početak 8k, +2048 po krugu, 10 krugova (`results/swarm_sim.csv`) | 32 | **112** | 96 | 8 |
+| Dug kontekst: početak 64k (`swarm_sim_ctx64k.csv`) | 8 | **48** | 24 | < 4 |
+| Kratki izlazi alata: +512 po krugu (`swarm_sim_new512.csv`) | 128 | **≥ 256** | 160 | 112 |
+
+**Nalazi:**
+1. Kod kraćeg konteksta K1-16 Duo i RTX PRO 6000 su skoro izjednačeni (112 prema 96): usko grlo
+   je obrada novih tokena (izlaza alata), dakle računanje, a ne memorija.
+2. Kod dugog konteksta K1-16 Duo podnosi dvostruko više agenata (48 prema 24), a preko granice
+   RTX PRO 6000 naglo gubi odziv (p95 ~17 s na 32 agenta), jer premešta snimke od nekoliko GB
+   kroz PCIe.
+3. Za agente je obrada ulaza (prefill) važnija nego što je pretpostavljeno: agent čita mnogo
+   više tokena (izlazi alata) nego što generiše. To je argument za više računanja u K1-16.
+4. Mac je u ovom radu najslabiji, jer ima najmanje računanja za obradu ulaza.

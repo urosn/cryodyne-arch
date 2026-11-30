@@ -98,3 +98,9 @@ livnica i dobavljača IP-a.
 
 **Q-009 · Cilj „2× bolji od najboljeg konkurenta".** TCO model (v0.1) daje ~1.6–1.9×. Poluge:
 KV u FP8 (Q-007), stanje u FP16 (Q-002), niža marža na memoriju, LPDDR6 u drugoj generaciji.
+
+**Q-010 · Glavna mera za materijale i odluke.** Predlog (30. nov): „najveći broj agenata po kartici
+pri p95 odziva ispod 1 s", uz tokene/s po 1000 USD kao sporednu meru. Simulacija (`step2/swarm_sim.py`)
+pokazuje da prednost K1-16 Duo nad RTX PRO 6000 zavisi od konteksta: ~1.2× na kontekstu do ~30k,
+~2× na kontekstu od 64k+. Za agente je obrada ulaza (izlazi alata) usko grlo kod kraćeg konteksta,
+pa računanje za prefill ne treba smanjivati.
