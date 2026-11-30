@@ -40,6 +40,13 @@ world modele i spekulativno dekodiranje); formati P1, P2, P5 → MXFP4, D3 → F
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
 Korak 2a pokazuje da od propusnosti zavisi gotovo sve; bez njega se gubi oko 25% brzine.
 Pitati dobavljače IP-a.
+*Provera javnih izvora (30. nov 2026):* The Six Semi nudi LPDDR5X PHY na TSMC N7/N6, N12, N16 i
+Samsung 5LPE, ne na 22 nm. OPENEDGES nudi LPDDR5X na 5, 7/6, 12 i 16 nm; na 28/22 nm samo starije
+standarde. Innosilicon u vesti od 18. jula 2025. navodi LPDDR5/5X/4/4X „Combo IP" na 28 i 22 nm,
+ali bez brzine za te čvorove. Na 22 nm postoje i LPDDR5 PHY-jevi na znatno nižim brzinama
+(npr. 3200 Mbps). Zaključak: LPDDR5X na 22 nm verovatno postoji kod jednog dobavljača, brzina
+nije potvrđena. Sledeći korak: upit Innosilicon-u (brzina na 22 nm, silicijumska potvrda, cena).
+Ako odgovor bude nepovoljan, ponovo otvoriti D-001 (12/16 nm ima više dobavljača LPDDR5X PHY-ja).
 
 **Q-002 · Preciznost rekurentnog stanja.** Da li BF16 (ili FP8) čuva tačnost? Stanje u BF16
 diže D3 sa 179 na 288 tokena/s, više od bilo kog povećanja SRAM-a. Meri se u koraku 1
