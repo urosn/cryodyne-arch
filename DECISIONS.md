@@ -35,6 +35,13 @@ radne stanice treba 48–64 GB umesto 32 GB; korak 4 modeluje MX dekompresiju i 
 P6 (BitNet) izbačen; dodat P7 (grananje stanja: 8 grana iz zajedničkog prefiksa, za agente,
 world modele i spekulativno dekodiranje); formati P1, P2, P5 → MXFP4, D3 → FP8; osnovna kartica 48 GB.
 
+**P-001 · 30. nov 2026 · Kandidat arhitekture K1 rev B (predlog, nije zamrznuto)**
+16 polja (sistolički niz 64 × 64, vektorska jedinica, 2–3 MB SRAM, Snitch), 128 TFLOPS FP8,
+32–48 MB SRAM, LPDDR5X 512 bita na dve ivice čipa, mreža na čipu 4 × 4 sa vezama od 512 bita,
+memorijski blokovi na obe ivice sa po 4 ulaza, CVA6 za upravljanje. Detalji: `step2/K1_REVB.md`.
+*Zašto:* korak 2a (memorija odlučuje, veliki SRAM ne pomaže) i proračun mreže (raspored sa
+jednom ivicom pravi usko grlo od ~200 GB/s na jednoj vezi).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -65,3 +72,10 @@ korak 3/4 pokaže dobitak u energiji ili površini.
 
 **Q-005 · Javnost repozitorijuma.** Repozitorijum je privremeno javan radi `git clone` na
 iznajmljenim mašinama u koraku 1; vratiti ga u privatan posle merenja.
+
+**Q-006 · Jedan ili dva čipa kao osnovni proizvod.** Kartica sa jednim K1 (64 GB, ~546 GB/s) gubi
+od Mac Studio M5 Max (128 GB, 614 GB/s) na obe ose; kartica sa dva čipa (128 GB, ~1.1 TB/s) ulazi u
+klasu M5 Ultra po propusnosti. Odluka posle TCO modela.
+
+**Q-007 · KV keš u FP8.** Korak 2a: KV u FP8 umesto BF16 ubrzava P3 za ~43% i P4 za ~67% (dug kontekst).
+Treba izmeriti tačnost, kao kod stanja (Q-002).

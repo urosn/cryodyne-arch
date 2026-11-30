@@ -44,6 +44,9 @@ variants:
   V10_dual:       {mm_tflops: 64,  vec_tflops: 8,  rec_unit: true,  sram_mb: 128, state_fabric: true,  dram_gbs: 546,  dram_gb: 64,  layer_overhead_us: 0.5, chips: 2,
                    note: "dva V5 cipa na jednoj kartici"}
 
+  K1_revB:       {mm_tflops: 128, vec_tflops: 16, rec_unit: true, sram_mb: 32, state_fabric: true, dram_gbs: 546, dram_gb: 64, layer_overhead_us: 0.5, chips: 1,
+                   note: "kandidat K1 rev B (30. nov): kao V7; PHY na dve ivice, NoC raspored C (vidi K1_REVB.md)"}
+
 references:
   rtx5090: {mm_tflops: 419, vec_tflops: 105, rec_unit: false, sram_mb: 96, state_fabric: false, dram_gbs: 1792, dram_gb: 32, layer_overhead_us: 4.0, chips: 1,
             note: "GDDR7 1792 GB/s, 32 GB (javna spec.); FP8 gusto ~419 TFLOPS approx; L2 se ne racuna kao State Fabric; 4 us/sloj approx"}
