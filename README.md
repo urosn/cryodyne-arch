@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/k1-logo-dark.svg">
+    <img alt="CRYODYNE™ K1 — AI accelerator, hybrid SSM + attention" src="assets/logo/k1-logo-light.svg" width="560">
+  </picture>
+</p>
+
 # CRYODYNE™ — arhitektura čipa pre RTL-a
 
 Radni repozitorijum za korake 0–9 projektovanja arhitekture CRYODYNE AI čipa
