@@ -69,6 +69,10 @@ references:
             note: "NVIDIA DGX Spark: 128 GB, 273 GB/s (javno); FP8 gusto approx"}
   blackhole_p150a: {mm_tflops: 700, vec_tflops: 50, rec_unit: false, sram_mb: 210, state_fabric: false, dram_gbs: 512, dram_gb: 32, layer_overhead_us: 4.0, chips: 1,
             note: "Tenstorrent p150a: 32 GB GDDR6, 512 GB/s (javno); FP8 ~660-770 po izvorima"}
+  strix_halo:  {mm_tflops: 60, vec_tflops: 30, rec_unit: false, sram_mb: 0, state_fabric: false, dram_gbs: 256, dram_gb: 128, layer_overhead_us: 4.0, chips: 1,
+            note: "AMD Strix Halo (Ryzen AI Max+): 128 GB, 256 GB/s (javno); racunanje approx"}
+  rtx_pro_6000: {mm_tflops: 500, vec_tflops: 120, rec_unit: false, sram_mb: 0, state_fabric: false, dram_gbs: 1792, dram_gb: 96, layer_overhead_us: 4.0, chips: 1,
+            note: "NVIDIA RTX PRO 6000: 96 GB GDDR7, ~1.8 TB/s; racunanje approx"}
 
 # Gruba povrsina (samo za CRYODYNE varijante, 22 nm) - VRLO nesigurno, raspon u izvestaju
 area_model:
