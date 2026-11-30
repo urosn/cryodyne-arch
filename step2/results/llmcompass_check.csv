@@ -1,0 +1,5 @@
+shape,M,K,N,eff_llmcompass,eff_roofline,eff_nasa_formula
+"MoE ekspert, 1 agent u prolazu (40 tokena)",40,2048,1024,0.05,0.103,0.143
+"MoE ekspert, 4 agenta u prolazu (160 tokena)",160,2048,1024,0.181,0.354,0.241
+"projekcija atencije, 2048 tokena",2048,2048,4096,0.635,1.0,0.997
+QK^T blok: 8 glava x 64 tokena x glava 256 x 2048 kljuceva,512,256,2048,0.216,0.43,0.457

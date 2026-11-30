@@ -70,3 +70,13 @@ se meriti CRYODYNE kartica. Pokreni sa `--no-e2e` ako kartica ima 24 GB.
 - Vremena u koloni `impl = ref` su referentna implementacija i **ne** mere hardver.
 - MoE se meri preko `bmm` nad aktivnim ekspertima, bez rutiranja i bez optimizovanog
   grupnog GEMM-a; to je donja procena troška rutiranja.
+
+## 1c · Roj agenata u vLLM-u (dodato 30. nov 2026)
+
+`run_agent_swarm.sh` pokreće vLLM server (prefix caching, KV u FP8, MTP za Qwen3-Next) i klijenta
+`agent_swarm_vllm.py`, koji meri istu meru kao `step2/swarm_sim.py`: najveći broj agenata sa p95
+odziva < 1 s i p95 kruga < 10 s, za scenarije 8k, 64k (zajednički i sopstveni kontekst) i kratke
+izlaze alata. Najvažnije ga je pustiti na **RTX PRO 6000** (osnova konkurenta u `step2/K1_REVC.md`),
+pa na RTX 5090 i H100. Pre pokretanja proveriti ime FP8/NVFP4 modela i ime MTP metode u vLLM-u
+(menjaju se). Procena trajanja: 1,5–3 h sa instalacijom i preuzimanjem modela. Rezultat je arhiva
+`results/<datum>_<GPU>_agent_swarm.tar.gz`, koju treba poslati.

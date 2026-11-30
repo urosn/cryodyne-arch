@@ -113,3 +113,11 @@ brzina RTX-a u radu. Sve ostale stavke pojedinačno menjaju odnos za manje od ~1
   FP8 KV-om na Qwen3-Next), jer bez toga ne znamo stvarnu osnovu konkurenta.
 - Drugi je **ponuda za LPDDR5X PHY na 12/16 nm** (brzina, cena), jer to je najveći pojedinačni
   rizik na 8k.
+
+## 7. Dopuna (isti dan): koraci 2b, 3, 6a i 8a
+
+- **2b (LLMCompass):** veliki GEMM na rev C 0,64 prema 1,0 iz naše formule. Realan raspon
+  efikasnosti je 0,64–0,80 (Q-015), što na 64k odgovara −5% do −25% prednosti.
+- **6a/8a (polje po događajima):** ping-pong i banke iz kompajlera 0,965; bez dodele banaka 0,74;
+  dovod mora biti ≥ ~22 B/takt po polju, pa je multicast K/V obavezan (`step6/README.md`).
+- **3 (ASAP7):** FP4 × 2 košta +31% površine PE-a; kartica Duo ~280–635 W (`step3/README.md`).

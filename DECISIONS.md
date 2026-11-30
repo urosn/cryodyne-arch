@@ -169,3 +169,16 @@ površina za FP4 × 2 u rev C ne isplati. Izmeriti u koraku 1 (Qwen3-Next, W4A4 
 
 **Q-014 · Potrošnja rev C.** 640 TFLOPS po čipu na 16 nm nije modelovano po snazi; kartica Duo
 mora da stane u ~600 W kao RTX PRO 6000 (pretpostavka). Korak 3 (Accelergy + PDK).
+*Prva procena (30. nov, `step3/`):* sinteza PE-a na ASAP7 (FP8 74 µm², FP4 × 2 96,6 µm², +31%);
+kartica Duo ~280–635 W, sredina ~420 W. U nepovoljnom slučaju prelazi 600 W. Za prave brojke
+potreban je izveštaj dizajn kuće sa PDK-om za 16/12 nm (pod NDA), memorijski kompajler i podaci o PHY-ju.
+
+**Q-015 · Efikasnost GEMM-a na rev C.** Naši modeli polja (`step4`, `step6`) daju 0,96–1,0 za veliki
+GEMM i atenciju uz ping-pong raspored. LLMCompass (`step2/llmcompass_check.py`, korak 2b) za isti
+oblik (2048 × 2048 × 4096) daje 0,64. Realan raspon je ~0,64–0,80. Na 64k to odgovara slučaju
+„K1 atencija 0,56–0,70" iz `K1_REVC.md`, odnosno −5% do −25% prednosti. Odluka posle koraka 6 sa
+modelom mreže i posle RTL-a jednog polja.
+
+**Zahtevi za dizajn iz koraka 6a/8a (30. nov):** kompajler pravi ping-pong raspored i dodeljuje SRAM
+banke po baferima (bez toga atencija 0,74); VU ≥ 128 op/takt po nizu; dovod ≥ ~22 B/takt po polju,
+pa je multicast K/V kroz mrežu na čipu obavezan.

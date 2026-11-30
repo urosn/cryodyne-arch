@@ -1,0 +1,4 @@
+scenario,density_7_to_16,area_util,pJ_per_mac,pJ_per_bit_dram,mac_arrays_mm2_16nm,chip_W,card_duo_W,p_mac_W,p_dram_W
+povoljno,2.5,0.75,0.25,4.0,84,121,282,64,21
+srednje,3.0,0.7,0.4,6.0,109,191,423,102,31
+nepovoljno,3.5,0.6,0.6,8.0,148,297,635,154,56

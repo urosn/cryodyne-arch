@@ -1,0 +1,14 @@
+======== ABC command line "source /tmp/yosys-liberty-scl-cache/yosys_merged_scl_convert_79e26d7a_0.script"
+Parsing finished successfully.  Parsing time =     0.02 sec
+Library "asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120" from "./SIMPLE.lib" has 56 cells (0 skipped: 0 seq; 0 tri-state; 0 no func; 0 dont_use; 0 with 2 outputs; 0 with 3+ outputs).  Time =     0.04 sec
+Memory =    3.35 MB. Time =     0.04 sec
+Warnings: genlib library reader cannot detect the buffer gate.
+Some parts of the supergate-based technology mapper may not work correctly.
+Warnings: genlib library reader cannot detect the invertor gate.
+Some parts of the supergate-based technology mapper may not work correctly.
+Warning: Detected 2 multi-output cells (for example, "FAx1_ASAP7_75t_R").
+Parsing finished successfully.  Parsing time =     0.00 sec
+Library "asap7sc7p5t_INVBUF_RVT_TT_nldm_211120" from "./INVBUF.lib" has 37 cells (0 skipped: 0 seq; 0 tri-state; 0 no func; 0 dont_use; 0 with 2 outputs; 0 with 3+ outputs).  Time =     0.01 sec
+Memory =    0.44 MB. Time =     0.01 sec
+Updated library "asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120" with additional 37 cells from library "asap7sc7p5t_INVBUF_RVT_TT_nldm_211120".
+Warning: Detected 2 multi-output cells (for example, "FAx1_ASAP7_75t_R").

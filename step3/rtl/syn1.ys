@@ -1,0 +1,7 @@
+read_verilog pe_fp8.v
+chparam -set FP4X2 1 pe
+synth -top pe -flatten -noabc
+dfflibmap -liberty SEQ.lib
+abc -liberty SIMPLE.lib -liberty INVBUF.lib
+opt_clean
+tee -o pe_fp4x2_1.stat stat -liberty SIMPLE.lib -liberty INVBUF.lib -liberty SEQ.lib
