@@ -27,6 +27,7 @@ python3 -c "import torch;print('torch',torch.__version__,'cuda',torch.version.cu
 python3 bench_layers.py --workloads workloads.yaml --out results
 
 # 2b. Preciznost rekurentnog stanja, sinteticki deo (Q-002; ne preuzima nista, nekoliko minuta)
+python3 exponent_entropy.py --synthetic --out results || true
 python3 state_precision.py --synthetic --out results \
   || echo "UPOZORENJE: sinteticko merenje preciznosti stanja nije uspelo - pogledaj log"
 
@@ -34,6 +35,9 @@ python3 state_precision.py --synthetic --out results \
 if [[ "${1:-}" != "--no-e2e" ]]; then
   python3 e2e_small.py --model nvidia/Nemotron-H-8B-Base-8K --out results \
     || echo "UPOZORENJE: e2e merenje nije uspelo - pogledaj log"
+  # 3a. Kodiranje eksponenata (Q-016, po uzoru na LEXI): KV FP8, stanje FP16, aktivacije BF16 (~5 min)
+  timeout 20m python3 exponent_entropy.py --model nvidia/Nemotron-H-8B-Base-8K --tokens 4096 --out results \
+    || echo "UPOZORENJE: merenje eksponenata nije uspelo - pogledaj log"
   # 3b. Preciznost stanja na pravom modelu (FP32 model ~32 GB; samo na GPU-u sa >= 40 GB)
   if python3 -c "import torch,sys;sys.exit(0 if torch.cuda.get_device_properties(0).total_memory>40e9 else 1)"; then
     timeout 45m python3 state_precision.py --model nvidia/Nemotron-H-8B-Base-8K --out results \

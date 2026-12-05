@@ -1,0 +1,13 @@
+scenario,rezim,c2c_gbs,ttft_ok,krug_ok,c2c_prosek_gbs
+8k,zajednicki (osnova),-,512,320,-
+8k,podeljene uloge,32.0,384,120,1.5
+8k,podeljene uloge,64.0,384,120,1.5
+8k,podeljene uloge,128.0,384,120,1.5
+64k,zajednicki (osnova),-,184,160,-
+64k,podeljene uloge,32.0,136,112,0.7
+64k,podeljene uloge,64.0,136,112,0.7
+64k,podeljene uloge,128.0,136,112,0.7
+alati 512,zajednicki (osnova),-,1024,672,-
+alati 512,podeljene uloge,32.0,1024,216,1.5
+alati 512,podeljene uloge,64.0,1024,216,1.5
+alati 512,podeljene uloge,128.0,1024,216,1.5

@@ -87,6 +87,15 @@ zaključci u Q-009, Q-010, P-002, `SWARM_LEVERS.md` i `BENCHMARK_AGENT.md` gde s
 PRO 6000 u obradi ulaza. Dekodiranje (ograničeno memorijom) i TCO po tokenima/s skoro se ne
 menjaju (`step5b`: RTX 252 tok/s, isto kao ranije). Rezultati su ponovo izračunati.
 
+**P-005 · 5. dec 2026 · Kartica Duo radi u zajedničkom režimu (predlog, nije zamrznuto)**
+Oba čipa rade i obradu ulaza i dekodiranje; model se deli po slojevima (PP) kao podrazumevani način,
+po ekspertima (EP) kao rezervni. Veza C2C ≥ 64 GB/s u svakom smeru.
+*Zašto:* `step7/disagg_sim.py` — statička podela uloga (čip A obrada ulaza, čip B dekodiranje) sa dva
+ista čipa daje 0,32–0,70× agenata u odnosu na zajednički rad, jer čip za dekodiranje ima pola propusnosti
+i pola mesta za sesije. `step7/c2c_model.py` — EP traži ~18 GB/s prosečno (vrh ~53) na 8k, PP < 0,2 GB/s.
+*Srodni rad:* DUET (UW-Madison, arXiv 2603.15530) razdvaja faze na **različite** pakete; za nas bi to
+imalo smisla tek sa posebnim čipom za dekodiranje (Q-017).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -182,3 +191,16 @@ modelom mreže i posle RTL-a jednog polja.
 **Zahtevi za dizajn iz koraka 6a/8a (30. nov):** kompajler pravi ping-pong raspored i dodeljuje SRAM
 banke po baferima (bez toga atencija 0,74); VU ≥ 128 op/takt po nizu; dovod ≥ ~22 B/takt po polju,
 pa je multicast K/V kroz mrežu na čipu obavezan.
+
+**Q-016 · Kodiranje eksponenata bez gubitaka (po uzoru na LEXI, arXiv 2603.15589).** U DMA (koji već
+raspakuje FP8/NVFP4) dodati Huffman kodiranje eksponenta za KV (FP8) i stanje (FP16)? Cena u površini
+zanemarljiva (LEXI: ~0,09% malog čipleta na 16 nm). `step2/lexi_check.py`: ako KV padne sa 8 na 7 bita,
++~10% agenata na 8k i kod kratkih izlaza alata, 0 na 64k; premeštanje preko PCIe ne dobija ništa.
+LEXI je meren samo na BF16. Odluka posle `step1/exponent_entropy.py` na Nemotron-H 8B (prag: ≥ 10–12%
+uštede za FP8 KV). Sintetički (Gaus, ne model): FP8 1,22×, FP16 1,13×, BF16 1,51×.
+
+**Q-017 · Poseban čip za dekodiranje (kasnija generacija).** Kartica sa rev C za obradu ulaza i manjim
+čipom sa manje računanja i širom memorijom za dekodiranje, po uzoru na DUET. Nije modelovano.
+
+**Q-018 · Način na koji domaćin vidi karticu Duo.** Samo čip A preko PCIe x16 (čip B preko C2C), ili
+oba čipa preko PCIe x8 + x8. Utiče na premeštanje sesija u RAM domaćina. Korak 7.

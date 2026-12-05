@@ -1,0 +1,16 @@
+slucaj,scenario,k1_ttft,k1_krug,gpu_ttft,gpu_krug,odnos_krug
+osnova,8k,512,320,352,240,1.333
+osnova,64k,184,160,128,104,1.538
+osnova,alati 512,1024,672,1024,576,1.167
+"PCIe x1,25 (stanje i KV pri premestanju)",8k,512,320,352,240,1.333
+"PCIe x1,25 (stanje i KV pri premestanju)",64k,184,160,128,104,1.538
+"PCIe x1,25 (stanje i KV pri premestanju)",alati 512,1024,672,1024,576,1.167
+"PCIe x1,39 (kao LEXI za aktivacije i keseve)",8k,512,320,352,240,1.333
+"PCIe x1,39 (kao LEXI za aktivacije i keseve)",64k,184,160,128,104,1.538
+"PCIe x1,39 (kao LEXI za aktivacije i keseve)",alati 512,1024,672,1024,576,1.167
+KV u memoriji 7 bita (samo K1),8k,512,352,352,240,1.467
+KV u memoriji 7 bita (samo K1),64k,184,160,128,104,1.538
+KV u memoriji 7 bita (samo K1),alati 512,1024,736,1024,576,1.278
+"oba: PCIe x1,39 i KV 7 bita",8k,512,352,352,240,1.467
+"oba: PCIe x1,39 i KV 7 bita",64k,184,160,128,104,1.538
+"oba: PCIe x1,39 i KV 7 bita",alati 512,1024,736,1024,576,1.278

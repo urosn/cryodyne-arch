@@ -92,3 +92,11 @@ drugu memoriju. To je dodatni razlog što je kartica za radne stanice prva.
 - **Korak 2b:** unakrsna provera najboljih varijanti (V2, V5, V10) u LLMCompass-u i Stream-u.
 - **Nove varijante za sledeći krug:** stanje u BF16/FP8; kompresija stanja; kartica sa dva čipa
   kao osnova za radnu stanicu; prefill na 128 TFLOPS uz bus od 512 bita.
+
+## 2a-LEXI · Kodiranje eksponenata (`lexi_check.py`, 5. dec 2026)
+
+Po uzoru na LEXI (UW-Madison, arXiv 2603.15589). Pretpostavke, nije mereno. Odnos rev C Duo / RTX PRO 6000
+(krug < 10 s): brže premeštanje sesija preko PCIe (x1,25–1,39) ne menja ništa (PCIe nije usko grlo);
+KV u memoriji 7 umesto 8 bita (samo K1): 8k 1,33 → 1,47, alati 512 1,17 → 1,28, 64k bez promene (tamo
+odlučuje računanje). Korak broja agenata iznad 320 je 32, pa je stvarni dobitak 0–10%. Da li se FP8
+eksponenti uopšte sabijaju meri `step1/exponent_entropy.py` (Q-016).
