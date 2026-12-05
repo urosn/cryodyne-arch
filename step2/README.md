@@ -100,3 +100,8 @@ Po uzoru na LEXI (UW-Madison, arXiv 2603.15589). Pretpostavke, nije mereno. Odno
 KV u memoriji 7 umesto 8 bita (samo K1): 8k 1,33 → 1,47, alati 512 1,17 → 1,28, 64k bez promene (tamo
 odlučuje računanje). Korak broja agenata iznad 320 je 32, pa je stvarni dobitak 0–10%. Da li se FP8
 eksponenti uopšte sabijaju meri `step1/exponent_entropy.py` (Q-016).
+
+## 2a-2029 · Konkurent u vreme izlaska (`future_gpu.py`, 5. dec 2026)
+
+Odnos rev C Duo / GPU (krug < 10 s): danas 1,17–1,54×; prema GPU-u sa 1,5× računanja i 1,3× propusnosti
+0,81–0,95×; sa 2× računanja i 1,5× propusnosti 0,68–0,74×. Projekcije su pretpostavke (Q-019).

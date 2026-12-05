@@ -204,3 +204,10 @@ uštede za FP8 KV). Sintetički (Gaus, ne model): FP8 1,22×, FP16 1,13×, BF16 
 
 **Q-018 · Način na koji domaćin vidi karticu Duo.** Samo čip A preko PCIe x16 (čip B preko C2C), ili
 oba čipa preko PCIe x8 + x8. Utiče na premeštanje sesija u RAM domaćina. Korak 7.
+
+**Q-019 · Poređenje sa konkurentom iz vremena izlaska, ne sa današnjim (5. dec 2026).** Rev C izlazi
+~2029–2030, a sva poređenja su sa današnjim RTX PRO 6000. `step2/future_gpu.py` (projekcije su
+pretpostavke): uz GPU sa 1,5× računanja i 1,3× propusnosti rev C pada na 0,81–0,95×; uz 2× računanja i
+1,5× propusnosti na 0,68–0,74×. **Rev C, kakav je sada, verovatno ne pobeđuje GPU iz 2029.** Cilj za
+drugu generaciju mora se postaviti prema projekciji konkurenta (npr. ≥ 1,5× nad „2029 umereno“), a
+prednost tražiti i van sirove brzine: cena po agentu, kapacitet memorije po dolaru, potrošnja, dostupnost.
