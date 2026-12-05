@@ -1,0 +1,574 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,left=24mm,right=24mm,top=22mm,bottom=24mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,
+  UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]
+\newfontfamily\black{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Black]
+\newfontfamily\semi{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-SemiBold]
+\newfontfamily\hfsc{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Regular,BoldFont=*-SemiBold,LetterSpace=7]
+\newfontfamily\medium{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Medium]
+\usepackage{xcolor}
+\definecolor{swred}{HTML}{E3001B}
+\definecolor{ink}{HTML}{111111}
+\definecolor{mid}{HTML}{6B6B6B}\definecolor{MID}{HTML}{6B6B6B}\definecolor{SWRED}{HTML}{E3001B}
+\definecolor{lite}{HTML}{EDEDED}
+\definecolor{pale}{HTML}{F6F6F6}
+\definecolor{rose}{HTML}{FCE5E8}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+\usepackage{booktabs,tabularx,array,colortbl}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{float}
+\usepackage{needspace,etoolbox,eso-pic}
+\pretocmd{\section}{\Needspace{22\baselineskip}}{}{}
+\pretocmd{\subsection}{\Needspace{6\baselineskip}}{}{}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\dcap}[2]{\par\vspace{3pt}{\centering\small{\semi #1}\ \textcolor{mid}{·}\ {\medium #2}\par}}
+
+\color{ink}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.5pt}
+\linespread{1.18}
+\raggedright
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+\renewcommand{\arraystretch}{1.3}
+\setlist{leftmargin=1.2em,itemsep=2pt,topsep=3pt}
+\setlist[itemize]{label={\color{swred}\textbullet}}
+
+\newcommand{\cry}{CRYODYNE\textsuperscript{\scalebox{0.7}{TM}}}
+\newcommand{\term}[1]{\textit{#1}}
+
+% naslovi u švajcarskom stilu
+\titleformat{\section}[block]{\black\Large}{\color{swred}\thesection}{0.6em}{}[\vspace{2pt}{\color{swred}\rule{\linewidth}{1.4pt}}]
+\titlespacing*{\section}{0pt}{18pt}{8pt}
+\titleformat{\subsection}[block]{\semi\normalsize}{\color{swred}\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{12pt}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\newcommand{\hf}[1]{{\fontsize{6.6}{8}\hfsc\MakeUppercase{#1}}}
+\fancyhead[L]{\hf{\textbf{Cryodyne}\textsuperscript{\scalebox{0.75}{TM}} \textcolor{mid}{K1 · architecture report}}}
+\fancyhead[R]{\hf{\textcolor{mid}{working draft · 5 December 2026}}}
+\fancyfoot[L]{\hf{\textcolor{mid}{confidential · not frozen}}}
+\fancyfoot[R]{\hf{\textbf{\textcolor{swred}{\thepage}}}}
+
+\newcommand{\callout}[2]{%
+\par\smallskip\noindent
+\begin{tikzpicture}
+\node[fill=pale,inner sep=8pt,text width=\linewidth-16pt-3pt,align=left,anchor=north west] (b) at (3pt,0)
+ {{\semi #1}\par\smallskip #2};
+\fill[swred] (b.north west) ++(-3pt,0) rectangle (b.south west);
+\end{tikzpicture}\par\smallskip}
+
+% stilovi za dijagrame
+\tikzset{
+  box/.style={draw=ink,line width=0.6pt,fill=white,align=center,font=\footnotesize,inner sep=4pt},
+  done/.style={box,fill=lite},
+  wait/.style={box,draw=swred,line width=1.1pt},
+  todo/.style={box,dashed,draw=mid,text=mid},
+  arr/.style={-{Stealth[length=2.2mm]},line width=0.6pt,draw=ink},
+  arrd/.style={-{Stealth[length=2.2mm]},line width=0.6pt,draw=mid,dashed},
+  tile/.style={draw=ink,line width=0.5pt,fill=rose,minimum width=11mm,minimum height=9mm,font=\scriptsize,inner sep=0pt},
+  mem/.style={draw=ink,line width=0.5pt,fill=lite,align=center,font=\scriptsize},
+  io/.style={draw=ink,line width=0.5pt,fill=white,align=center,font=\scriptsize},
+}
+
+\begin{document}
+
+%================ COVER =================
+\thispagestyle{empty}
+\AddToShipoutPictureBG*{\AtPageUpperLeft{\color{swred}\rule[-9mm]{\paperwidth}{9mm}}}
+\begin{tikzpicture}[remember picture,overlay]
+  \foreach \i in {0,...,26}{
+    \draw[mid,line width=0.4pt] ([xshift=8mm,yshift=-30mm-\i*9mm]current page.north west) -- ++(\ifodd\i 2.5mm\else 5mm\fi,0);
+  }
+\end{tikzpicture}
+\vspace*{26mm}
+
+{\black\fontsize{44}{46}\selectfont CRYODYNE\hspace{0.04em}\raisebox{0.5em}{\semi\fontsize{13}{13}\selectfont TM}\par}
+\vspace{4mm}
+{\black\fontsize{26}{30}\selectfont K1\textcolor{swred}{.} What our AI ASIC\\ should be\par}
+\vspace{8mm}
+{\medium\large Architecture report: ideas, the path to the working\\ draft K1-16 rev C, and what remains to be done\par}
+\vspace{14mm}
+{\color{swred}\rule{60mm}{2pt}}\par
+\vspace{4mm}
+\begin{tabular}{@{}ll@{}}
+{\semi State}    & steps 0–9, as of 30 November 2026 \\
+{\semi Source}   & repository \texttt{cryodyne-arch}, commit \texttt{0806d74} \\
+{\semi Status}   & working draft (proposal P-004), \textbf{not frozen} \\
+{\semi Date}     & 5 December 2026 \\
+\end{tabular}
+\vfill
+{\footnotesize\textcolor{mid}{Every figure in this report belongs to one of three kinds: \textbf{verified} (public source or specification), \textbf{computed} (script in the repository) or \textbf{estimated} (assumption or judgement). None of it has been measured on silicon.}}
+\newpage
+
+%================ SUMMARY =================
+\section*{Summary}
+
+\cry\ is developing an inference accelerator for hybrid language models, i.e.\ models that combine linear recurrence (Mamba-2, Gated DeltaNet, KDA) with sparse softmax attention and a mixture of experts (MoE). The target workload is \textbf{many AI agents running concurrently} (an \term{agent swarm}), and the first product is a workstation card.
+
+The architecture was derived methodically in ten steps (0–9), working from the workload towards the architecture without jumping ahead to RTL. Two versions were discarded along the way. The first placed a large SRAM for recurrent state at the centre of the chip (the State Fabric); the models showed that this brings almost nothing. The second (rev B) was sound on memory, but lost on compute once the data for the competing GPU had been corrected.
+
+The working draft is \textbf{K1-16 rev C}: 32 tiles in an 8~×~4 mesh, two 64~×~64 systolic arrays per tile, about 640~TFLOPS FP8 per chip and a 1024-bit LPDDR5X interface. The Duo card carries two such chips and 256~GB of memory. According to simulation, when both sides run the same software, it supports 1.33 to 2.0 times as many agents as an NVIDIA RTX PRO 6000. That ratio is, however, \textbf{fragile}: unknowns that have not yet been measured could push it below 1.
+
+The most important next steps lie outside simulation: a measurement on a real GPU, area and power data at the 16/12~nm node from a design house, and quotations for an LPDDR5X PHY. The latter have the longest lead times and should be initiated first.
+
+\callout{Contents}{%
+\textbf{1} Ideas: what the chip should be, and why. \quad
+\textbf{2} Method, steps 0–9 (diagram 1). \quad
+\textbf{3} The path to the working draft: K1 → rev B → rev C. \quad
+\textbf{4} The working draft K1-16 rev C (diagrams 2–4). \quad
+\textbf{5} Results and sensitivity. \quad
+\textbf{6} Open questions. \quad
+\textbf{7} What remains to be done, and in what order.}
+
+%================ 1. IDEAS =================
+\section{Ideas: what our AI ASIC should be}
+
+This section gathers the principles that took shape in discussions between August and November 2026. Some are formal decisions; others are positions reached through calculation. The origin of each is stated.
+
+\subsection{A chip for hybrid models, not for one model}
+Hybrids of linear recurrence and attention have become the mainstream of open models (NVIDIA Nemotron-H and Nemotron 3, Qwen3-Next, Kimi Linear, IBM Granite 4). The primitives, however, change quickly: Mamba-2 acquired three serious successors within two years. The decision (D-002) is therefore that the chip has a \textbf{general recurrence unit} rather than being a ``Mamba-2 chip''. The programmable part (a Snitch core in every tile) leaves room for operations not yet known.
+
+\subsection{Agents are the metric, not a single user}
+For a single user waiting for an answer, everything comes down to memory bandwidth (how fast the weights can be read). For an agent swarm the picture is different: in every turn each agent receives a tool output of several thousand tokens that has to be processed. The bottleneck then becomes \textbf{compute during input processing (prefill)}, not memory. From this the primary metric was derived (Q-010): \textit{the largest number of agents per card at p95 time-to-first-token below 1~s and p95 full-turn time below 10~s}. Tokens per second per USD 1,000 is a secondary metric.
+
+\subsection{Memory sets the price, compute decides the contest}
+The TCO model (step 5b) showed that the price of the card is set by memory (256~GB of LPDDR5X), not by silicon. A chip of about 470~mm² costs an estimated USD 94, while the card costs about USD 9,900. Compute can therefore be increased without a large rise in price, and this is what rev C does.
+
+\subsection{Number formats: FP8 and 4-bit block formats}
+The ternary format chosen initially (BitNet, 1.58 bits) was abandoned on 29 November (D-004), because it has not yet been proven at scale: the only genuinely native model is BitNet 2B. The primary formats are \textbf{FP8} and \textbf{MXFP4/NVFP4}, with INT8 as a fallback. For recurrent state, a preliminary measurement favours \textbf{FP16} over BF16 (roughly eight times more accurate for the same number of bytes), and the KV cache is held in FP8.
+
+\subsection{Workstation card first}
+The first product is a workstation card (D-003); the server version follows later from the same silicon, after the model of Tenstorrent Blackhole. The reason is practical: the chip's own software is developed on that card, and sales begin earlier. Chip-to-chip links exist on the die even when the cheaper card does not bring them out.
+
+\subsection{Conservative core, differentiation at system level}
+Most successful AI ASICs are deliberately conservative in their compute core, because models are volatile and a compiler for an unusual architecture is expensive. Real differentiation today is made at system level: in the memory hierarchy, the network-on-chip and the quality of the compiler. Rev C follows this: the systolic arrays are standard, while the difference lies in the compiler-generated schedule, the session engine and the memory side.
+
+\subsection{Software is part of the architecture}
+The tile simulation (step 6a) showed that the same silicon architecture delivers an efficiency of anywhere from 0.52 to 0.965, \textbf{depending solely on what the compiler does}. The compiler is therefore not a task ``after the chip'' but part of the specification.
+
+\subsection{Standard external interfaces}
+The discussion of interconnects (TPU, optical circuit switches) led to the position that the chip should have standard external interfaces (PCIe, chip-to-chip link, possibly UCIe) rather than be designed around one proprietary interconnect. In this way the chip and any future network do not depend on each other.
+
+%================ 2. METHOD =================
+\section{Method: from algorithm to architecture in ten steps}
+
+The workflow was set up on 22–24 November. The idea is simple: the architecture should emerge from measured or computed workload requirements, not from taste. Each step has its own directory in the repository containing code, inputs, results and a report.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi}l L@{}}
+\toprule
+0 & \textbf{Workload suite.} Reference models with layer dimensions, and scenarios for both markets. \\
+1 & \textbf{GPU characterisation.} Measurement of layers and complete models on a rented GPU; execution traces. \\
+2 & \textbf{Analytical estimate.} Roofline, network-on-chip model, agent-swarm simulation; 2b is a cross-check in LLMCompass. \\
+3 & \textbf{Area, clock and power.} Synthesis of key units, later on a foundry PDK. \\
+4 & \textbf{Custom unit models.} Attention on a systolic array, MX decompression. \\
+5 & \textbf{Design-space exploration (DSE).} Automated search with a Pareto front; 5b is the TCO model. \\
+6 & \textbf{Cycle-accurate simulation.} Tile, network, memory (Ramulator). \\
+7 & \textbf{Multi-card systems and serving.} System, work distribution, chip-to-chip links. \\
+8 & \textbf{ISA and compiler.} Operation scheduling, memory allocation. \\
+9 & \textbf{Architecture freeze.} Specification for RTL; a task for the team. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The steps are not strictly sequential. Early steps are carried out with \textbf{substitutes for missing inputs} (public specifications, other people's published measurements, assumptions) and are later calibrated against real data. Diagram 1 shows the dependencies and the state of each step.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=8mm,
+  every node/.append style={minimum width=36mm,minimum height=11mm}]
+\node[done] (s0) at (5.0,0) {\textbf{0 · Workloads}\\done, v0.2};
+\node[wait] (s1) at (0,-1.9) {\textbf{1 · GPU measurement}\\written, awaiting run};
+\node[wait] (s3) at (5.0,-1.9) {\textbf{3 · Area and power}\\ASAP7 done, awaiting PDK};
+\node[done] (s4) at (10.0,-1.9) {\textbf{4 · Custom models}\\4a attention done};
+\node[done] (s2) at (0,-3.8) {\textbf{2 · Rough estimate}\\2a, 2b · uncalibrated};
+\node[done] (s5b) at (0,-5.7) {\textbf{5b · TCO}\\v0.1};
+\node[done] (s5) at (5.0,-5.7) {\textbf{5 · DSE}\\rev C · provisional};
+\node[box] (s6) at (5.0,-7.6) {\textbf{6 · Cycle-accurate}\\6a · one tile};
+\node[done] (s8) at (10.0,-7.6) {\textbf{8 · ISA and compiler}\\8a · one tile};
+\node[todo] (s7) at (0,-9.5) {\textbf{7 · Multi-card}\\not started};
+\node[todo] (s9) at (5.0,-11.0) {\textbf{9 · Freeze}\\team, later};
+
+\draw[arr] (s0.west) -| (s1.north);
+\draw[arr] (s0.east) -| (s4.north);
+\draw[arr] (s0) -- (s3);
+\draw[arr] (s1) -- (s2);
+\draw[arr] (s3) -- (s4);
+\draw[arr] (s3) -- (s5);
+\draw[arr] (s2.east) -- ++(6mm,0) |- ([yshift=2mm]s5.west);
+\draw[arr] (s4.south) |- ([yshift=-2mm]s5.east);
+\draw[arr] (s5b) -- ([yshift=-2mm]s5.west);
+\draw[arr] (s5) -- (s6);
+\draw[arr] (s5.east) -- ++(10mm,0) |- ([yshift=3mm]s8.north) -- (s8.north);
+\draw[arrd] (s8) -- (s6);
+\draw[arr] (s6.west) -| (s7.north);
+\draw[arr] (s6) -- (s9);
+\draw[arr] (s7.south) |- (s9.west);
+\draw[arr] (s8.south) |- (s9.east);
+\draw[arr] (s1.west) -- ++(-5mm,0) |- (s7.west);
+\end{tikzpicture}
+
+\vspace{4mm}
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+\node[done,minimum width=6mm,minimum height=4mm] at (0,0) {}; \node[right] at (0.4,0) {done, at least in part};
+\node[wait,minimum width=6mm,minimum height=4mm] at (3.9,0) {}; \node[right] at (4.3,0) {awaiting external data (GPU, PDK, quotes)};
+\node[todo,minimum width=6mm,minimum height=4mm] at (10.4,0) {}; \node[right] at (10.8,0) {not started};
+\end{tikzpicture}
+\dcap{Diagram 1}{Steps 0–9: dependencies and state (30 November 2026). Dashed arrow 8 → 6: the compiler's schedule constrains what the simulator may assume.}
+\end{figure}
+
+\callout{An important correction of labels}{Steps 2, 5, 6 and 8 were previously labelled ``done''. That overstated their state. They were carried out with substitutes for the data from steps 1 and 3, and are now labelled ``uncalibrated'', ``provisional'' and ``one tile''.}
+
+%================ 3. PATH =================
+\section{The path to the working draft}
+
+The architecture went through three versions. Each was abandoned because of a specific calculation, not a change of taste. This section traces that path, since it explains why rev C looks the way it does.
+
+\subsection{Initial sketch: the State Fabric at the centre (August 2026)}
+The first sketch placed at the centre of the chip a large on-die memory pool (SRAM or eDRAM, possibly 3D-stacked) for recurrent state and the KV cache, with hardware management of the state life cycle, heterogeneous tiles, a \term{dataflow} network, hardware MoE routing, and speculative decoding as a first-class mechanism. It was a concept-level sketch without models.
+
+\textbf{What step 2a showed.} At 22~nm the State Fabric barely changes speed. With a single user, state is a small share of memory traffic. With many agents, state does not fit: one agent on Qwen3-Next occupies about 36~MB in FP16, whereas the chip has a few tens of megabytes of SRAM. The role of the State Fabric as a state store was therefore abandoned (Q-003); SRAM remains for session tables, attention buffers and weights in flight.
+
+\subsection{K1 rev B: memory on two edges (30 November)}
+Once it became clear that memory is decisive, the architecture was reorganised around it: 16 tiles in a 4~×~4 mesh, a 512-bit LPDDR5X interface split across \textbf{two edges of the die}, memory blocks with four network ports each, and CVA6 for control. The network-on-chip model (\texttt{noc\_model.py}) showed that placing memory on one edge only creates a bottleneck of about 200~GB/s on a single link; placing it on two edges removes it.
+
+Rev B gave rise to a two-generation plan (P-002): \textbf{K1-22 Duo} (22~nm, 128~GB, for workstations; the goal is software and community) and \textbf{K1-16 Duo} (12/16~nm, 256~GB, about 320~TFLOPS per chip).
+
+\subsection{The correction that changed everything}
+In the model, the NVIDIA RTX PRO 6000 had been given 500~TFLOPS FP8. The official specification states \textbf{1007.6~TFLOPS FP8} (2015 in FP4). The error had favoured us. After the correction, and with both sides given the same software measures (FP8 KV cache, prefix sharing, MTP, fused prefill), K1-16 Duo loses:
+
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\semi Agents with turn < 10 s & \semi K1-16 Duo (P-002) & \semi RTX PRO 6000 & \semi Ratio \\
+\midrule
+8k context & 192 & 240 & \textcolor{swred}{\textbf{0.80×}} \\
+64k context, shared prefix & 72 & 104 & \textcolor{swred}{\textbf{0.69×}} \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\footnotesize\textcolor{mid}{Computed: \texttt{step2/swarm\_sim.py}. Source for RTX PRO 6000: NVIDIA RTX Blackwell PRO GPU Architecture v1.1.}}
+
+The lesson was that for agents the wall is not memory but compute while processing tool outputs. A three-point search (320, 480 and 640~TFLOPS per chip, with and without FP4~×~2) showed that only \textbf{640~TFLOPS per chip} yields an advantage that survives when the GPU also uses FP4.
+
+\subsection{K1-16 rev C (P-004)}
+Rev C keeps the memory layout of rev B, but doubles the tiles (32 instead of 16) and the arrays per tile (two instead of one), adds double rate for FP4~×~FP4, strengthens the vector unit and makes a ping-pong schedule mandatory. Area grows by an estimated 110~mm² (from about 360 to about 470~mm² at 16~nm), and the card price by about 1\%, since memory still dominates it.
+
+\subsection{Decision log}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi}l l L@{}}
+\toprule
+ID & Date & Content \\
+\midrule
+D-001 & 12 Nov & 22/28 nm node; MVP: simulator → FPGA → MPW test chip. Applies to the first generation. \\
+D-002 & 22 Nov & Linear-recurrence hybrids + sparse attention + MoE; general recurrence unit. \\
+D-003 & 23 Nov & Workstation card first, server card later, same silicon. \\
+D-004 & 29 Nov & No ternary or sub-1-bit formats; FP8 and MXFP4/NVFP4 primary. \\
+D-005 & 29 Nov & Workload suite v0.2: BitNet removed, P7 added (state branching), base card 48 GB. \\
+P-001 & 30 Nov & Proposal: K1 rev B (16 tiles, memory on two edges). \\
+P-002 & 30 Nov & Proposal: two generations, K1-22 Duo and K1-16 Duo. \\
+P-003 & 30 Nov & Proposal: spend area on compute and a modest session engine, not on SRAM for state. \\
+P-004 & 30 Nov & \textbf{Proposal: K1-16 rev C as the second-generation candidate} (replaces 320 TFLOPS from P-002). \\
+P-005 & 5 Dec & Proposal: Duo card in shared mode, split by layers, C2C link ≥ 64 GB/s. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%================ 4. WORKING DRAFT =================
+\section{The working draft: K1-16 rev C}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi\raggedright\arraybackslash}p{37mm} L@{}}
+\toprule
+Block & Rev C (per chip) \\
+\midrule
+Tiles & 32, in an 8~×~4 2D mesh \\
+Matrix unit & two 64~×~64 systolic arrays per tile, weight-stationary, about 1.22~GHz (assumed) \\
+Compute & about 640 TFLOPS FP8, about 1280 TFLOPS FP4~×~FP4 \\
+Vector unit & 256 operations per cycle per tile (≥ 128 per array) plus a dedicated \texttt{exp2} unit \\
+SRAM & 2.5 MB per tile in 32 banks, about 80 MB in total \\
+Memory & LPDDR5X, 2~×~512 bits on the top and bottom edges, 128 GB, about 1.1 TB/s \\
+Network-on-chip (NoC) & 2D mesh, 512-bit links, \textbf{multicast} of K/V blocks \\
+Session engine & modest: KV page tables with reference counts, format-aware DMA, page gathering \\
+Control & CVA6 (RISC-V, OpenHW) for the chip; Snitch (RISC-V, ETH Zurich) in every tile \\
+I/O & PCIe 5.0 x16, chip-to-chip link (C2C) \\
+Node and area & 16/12 nm, about 470 mm² (estimate) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Die topology}
+Diagram 2 shows the block layout of a single die. Memory is placed on two edges, each with eight network ports, one per tile column. Memory traffic is thus spread evenly and no link becomes a bottleneck, which was the finding from rev B.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[line width=1.2pt,draw=ink,fill=white] (0,0) rectangle (150,112);
+\node[mem,minimum width=112mm,minimum height=7mm,fill=ink,text=white] at (75,106) {\textbf{LPDDR5X PHY} · 512 bits · 64 GB};
+\node[mem,minimum width=112mm,minimum height=10mm] at (75,95.5) {\textbf{Memory side (top)}\\weight streaming · session engine · crossbar, 8 ports};
+\foreach \r in {0,...,3}{
+  \foreach \c in {0,...,7}{
+    \pgfmathtruncatemacro{\n}{\r*8+\c}
+    \node[tile] (t\r\c) at (25+\c*14.3, 80-\r*13.5) {T\n};
+  }
+}
+\foreach \r in {0,...,3}{\foreach \c in {0,...,6}{\pgfmathtruncatemacro{\d}{\c+1}\draw[mid,line width=0.6pt] (t\r\c.east) -- (t\r\d.west);}}
+\foreach \r in {0,...,2}{\pgfmathtruncatemacro{\e}{\r+1}\foreach \c in {0,...,7}{\draw[mid,line width=0.6pt] (t\r\c.south) -- (t\e\c.north);}}
+\foreach \c in {0,...,7}{\draw[swred,line width=1.4pt] (t0\c.north) -- ++(0,3.3); \draw[swred,line width=1.4pt] (t3\c.south) -- ++(0,-3.3);}
+\node[mem,minimum width=112mm,minimum height=10mm] at (75,30) {\textbf{Memory side (bottom)}\\weight streaming · session engine · crossbar, 8 ports};
+\node[mem,minimum width=112mm,minimum height=7mm,fill=ink,text=white] at (75,19.5) {\textbf{LPDDR5X PHY} · 512 bits · 64 GB};
+\node[io,minimum width=11mm,minimum height=16mm] (pcie) at (8,73) {\textbf{PCIe 5}\\x16};
+\node[io,minimum width=11mm,minimum height=16mm] (cva) at (8,52) {\textbf{CVA6}\\control};
+\node[io,minimum width=11mm,minimum height=22mm] (c2c) at (142,62) {\textbf{C2C}\\to\\chip B};
+\draw[mid,line width=0.6pt] (pcie.east) -- (t00.west);
+\draw[mid,line width=0.6pt] (cva.east) -- (t20.west);
+\draw[mid,line width=0.6pt] (c2c.west) -- (t17.east);
+\node[font=\scriptsize\semi,anchor=north west] at (2,10) {K1-16 rev C · one die · ≈470 mm² (estimate) · 16/12 nm};
+\node[font=\scriptsize,anchor=north east,text=mid] at (148,10) {red: memory ports, one per column};
+\end{tikzpicture}
+\dcap{Diagram 2}{K1-16 rev C die topology: 32 tiles in an 8~×~4 mesh, memory on two edges, control and I/O on the side edges.}
+\end{figure}
+
+\subsection{A single tile}
+Diagram 3 shows the inside of a tile. The two systolic arrays share the vector unit, the SRAM and the DMA engine. For attention, each array handles its own query block, and each key/value block is processed in sequence: load K/V → QK\textsuperscript{T} on the array → softmax on the vector unit → PV on the array. The ping-pong schedule overlaps these phases: while the vector unit computes the softmax for one block, the array is already multiplying the next.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[line width=1.0pt,draw=ink,fill=pale] (0,0) rectangle (150,72);
+\node[font=\footnotesize\semi,anchor=north west] at (3,70) {One tile (32 per die)};
+\node[box,fill=rose,minimum width=42mm,minimum height=13mm] (a0) at (26,52) {\textbf{Systolic array 0}\\64 × 64 · FP8 / FP4 × 2};
+\node[box,fill=rose,minimum width=42mm,minimum height=13mm] (a1) at (74,52) {\textbf{Systolic array 1}\\64 × 64 · FP8 / FP4 × 2};
+\node[box,fill=rose,minimum width=40mm,minimum height=13mm] (vu) at (123,52) {\textbf{Vector unit}\\256 op/cycle + exp2};
+\node[box,fill=lite,minimum width=90mm,minimum height=13mm] (sr) at (50,31) {\textbf{SRAM 2.5 MB · 32 banks}\\Q block · K/V double buffer · FP32 output};
+\node[box,minimum width=40mm,minimum height=13mm] (sn) at (123,31) {\textbf{Snitch core}\\RISC-V, runs the schedule};
+\node[box,fill=lite,minimum width=90mm,minimum height=13mm] (dm) at (50,11) {\textbf{DMA}\\transposes K · unpacks FP8/NVFP4 · gathers};
+\node[box,minimum width=40mm,minimum height=13mm] (rt) at (123,11) {\textbf{NoC router}\\512 bits · multicast};
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (a0) -- (a0|-sr.north);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (a1) -- (a1|-sr.north);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (100,45.5) |- (sr.east);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (sr) -- (dm);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (dm) -- (rt);
+\end{tikzpicture}
+\dcap{Diagram 3}{Inside a rev C tile. The compiler produces a ping-pong schedule and assigns SRAM banks to buffers; without this, efficiency drops from 0.965 to 0.52–0.74.}
+\end{figure}
+
+\subsection{The Duo card}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\node[box,minimum width=55mm,minimum height=12mm] (h) at (75,78) {\textbf{Host: CPU + RAM}\\holds sessions of agents waiting on tools};
+\draw[line width=1.0pt,draw=ink,fill=pale] (0,0) rectangle (150,62);
+\node[font=\footnotesize\semi,anchor=north west] at (3,60) {Duo card};
+\node[box,fill=rose,minimum width=55mm,minimum height=13mm] (ca) at (38,40) {\textbf{Chip A · rev C}\\640 TF FP8 · 1280 TF FP4};
+\node[box,fill=rose,minimum width=55mm,minimum height=13mm] (cb) at (112,40) {\textbf{Chip B · rev C}\\640 TF FP8 · 1280 TF FP4};
+\node[box,fill=lite,minimum width=55mm,minimum height=12mm] (ma) at (38,15) {\textbf{LPDDR5X 128 GB}\\1024 bits · ≈1.1 TB/s};
+\node[box,fill=lite,minimum width=55mm,minimum height=12mm] (mb) at (112,15) {\textbf{LPDDR5X 128 GB}\\1024 bits · ≈1.1 TB/s};
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (h.south) |- ++(0,-6) -| (ca.north) node[pos=0.25,above,font=\scriptsize] {PCIe 5 x16};
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]},draw=swred] (ca) -- (cb) node[midway,above,font=\scriptsize] {C2C};
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (ca) -- (ma);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (cb) -- (mb);
+\node[font=\scriptsize,anchor=south east,text=mid] at (148,2) {256 GB · ≈2.2 TB/s · ≈1.3 PFLOPS FP8 · ≈280–635 W (estimate)};
+\end{tikzpicture}
+\dcap{Diagram 4}{The Duo card. Whether the host sees only chip A or both chips (PCIe x8 + x8) is not yet decided; C2C link bandwidth has not been designed.}
+\end{figure}
+
+%================ 5. RESULTS =================
+\section{Results and sensitivity}
+
+\subsection{Rev C against the competition}
+All results come from the agent-swarm simulation (\texttt{swarm\_sim.py}), with the same software measures for every device and FP4~×~2 for the GPU as well. Each cell gives the number of agents at p95 first token below 1~s / p95 turn below 10~s.
+
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\semi Scenario & \semi K1-22 Duo & \semi K1-16 Duo & \semi rev C Duo & \semi RTX PRO 6000 & \semi Mac M5 Ultra \\
+\midrule
+8k, +2048 per turn & 88/40 & 232/192 & \textbf{512/320} & 352/240 & 16/16 \\
+64k, shared prefix & 24/16 & 88/72 & \textbf{184/160} & 128/104 & 0/8 \\
+tool outputs 512 & 448/152 & 1024/608 & \textbf{1024/672} & 1024/576 & 128/72 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The ratio of rev C Duo to RTX PRO 6000 (turn below 10~s) is \textbf{1.33× at 8k}, \textbf{1.54× at 64k with a shared prefix} and \textbf{2.0× at 64k when each agent has its own context}, because memory capacity becomes decisive again. Per dollar this is about 1.14×, 1.32× and 1.7× (the price of the RTX card has not been verified).
+
+\subsection{How fragile these numbers are}
+The remaining unknowns could shift the headline ratio by roughly \textbf{−40\% to −50\% downwards and +20\% to +50\% upwards}. Three items carry almost all of the risk:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L cc l@{}}
+\toprule
+\semi Unknown & \semi 8k & \semi 64k & \semi Resolved by \\
+\midrule
+LPDDR5X PHY at 6400 instead of 8533 MT/s & \textcolor{swred}{\textbf{−27\%}} & −10\% & PHY quotation \\
+K1 attention 0.56 (no phase overlap) & −5\% & \textcolor{swred}{\textbf{−25\%}} & step 6, then RTL \\
+RTX clock −15\% (thermal, 600 W) & +15\% & +18\% & step 1 \\
+K1 clock −15\% & −5\% & −15\% & step 3 \\
+No prefix sharing & −5\% & +30\% & nature of workload \\
+\midrule
+\semi Worst combined & \textcolor{swred}{\textbf{0.78×}} & \textcolor{swred}{\textbf{0.73×}} & \\
+\semi Baseline & 1.33× & 1.54× & \\
+\semi Best combined & 1.60× & 2.33× & \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{What is solid and what is not}
+\textbf{Solid}, because it does not depend on the missing measurements:
+\begin{itemize}
+\item the state of all agents does not fit in SRAM, so SRAM is not the place for state;
+\item for many agents the wall is compute during prefill, not memory bandwidth;
+\item 320 TFLOPS per chip is not enough against a GPU of the same price;
+\item a ping-pong schedule and compiler-assigned SRAM banks are essential; this holds on any node, because it is expressed in cycles.
+\end{itemize}
+\textbf{Fragile:} the ratio against RTX PRO 6000, card power (280–635~W), area (about 470~mm²) and actual matrix-multiplication efficiency (our formulas give 1.0, LLMCompass 0.64; realistic range 0.64–0.80).
+
+\subsection{Design requirements already known}
+\begin{itemize}
+\item The compiler produces a ping-pong schedule and assigns SRAM banks per buffer (without bank assignment: 0.74).
+\item The vector unit has at least 128 operations per cycle per array and a fast \texttt{exp2} unit (with a slow exponential, attention drops to 0.36).
+\item Data supply to each tile is at least about 22~B per cycle, so multicast of K/V blocks over the network is mandatory.
+\item A processing element with FP4~×~2 costs 31\% more area than FP8 alone (synthesis on ASAP7: 74.0 versus 96.6~µm²); this pays off only if FP4 activations pass the accuracy check (Q-013).
+\end{itemize}
+
+\subsection{Update of 5 December: Madison, LEXI and split roles}
+\textbf{Comparison with UW–Madison.} Prof.\ Ogras's group (Wisconsin CHIPS) published DUET (March 2026): an architecture for the same hybrid models that splits prefill and decode across two \textit{different} packages (compute and GDDR7 versus vector units and HBM3e). According to their simulation it has 4× lower time-to-first-token and 1.4× higher throughput than B200. They are further ahead in validation (an RTL-validated simulator, a small Mamba test chip taped out at 22~nm); we are closer to a concrete product: a workstation card and an agent-count metric that DUET does not model. The two efforts do not target the same customer.
+
+\textbf{Split roles on the Duo card} (\texttt{step7/disagg\_sim.py}). If chip A does only prefill and chip B only decode, the number of agents with a turn below 10~s falls to \textbf{0.38×} (8k), \textbf{0.70×} (64k) and \textbf{0.32×} (tool outputs 512) relative to shared operation. The decode chip has half the bandwidth and half the session capacity, since each chip holds all weights. Conclusion (P-005): the Duo card runs in shared mode; the DUET idea makes sense only with a separate, smaller decode chip (Q-017).
+
+\textbf{Chip-to-chip link} (\texttt{step7/c2c\_model.py}). With the model split by experts, the link carries up to about 18~GB/s on average (peak about 53~GB/s at 8k); split by layers, below 0.2~GB/s. A link of 64~GB/s in each direction is sufficient.
+
+\textbf{Exponent coding after LEXI} (\texttt{step2/lexi\_check.py}). LEXI compresses BF16 exponents with a Huffman code, reducing traffic by about 1.4× at negligible area. For us, faster session movement changes nothing, while a 7-bit instead of 8-bit KV cache yields up to about +10\% agents at 8k and with short tool outputs. LEXI was measured on BF16 only, so this is now open question Q-016, to be measured in step 1 (\texttt{step1/exponent\_entropy.py}).
+
+%================ 6. OPEN QUESTIONS =================
+\section{Open questions}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi}l L@{}}
+\toprule
+Q-001 & LPDDR5X PHY at 22 nm: speed not confirmed by any vendor (a lead only at Innosilicon). Affects the first generation. \\
+Q-002 & Recurrent-state precision: FP16 preliminary; confirmation on a real model (Nemotron-H 8B). \\
+Q-005 & The repository is public; return it to private. \\
+Q-007 & KV cache in FP8: accuracy on our models. \\
+Q-008 & Second-generation node (12/16 nm): decision after foundry and IP-vendor quotations. \\
+Q-011 & Sparse attention in hybrids (top-k): if models adopt it, memory capacity becomes decisive again. \\
+Q-013 & FP4 activations in prefill: whether accuracy holds. \\
+Q-014 & Rev C power: Duo card 280–635 W; exceeds 600 W in the unfavourable case. \\
+Q-015 & Matrix-multiplication efficiency on rev C: 0.64–0.80. \\
+Q-016 & Exponent coding in the DMA (after LEXI): whether FP8 KV compresses by at least 10–12\%. \\
+Q-017 & A separate, smaller decode chip alongside rev C (later generation). \\
+Q-018 & How the host sees the Duo card: chip A only, or both chips (PCIe x8 + x8). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\callout{Two inconsistencies}{%
+\textbf{The first generation lacks a verified basis.} All work since 30 November concerns rev C (second generation, 16/12~nm). The first generation (K1-22 Duo, 22~nm) still depends on an LPDDR5X PHY at 22~nm whose speed has not been confirmed. If the quotation is unfavourable, D-001 should be reopened.\par\smallskip
+\textbf{Investor materials are behind.} Gantt chart v9 and the dossier predate the workstation-card decision and rev C. Performance figures from them should not be quoted until they are brought into line.}
+
+%================ 7. WHAT REMAINS =================
+\section{What remains to be done}
+
+\subsection{External data (founder)}
+\begin{enumerate}[label={\color{swred}\semi\arabic*}]
+\item \textbf{Run step 1c on an RTX PRO 6000} (\texttt{step1/run\_agent\_swarm.sh}) and send the results archive. Estimate: 1.5–3 hours and a few tens of dollars. This provides the real competitor baseline and is the single most important data point.
+\item \textbf{Enquiry to Europractice} about access to TSMC 16FFC or GF 12LP+, including whether a company that is not a university spin-out is eligible.
+\item \textbf{Design-house quotation} for synthesis of the processing element and a 64~×~64 array at 16/12~nm, with a report on area, clock and power. The PDK under NDA is not shared; only the report is, where the contract permits.
+\item \textbf{Quotations for an LPDDR5X PHY} at 12/16 nm, and specifically an enquiry to Innosilicon for 22 nm.
+\item \textbf{Return the repository to private.}
+\end{enumerate}
+
+\subsection{Modelling (can start now, without external data)}
+\begin{enumerate}[label={\color{swred}\semi\arabic*},start=6]
+\item \textbf{Calibration script}: reads step 1 results and the step 3 report, replaces the assumptions in \texttt{variants.yaml} and re-runs all calculations.
+\item \textbf{Continuation of step 6}: network-on-chip model with multicast and latency, for a whole layer rather than one tile; answers Q-015.
+\item \textbf{Remainder of step 4}: model of MX decompression and FP8/FP4 multipliers.
+\item \textbf{Proper step 5}: automated search (Optuna) over the models from steps 2–4, with a Pareto front.
+\item \textbf{Continuation of step 7}: 7a and 7b are done (split roles, C2C traffic); next is how the host sees the card (Q-018).
+\item \textbf{One-page technical specification} and draft letters for items 2–4.
+\end{enumerate}
+
+\subsection{Team (after steps 6, 7 and 8)}
+\begin{enumerate}[label={\color{swred}\semi\arabic*},start=12]
+\item RTL of one tile and verification of efficiency at RTL.
+\item Step 9: architecture freeze and specification for RTL.
+\end{enumerate}
+
+\subsection{Proposed tasks and Gantt chart}
+The longest chain in the plan is not the calculations but waiting for replies from the foundry, the design house and IP vendors. The letters therefore go first, and modelling proceeds in parallel with the wait. Once both the measurements and the reports have arrived, rev C is checked in a single pass, and only then is it decided whether it remains the candidate. Durations are estimates; we do not control the response times of external parties.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi}l L l l@{}}
+\toprule
+ID & Task & Duration & Depends on \\
+\midrule
+A1 & One-page technical specification of rev C (item 11) & 1 wk & — \\
+A2 & Letters: Europractice, design house, PHY vendors (items 2–4) & 1 wk & A1 \\
+A3 & Waiting for replies and quotations & 4–6 wk & A2 \\
+A4 & Step 1c measurement on RTX PRO 6000; then repository to private (items 1, 5) & 1 wk & — \\
+B1 & Calibration script (item 6) & 2 wk & — \\
+B2 & Network-on-chip model with multicast, whole layer (item 7) & 4 wk & — \\
+B3 & Step 4: MX decompression and FP8/FP4 multipliers (item 8) & 2 wk & — \\
+B4 & Step 5: automated search (Optuna) (item 9) & 3 wk & B2, B3 \\
+B5 & Step 7: chip-to-chip link and Duo card (item 10) & 3 wk & B2 \\
+C1 & First calibration with the GPU measurement & 1 wk & A4, B1 \\
+C2 & Second calibration with the design-house report and PHY quotation & 2 wk & A3, B4 \\
+C3 & \textbf{Decision: rev C remains the candidate or changes} & milestone & C2 \\
+C4 & Bringing investor materials into line & 2 wk & C3 \\
+D1 & RTL of one tile (team) & from wk 11 & C3 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=6.9mm,y=-5.6mm]
+\def\lw{8.6}
+\foreach \w in {1,...,14}{
+  \node[font=\scriptsize\semi,text=mid] at (\lw+\w-0.5,-0.9) {\w};
+  \draw[lite,line width=0.4pt] (\lw+\w-1,-0.4) -- (\lw+\w-1,16.6);
+}
+\draw[lite,line width=0.4pt] (\lw+14,-0.4) -- (\lw+14,16.6);
+\node[font=\scriptsize\semi,text=mid,anchor=east] at (\lw-0.2,-0.9) {week};
+\newcommand{\grp}[2]{\node[font=\scriptsize\semi,text=swred,anchor=west] at (0,#1) {#2};}
+\grp{0}{A · external data}
+\grp{5}{B · modelling}
+\grp{11}{C · calibration and decision}
+\newcommand{\gbar}[6]{%
+  \node[font=\scriptsize,anchor=west] at (0,#1) {\textbf{#2}\ \ #3};
+  \draw[#6] (\lw+#4-1,#1-0.3) rectangle (\lw+#4-1+#5,#1+0.3);}
+\gbar{1}{A1}{Specification}{1}{1}{fill=ink,draw=ink}
+\gbar{2}{A2}{Letters}{2}{1}{fill=ink,draw=ink}
+\gbar{3}{A3}{Waiting for replies}{3}{6}{fill=white,draw=ink,dashed}
+\gbar{4}{A4}{GPU measurement}{2}{1}{fill=swred,draw=swred}
+\gbar{6}{B1}{Calibration script}{1}{2}{fill=mid,draw=mid}
+\gbar{7}{B2}{NoC model (step 6)}{1}{4}{fill=mid,draw=mid}
+\gbar{8}{B3}{MX decompression (step 4)}{3}{2}{fill=mid,draw=mid}
+\gbar{9}{B4}{DSE (step 5)}{5}{3}{fill=mid,draw=mid}
+\gbar{10}{B5}{Chip-to-chip (step 7)}{5}{3}{fill=mid,draw=mid}
+\gbar{12}{C1}{Calibration with GPU}{3}{1}{fill=swred,draw=swred}
+\gbar{13}{C2}{Calibration with PDK/PHY}{9}{2}{fill=swred,draw=swred}
+\gbar{15}{C4}{Investor materials}{11}{2}{fill=ink,draw=ink}
+\node[font=\scriptsize,anchor=west] at (0,14) {\textbf{C3}\ \ Decision on rev C};
+\fill[swred] (\lw+10,13.55) -- ++(0.3,0.45) -- ++(-0.3,0.45) -- ++(-0.3,-0.45) -- cycle;
+\node[font=\scriptsize\semi,text=swred,anchor=west] at (\lw+10.4,14) {decision};
+\node[font=\scriptsize,anchor=west] at (0,16.2) {\textbf{D1}\ \ RTL of one tile (team)};
+\draw[fill=lite,draw=ink] (\lw+10,15.9) rectangle (\lw+14,16.5);
+\draw[-{Stealth[length=2mm]},ink] (\lw+14,16.2) -- (\lw+14.5,16.2);
+\end{tikzpicture}
+\dcap{Gantt chart}{Proposed sequence in weeks from the start of work. Dashed: waiting on external parties, outside our control. Dependencies are given in the table above.}
+\end{figure}
+
+\vfill
+{\footnotesize\textcolor{mid}{Sources in the \texttt{cryodyne-arch} repository: \texttt{DECISIONS.md}, \texttt{step2/K1\_REVB.md}, \texttt{step2/K1\_REVC.md}, \texttt{step3/README.md}, \texttt{step4/README.md}, \texttt{step6/README.md}, \texttt{step1/STATE\_PRECISION.md}.}}
+
+\end{document}

@@ -1,0 +1,584 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,left=24mm,right=24mm,top=22mm,bottom=24mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,
+  UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]
+\newfontfamily\black{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Black]
+\newfontfamily\semi{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-SemiBold]
+\newfontfamily\hfsc{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Regular,BoldFont=*-SemiBold,LetterSpace=7]
+\newfontfamily\medium{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Medium]
+\usepackage{xcolor}
+\definecolor{swred}{HTML}{E3001B}
+\definecolor{ink}{HTML}{111111}
+\definecolor{mid}{HTML}{6B6B6B}\definecolor{MID}{HTML}{6B6B6B}\definecolor{SWRED}{HTML}{E3001B}
+\definecolor{lite}{HTML}{EDEDED}
+\definecolor{pale}{HTML}{F6F6F6}
+\definecolor{rose}{HTML}{FCE5E8}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+\usepackage{booktabs,tabularx,array,colortbl}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{float}
+\usepackage{needspace,etoolbox,eso-pic}
+\pretocmd{\section}{\Needspace{22\baselineskip}}{}{}
+\pretocmd{\subsection}{\Needspace{6\baselineskip}}{}{}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\dcap}[2]{\par\vspace{3pt}{\centering\small{\semi #1}\ \textcolor{mid}{·}\ {\medium #2}\par}}
+
+\color{ink}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.5pt}
+\linespread{1.18}
+\raggedright
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+\renewcommand{\arraystretch}{1.3}
+\setlist{leftmargin=1.2em,itemsep=2pt,topsep=3pt}
+\setlist[itemize]{label={\color{swred}\textbullet}}
+
+\newcommand{\cry}{CRYODYNE\textsuperscript{\scalebox{0.7}{TM}}}
+\newcommand{\term}[1]{\textit{#1}}
+
+% naslovi u švajcarskom stilu
+\titleformat{\section}[block]{\black\Large}{\color{swred}\thesection}{0.6em}{}[\vspace{2pt}{\color{swred}\rule{\linewidth}{1.4pt}}]
+\titlespacing*{\section}{0pt}{18pt}{8pt}
+\titleformat{\subsection}[block]{\semi\normalsize}{\color{swred}\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{12pt}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\newcommand{\hf}[1]{{\fontsize{6.6}{8}\hfsc\MakeUppercase{#1}}}
+\fancyhead[L]{\hf{\textbf{Cryodyne}\textsuperscript{\scalebox{0.75}{TM}} \textcolor{mid}{K1 · izveštaj o arhitekturi}}}
+\fancyhead[R]{\hf{\textcolor{mid}{radna verzija · 5. decembar 2026}}}
+\fancyfoot[L]{\hf{\textcolor{mid}{poverljivo · nije zamrznuto}}}
+\fancyfoot[R]{\hf{\textbf{\textcolor{swred}{\thepage}}}}
+
+\newcommand{\callout}[2]{%
+\par\smallskip\noindent
+\begin{tikzpicture}
+\node[fill=pale,inner sep=8pt,text width=\linewidth-16pt-3pt,align=left,anchor=north west] (b) at (3pt,0)
+ {{\semi #1}\par\smallskip #2};
+\fill[swred] (b.north west) ++(-3pt,0) rectangle (b.south west);
+\end{tikzpicture}\par\smallskip}
+
+% stilovi za dijagrame
+\tikzset{
+  box/.style={draw=ink,line width=0.6pt,fill=white,align=center,font=\footnotesize,inner sep=4pt},
+  done/.style={box,fill=lite},
+  wait/.style={box,draw=swred,line width=1.1pt},
+  todo/.style={box,dashed,draw=mid,text=mid},
+  arr/.style={-{Stealth[length=2.2mm]},line width=0.6pt,draw=ink},
+  arrd/.style={-{Stealth[length=2.2mm]},line width=0.6pt,draw=mid,dashed},
+  tile/.style={draw=ink,line width=0.5pt,fill=rose,minimum width=11mm,minimum height=9mm,font=\scriptsize,inner sep=0pt},
+  mem/.style={draw=ink,line width=0.5pt,fill=lite,align=center,font=\scriptsize},
+  io/.style={draw=ink,line width=0.5pt,fill=white,align=center,font=\scriptsize},
+}
+
+\begin{document}
+
+%================ NASLOVNA =================
+\thispagestyle{empty}
+\AddToShipoutPictureBG*{\AtPageUpperLeft{\color{swred}\rule[-9mm]{\paperwidth}{9mm}}}
+\begin{tikzpicture}[remember picture,overlay]
+  % lenjir uz levu ivicu
+  \foreach \i in {0,...,26}{
+    \draw[mid,line width=0.4pt] ([xshift=8mm,yshift=-30mm-\i*9mm]current page.north west) -- ++(\ifodd\i 2.5mm\else 5mm\fi,0);
+  }
+\end{tikzpicture}
+\vspace*{26mm}
+
+{\black\fontsize{44}{46}\selectfont CRYODYNE\hspace{0.04em}\raisebox{0.5em}{\semi\fontsize{13}{13}\selectfont TM}\par}
+\vspace{4mm}
+{\black\fontsize{26}{30}\selectfont K1\textcolor{swred}{.} Kakav treba da bude\\ naš AI ASIC\par}
+\vspace{8mm}
+{\medium\large Izveštaj o arhitekturi: ideje, put do radne verzije\\ K1-16 rev C i šta još treba uraditi\par}
+\vspace{14mm}
+{\color{swred}\rule{60mm}{2pt}}\par
+\vspace{4mm}
+\begin{tabular}{@{}ll@{}}
+{\semi Stanje}    & koraci 0–9, zaključno sa 30.\ novembrom 2026 \\
+{\semi Izvor}     & repozitorijum \texttt{cryodyne-arch}, commit \texttt{0806d74} \\
+{\semi Status}    & radna verzija (predlog P-004), \textbf{nije zamrznuta} \\
+{\semi Datum}     & 5.\ decembar 2026 \\
+\end{tabular}
+\vfill
+{\footnotesize\textcolor{mid}{Svaka brojka u ovom izveštaju pripada jednoj od tri vrste: \textbf{provereno} (javni izvor ili specifikacija), \textbf{izračunato} (skripta u repozitorijumu) ili \textbf{procena} (pretpostavka ili sud). Ništa od ovoga nije izmereno na silicijumu.}}
+\newpage
+
+%================ SAŽETAK =================
+\section*{Ukratko}
+
+\cry\ razvija akcelerator za izvršavanje (inference) hibridnih jezičkih modela, onih koji kombinuju linearnu rekurenciju (Mamba-2, Gated DeltaNet, KDA) sa retkom softmax atencijom i mešavinom eksperata (MoE). Ciljna primena su \textbf{mnogobrojni AI agenti koji rade istovremeno} (roj agenata, \term{agent swarm}), a prvi proizvod je kartica za radne stanice.
+
+Arhitektura je izvedena metodično, u deset koraka (0–9), od skupa opterećenja ka arhitekturi, bez preskakanja na RTL. Usput su odbačene dve verzije. Prva je stavljala veliki SRAM za rekurentno stanje u središte čipa (State Fabric), a modeli su pokazali da to skoro ništa ne donosi. Druga (rev B) je bila dobra po memoriji, ali je posle ispravke podataka o konkurentskom GPU-u izgubila po računanju.
+
+Radna verzija je \textbf{K1-16 rev C}: 32 polja u mreži 8~×~4, po dva sistolička niza 64~×~64 u svakom polju, oko 640~TFLOPS FP8 po čipu i LPDDR5X od 1024 bita. Kartica Duo nosi dva takva čipa i 256~GB memorije. Prema simulaciji, kada obe strane imaju isti softver, ona podržava 1,33 do 2,0 puta više agenata od NVIDIA RTX PRO 6000. Taj odnos je, međutim, \textbf{krhak}: nepoznanice koje još nisu izmerene mogu ga oboriti ispod 1.
+
+Najvažniji sledeći koraci su van simulacije: merenje na pravom GPU-u, podaci o površini i snazi na čvoru 16/12~nm od dizajn kuće i ponude za LPDDR5X PHY. Ovi poslednji imaju najduže rokove, pa ih treba pokrenuti odmah.
+
+\callout{Šta je u ovom izveštaju}{%
+\textbf{1} Ideje: kakav čip treba da bude i zašto. \quad
+\textbf{2} Metod rada, koraci 0–9 (dijagram 1). \quad
+\textbf{3} Put do radne verzije: K1 → rev B → rev C. \quad
+\textbf{4} Radna verzija K1-16 rev C (dijagrami 2–4). \quad
+\textbf{5} Rezultati i osetljivost. \quad
+\textbf{6} Otvorena pitanja. \quad
+\textbf{7} Šta još treba uraditi i kojim redom.}
+
+%================ 1. IDEJE =================
+\section{Ideje: kakav treba da bude naš AI ASIC}
+
+Ovaj deo okuplja principe koji su se iskristalisali kroz razgovore od avgusta do novembra 2026. Neki su odluke, a neki stav do koga smo došli računajući. Za svaki je navedeno odakle potiče.
+
+\subsection{Čip za hibridne modele, ne za jedan model}
+Hibridi linearne rekurencije i atencije postali su glavni tok otvorenih modela (NVIDIA Nemotron-H i Nemotron 3, Qwen3-Next, Kimi Linear, IBM Granite 4). Primitivi se, međutim, brzo menjaju: Mamba-2 je za dve godine dobila tri ozbiljna naslednika. Zato je odluka (D-002) da čip ima \textbf{opštu jedinicu za rekurenciju}, a ne da bude „Mamba-2 čip“. Programabilni deo (Snitch jezgra u svakom polju) ostavlja prostor za operacije koje danas ne znamo.
+
+\subsection{Agenti su mera, ne pojedinačan korisnik}
+Za jednog korisnika koji čeka odgovor, sve se svodi na propusnost memorije (koliko brzo se težine čitaju). Za roj agenata slika je drugačija: svaki agent u svakom krugu dobije izlaz alata od nekoliko hiljada tokena, koji treba obraditi. Tada je usko grlo \textbf{računanje pri obradi ulaza (prefill)}, a ne memorija. Iz toga je izvedena glavna mera (Q-010): \textit{najveći broj agenata po kartici pri p95 odziva ispod 1~s i p95 celog kruga ispod 10~s}. Tokeni po sekundi po 1000 dolara su sporedna mera.
+
+\subsection{Memorija određuje cenu, računanje određuje pobedu}
+TCO model (korak 5b) pokazao je da cenu kartice određuje memorija (256~GB LPDDR5X), a ne silicijum. Čip od oko 470~mm² košta procenjeno 94 dolara, a kartica oko 9.900. Zato se računanje može podići bez velikog rasta cene, i to je urađeno u rev C.
+
+\subsection{Formati brojeva: FP8 i 4-bitni blok-formati}
+Prvobitno izabrani ternarni format (BitNet, 1,58 bita) napušten je 29.\ novembra (D-004), jer na velikoj skali još nije dokazan: jedini stvarni nativni model je BitNet 2B. Primarni formati su \textbf{FP8} i \textbf{MXFP4/NVFP4}, a INT8 je rezerva. Za rekurentno stanje preliminarno merenje daje prednost \textbf{FP16} nad BF16 (oko 8 puta tačnije uz isti broj bajtova), a KV keš ide u FP8.
+
+\subsection{Kartica za radne stanice prva}
+Prvi proizvod je kartica za radne stanice (D-003), a serverska verzija dolazi kasnije, od istog silicijuma, po uzoru na Tenstorrent Blackhole. Razlog je praktičan: na toj kartici se razvija softver za sam čip, a prodaja počinje ranije. Veze čip–čip postoje na čipu i kada ih jeftinija kartica ne izvodi.
+
+\subsection{Konzervativno jezgro, razlika u sistemu}
+Većina uspešnih AI ASIC-a je namerno konzervativna u računskom jezgru, jer su modeli promenljivi, a kompajler za neobičnu arhitekturu skup. Prava razlika danas se pravi na nivou sistema: u hijerarhiji memorije, mreži na čipu i kvalitetu kompajlera. Rev C to prati: sistolički nizovi su standardni, a razlika je u rasporedu koji pravi kompajler, upravljaču sesija i memorijskoj strani.
+
+\subsection{Softver je deo arhitekture}
+Simulacija polja (korak 6a) pokazala je da ista silicijumska arhitektura daje efikasnost od 0,52 do 0,965, \textbf{samo u zavisnosti od toga šta radi kompajler}. Kompajler zato nije posao „posle čipa“, nego deo specifikacije.
+
+\subsection{Standardni spoljni interfejsi}
+Iz razgovora o interkonekcijama (TPU, optički prekidači) sledi stav da čip treba da ima standardne spoljne interfejse (PCIe, veza čip–čip, eventualno UCIe), a ne da se projektuje oko jedne vlastite interkonekcije. Tako čip i buduća mreža ne zavise jedno od drugog.
+
+%================ 2. METOD =================
+\section{Metod: od algoritma do arhitekture u deset koraka}
+
+Tok rada je postavljen 22–24.\ novembra. Ideja je jednostavna: arhitektura treba da proizađe iz izmerenih ili izračunatih zahteva opterećenja, a ne iz ukusa. Svaki korak ima svoj direktorijum u repozitorijumu, sa kodom, ulazima, rezultatima i izveštajem.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi}l L@{}}
+\toprule
+0 & \textbf{Skup opterećenja.} Referentni modeli sa dimenzijama slojeva i scenariji za oba tržišta. \\
+1 & \textbf{Karakterizacija na GPU-u.} Merenje slojeva i celog modela na iznajmljenom GPU-u, tragovi izvršavanja. \\
+2 & \textbf{Analitička procena.} Roofline, model mreže na čipu, simulacija roja agenata; 2b je provera u LLMCompass-u. \\
+3 & \textbf{Površina, takt i snaga.} Sinteza ključnih jedinica, kasnije na PDK-u livnice. \\
+4 & \textbf{Sopstveni modeli jedinica.} Atencija na sistoličkom nizu, MX dekompresija. \\
+5 & \textbf{Pretraga prostora dizajna (DSE).} Automatska pretraga sa Pareto frontom; 5b je TCO model. \\
+6 & \textbf{Simulacija tačna po taktu.} Polje, mreža, memorija (Ramulator). \\
+7 & \textbf{Više kartica i opsluživanje.} Sistem, raspodela posla, veze čip–čip. \\
+8 & \textbf{ISA i kompajler.} Raspored operacija, dodela memorije. \\
+9 & \textbf{Zamrzavanje arhitekture.} Specifikacija za RTL; posao za tim. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Koraci nisu strogo jedan za drugim. Rani koraci rade se sa \textbf{zamenama za ulaze koji nedostaju} (javne specifikacije, tuđa objavljena merenja, pretpostavke), pa se kasnije kalibrišu stvarnim podacima. Dijagram 1 prikazuje zavisnosti i stanje svakog koraka.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=8mm,
+  every node/.append style={minimum width=36mm,minimum height=11mm}]
+\node[done] (s0) at (5.0,0) {\textbf{0 · Opterećenja}\\gotovo, v0.2};
+\node[wait] (s1) at (0,-1.9) {\textbf{1 · Merenje na GPU}\\napisano, čeka pokretanje};
+\node[wait] (s3) at (5.0,-1.9) {\textbf{3 · Površina i snaga}\\ASAP7 urađen, čeka PDK};
+\node[done] (s4) at (10.0,-1.9) {\textbf{4 · Sopstveni modeli}\\4a atencija gotovo};
+\node[done] (s2) at (0,-3.8) {\textbf{2 · Gruba procena}\\2a, 2b · nekalibrisano};
+\node[done] (s5b) at (0,-5.7) {\textbf{5b · TCO}\\v0.1};
+\node[done] (s5) at (5.0,-5.7) {\textbf{5 · DSE}\\rev C · privremeno};
+\node[box] (s6) at (5.0,-7.6) {\textbf{6 · Tačno po taktu}\\6a · jedno polje};
+\node[done] (s8) at (10.0,-7.6) {\textbf{8 · ISA i kompajler}\\8a · jedno polje};
+\node[todo] (s7) at (0,-9.5) {\textbf{7 · Više kartica}\\nije počelo};
+\node[todo] (s9) at (5.0,-11.0) {\textbf{9 · Zamrzavanje}\\tim, kasnije};
+
+\draw[arr] (s0.west) -| (s1.north);
+\draw[arr] (s0.east) -| (s4.north);
+\draw[arr] (s0) -- (s3);
+\draw[arr] (s1) -- (s2);
+\draw[arr] (s3) -- (s4);
+\draw[arr] (s3) -- (s5);
+\draw[arr] (s2.east) -- ++(6mm,0) |- ([yshift=2mm]s5.west);
+\draw[arr] (s4.south) |- ([yshift=-2mm]s5.east);
+\draw[arr] (s5b) -- ([yshift=-2mm]s5.west);
+\draw[arr] (s5) -- (s6);
+\draw[arr] (s5.east) -- ++(10mm,0) |- ([yshift=3mm]s8.north) -- (s8.north);
+\draw[arrd] (s8) -- (s6);
+\draw[arr] (s6.west) -| (s7.north);
+\draw[arr] (s6) -- (s9);
+\draw[arr] (s7.south) |- (s9.west);
+\draw[arr] (s8.south) |- (s9.east);
+\draw[arr] (s1.west) -- ++(-5mm,0) |- (s7.west);
+\end{tikzpicture}
+
+\vspace{4mm}
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+\node[done,minimum width=6mm,minimum height=4mm] at (0,0) {}; \node[right] at (0.4,0) {urađeno, bar delimično};
+\node[wait,minimum width=6mm,minimum height=4mm] at (3.9,0) {}; \node[right] at (4.3,0) {čeka spoljne podatke (GPU, PDK, ponude)};
+\node[todo,minimum width=6mm,minimum height=4mm] at (10.4,0) {}; \node[right] at (10.8,0) {nije počelo};
+\end{tikzpicture}
+\dcap{Dijagram 1}{Koraci 0–9: zavisnosti i stanje (30.\ novembar 2026). Isprekidana strelica 8 → 6: raspored iz kompajlera ograničava ono što simulator sme da pretpostavi.}
+\end{figure}
+
+\callout{Važna ispravka oznaka}{Ranije su koraci 2, 5, 6 i 8 bili označeni kao „gotovi“. To je bilo prejako. Urađeni su sa zamenama za podatke iz koraka 1 i 3, pa su sada označeni kao „nekalibrisano“, „privremeno“ i „jedno polje“.}
+
+%================ 3. PUT =================
+\section{Put do radne verzije}
+
+Arhitektura je prošla kroz tri verzije. Svaka je napuštena zbog konkretnog proračuna, a ne zbog promene ukusa. Ovaj deo opisuje taj put, jer objašnjava zašto rev C izgleda baš ovako.
+
+\subsection{Polazna skica: State Fabric u središtu (avgust 2026)}
+Prva skica stavljala je u središte čipa veliki memorijski bazen na čipu (SRAM ili eDRAM, eventualno 3D slagan) za rekurentno stanje i KV keš, sa hardverskim upravljanjem životnim ciklusom stanja, heterogenim poljima, mrežom tipa \term{dataflow}, hardverskim MoE rutiranjem i spekulativnim dekodiranjem kao mehanizmom prvog reda. To je bila skica na nivou koncepta, bez modela.
+
+\textbf{Šta je pokazao korak 2a.} Na 22~nm State Fabric skoro ne menja brzinu. Kada radi jedan korisnik, stanje je mali deo saobraćaja prema memoriji. Kada radi mnogo agenata, stanje ne staje: jedan agent na Qwen3-Next zauzima oko 36~MB u FP16, a čip ima nekoliko desetina megabajta SRAM-a. Uloga State Fabric-a kao skladišta stanja zato je napuštena (Q-003); SRAM ostaje za tabele sesija, bafere atencije i težine u prolazu.
+
+\subsection{K1 rev B: memorija na dve ivice (30.\ novembar)}
+Kada je postalo jasno da memorija odlučuje, arhitektura je preuređena oko nje: 16 polja u mreži 4~×~4, LPDDR5X od 512 bita podeljen na \textbf{dve ivice čipa}, memorijski blokovi sa po četiri ulaza u mrežu i CVA6 za upravljanje. Model mreže na čipu (\texttt{noc\_model.py}) pokazao je da raspored sa memorijom samo na jednoj ivici pravi usko grlo od oko 200~GB/s na jednoj vezi; raspored na dve ivice ga uklanja.
+
+Iz rev B je nastao plan dve generacije (P-002): \textbf{K1-22 Duo} (22~nm, 128~GB, za radne stanice; cilj je softver i zajednica) i \textbf{K1-16 Duo} (12/16~nm, 256~GB, oko 320~TFLOPS po čipu).
+
+\subsection{Ispravka koja je sve promenila}
+U modelu je NVIDIA RTX PRO 6000 imao 500~TFLOPS FP8. Zvanična specifikacija daje \textbf{1007,6~TFLOPS FP8} (2015 u FP4). Greška je išla u našu korist. Posle ispravke, i kada obe strane dobiju iste softverske mere (FP8 KV keš, deljenje prefiksa, MTP, spajanje obrade ulaza), K1-16 Duo gubi:
+
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\semi Broj agenata sa krugom < 10 s & \semi K1-16 Duo (P-002) & \semi RTX PRO 6000 & \semi Odnos \\
+\midrule
+kontekst 8k & 192 & 240 & \textcolor{swred}{\textbf{0,80×}} \\
+kontekst 64k, deljeni prefiks & 72 & 104 & \textcolor{swred}{\textbf{0,69×}} \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\footnotesize\textcolor{mid}{Izračunato: \texttt{step2/swarm\_sim.py}. Izvor za RTX PRO 6000: NVIDIA RTX Blackwell PRO GPU Architecture v1.1.}}
+
+Pouka je bila da za agente zid nije memorija, nego računanje pri obradi izlaza alata. Pretraga po tri tačke (320, 480 i 640~TFLOPS po čipu, sa FP4~×~2 i bez nje) pokazala je da tek \textbf{640~TFLOPS po čipu} daje prednost koja opstaje i kada i GPU koristi FP4.
+
+\subsection{K1-16 rev C (P-004)}
+Rev C zadržava raspored memorije iz rev B, ali udvostručuje polja (32 umesto 16) i nizove u polju (dva umesto jednog), dodaje dvostruku brzinu za FP4~×~FP4, jača vektorsku jedinicu i uvodi obavezni ping-pong raspored. Površina raste za procenjenih oko 110~mm² (sa oko 360 na oko 470~mm² na 16~nm), a cena kartice za oko 1\%, jer je i dalje određuje memorija.
+
+\subsection{Pregled odluka}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi}l l L@{}}
+\toprule
+Oznaka & Datum & Sadržaj \\
+\midrule
+D-001 & 12.\ nov & Čvor 22/28 nm; MVP: simulator → FPGA → MPW test čip. Važi za prvu generaciju. \\
+D-002 & 22.\ nov & Hibridi linearne rekurencije + retka atencija + MoE; opšta jedinica za rekurenciju. \\
+D-003 & 23.\ nov & Prvo kartica za radne stanice, serverska kasnije, isti silicijum. \\
+D-004 & 29.\ nov & Bez ternarnih i sub-1-bit formata; FP8 i MXFP4/NVFP4 primarni. \\
+D-005 & 29.\ nov & Skup opterećenja v0.2: BitNet izbačen, dodat P7 (grananje stanja), osnovna kartica 48 GB. \\
+P-001 & 30.\ nov & Predlog: K1 rev B (16 polja, memorija na dve ivice). \\
+P-002 & 30.\ nov & Predlog: dve generacije, K1-22 Duo i K1-16 Duo. \\
+P-003 & 30.\ nov & Predlog: površinu trošiti na računanje i skroman upravljač sesija, ne na SRAM za stanje. \\
+P-004 & 30.\ nov & \textbf{Predlog: K1-16 rev C kao kandidat druge generacije} (zamenjuje 320 TFLOPS iz P-002). \\
+P-005 & 5.\ dec & Predlog: kartica Duo u zajedničkom režimu, podela po slojevima, veza C2C ≥ 64 GB/s. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%================ 4. RADNA VERZIJA =================
+\section{Radna verzija: K1-16 rev C}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi\raggedright\arraybackslash}p{37mm} L@{}}
+\toprule
+Blok & Rev C (po čipu) \\
+\midrule
+Polja (\term{tiles}) & 32, u 2D mreži 8~×~4 \\
+Matrična jedinica (\term{matrix unit}) & dva sistolička niza 64~×~64 po polju, weight-stationary, oko 1,22~GHz (pretpostavka) \\
+Računanje & oko 640 TFLOPS FP8, oko 1280 TFLOPS FP4~×~FP4 \\
+Vektorska jedinica (\term{vector unit}) & 256 operacija po taktu po polju (≥ 128 po nizu) i posebna jedinica za \texttt{exp2} \\
+SRAM & 2,5 MB po polju u 32 banke, ukupno oko 80 MB \\
+Memorija & LPDDR5X, 2~×~512 bita na gornjoj i donjoj ivici, 128 GB, oko 1,1 TB/s \\
+Mreža na čipu (\term{NoC}) & 2D mreža, veze od 512 bita, \textbf{multicast} K/V blokova \\
+Upravljač sesija (\term{session engine}) & skroman: tabele KV stranica sa brojačem referenci, DMA sa formatima, sakupljanje stranica \\
+Upravljanje & CVA6 (RISC-V, OpenHW) za čip; Snitch (RISC-V, ETH Cirih) u svakom polju \\
+Ulaz/izlaz & PCIe 5.0 x16, veza čip–čip (\term{C2C}) \\
+Čvor i površina & 16/12 nm, oko 470 mm² (procena) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Topologija čipa}
+Dijagram 2 prikazuje raspored blokova na jednom čipu. Memorija je raspoređena na dve ivice, svaka sa osam ulaza u mrežu, po jedan za svaku kolonu polja. Tako se saobraćaj prema memoriji ravnomerno deli i nijedna veza ne postaje usko grlo, što je bio nalaz iz rev B.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[line width=1.2pt,draw=ink,fill=white] (0,0) rectangle (150,112);
+% PHY i memorijska strana gore
+\node[mem,minimum width=112mm,minimum height=7mm,fill=ink,text=white] at (75,106) {\textbf{LPDDR5X PHY} · 512 bita · 64 GB};
+\node[mem,minimum width=112mm,minimum height=10mm] at (75,95.5) {\textbf{Memorijska strana (gore)}\\strujanje težina · upravljač sesija · krosbar, 8 ulaza};
+% polja
+\foreach \r in {0,...,3}{
+  \foreach \c in {0,...,7}{
+    \pgfmathtruncatemacro{\n}{\r*8+\c}
+    \node[tile] (t\r\c) at (25+\c*14.3, 80-\r*13.5) {T\n};
+  }
+}
+% veze mreže
+\foreach \r in {0,...,3}{\foreach \c in {0,...,6}{\pgfmathtruncatemacro{\d}{\c+1}\draw[mid,line width=0.6pt] (t\r\c.east) -- (t\r\d.west);}}
+\foreach \r in {0,...,2}{\pgfmathtruncatemacro{\e}{\r+1}\foreach \c in {0,...,7}{\draw[mid,line width=0.6pt] (t\r\c.south) -- (t\e\c.north);}}
+\foreach \c in {0,...,7}{\draw[swred,line width=1.4pt] (t0\c.north) -- ++(0,3.3); \draw[swred,line width=1.4pt] (t3\c.south) -- ++(0,-3.3);}
+% dole
+\node[mem,minimum width=112mm,minimum height=10mm] at (75,30) {\textbf{Memorijska strana (dole)}\\strujanje težina · upravljač sesija · krosbar, 8 ulaza};
+\node[mem,minimum width=112mm,minimum height=7mm,fill=ink,text=white] at (75,19.5) {\textbf{LPDDR5X PHY} · 512 bita · 64 GB};
+% bokovi
+\node[io,minimum width=11mm,minimum height=16mm] (pcie) at (8,73) {\textbf{PCIe 5}\\x16};
+\node[io,minimum width=11mm,minimum height=16mm] (cva) at (8,52) {\textbf{CVA6}\\upr.};
+\node[io,minimum width=11mm,minimum height=22mm] (c2c) at (142,62) {\textbf{C2C}\\ka\\čipu B};
+\draw[mid,line width=0.6pt] (pcie.east) -- (t00.west);
+\draw[mid,line width=0.6pt] (cva.east) -- (t20.west);
+\draw[mid,line width=0.6pt] (c2c.west) -- (t17.east);
+\node[font=\scriptsize\semi,anchor=north west] at (2,10) {K1-16 rev C · jedan čip · ≈470 mm² (procena) · 16/12 nm};
+\node[font=\scriptsize,anchor=north east,text=mid] at (148,10) {crveno: ulazi u memoriju, po jedan po koloni};
+\end{tikzpicture}
+\dcap{Dijagram 2}{Topologija čipa K1-16 rev C: 32 polja u mreži 8~×~4, memorija na dve ivice, upravljanje i ulaz/izlaz na bočnim ivicama.}
+\end{figure}
+
+\subsection{Jedno polje}
+Dijagram 3 prikazuje unutrašnjost polja. Dva sistolička niza dele vektorsku jedinicu, SRAM i DMA. Za atenciju svaki niz obrađuje svoj blok upita, a obrada svakog bloka ključeva i vrednosti ide redom: dovod K/V → QK\textsuperscript{T} na nizu → softmax na vektorskoj jedinici → PV na nizu. Ping-pong raspored preklapa ove faze: dok vektorska jedinica računa softmax za jedan blok, niz već množi sledeći.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[line width=1.0pt,draw=ink,fill=pale] (0,0) rectangle (150,72);
+\node[font=\footnotesize\semi,anchor=north west] at (3,70) {Jedno polje (32 po čipu)};
+\node[box,fill=rose,minimum width=42mm,minimum height=13mm] (a0) at (26,52) {\textbf{Sistolički niz 0}\\64 × 64 · FP8 / FP4 × 2};
+\node[box,fill=rose,minimum width=42mm,minimum height=13mm] (a1) at (74,52) {\textbf{Sistolički niz 1}\\64 × 64 · FP8 / FP4 × 2};
+\node[box,fill=rose,minimum width=40mm,minimum height=13mm] (vu) at (123,52) {\textbf{Vektorska jedinica}\\256 op/takt + exp2};
+\node[box,fill=lite,minimum width=90mm,minimum height=13mm] (sr) at (50,31) {\textbf{SRAM 2,5 MB · 32 banke}\\blok Q · dvostruki K/V bafer · FP32 izlaz};
+\node[box,minimum width=40mm,minimum height=13mm] (sn) at (123,31) {\textbf{Snitch jezgro}\\RISC-V, izvršava raspored};
+\node[box,fill=lite,minimum width=90mm,minimum height=13mm] (dm) at (50,11) {\textbf{DMA}\\transponuje K · raspakuje FP8/NVFP4 · sakuplja};
+\node[box,minimum width=40mm,minimum height=13mm] (rt) at (123,11) {\textbf{Ruter mreže}\\512 bita · multicast};
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (a0) -- (a0|-sr.north);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (a1) -- (a1|-sr.north);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (100,45.5) |- (sr.east);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (sr) -- (dm);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (dm) -- (rt);
+\end{tikzpicture}
+\dcap{Dijagram 3}{Unutrašnjost polja rev C. Kompajler pravi ping-pong raspored i dodeljuje SRAM banke baferima; bez toga efikasnost pada sa 0,965 na 0,52–0,74.}
+\end{figure}
+
+\subsection{Kartica Duo}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\node[box,minimum width=55mm,minimum height=12mm] (h) at (75,78) {\textbf{Domaćin: CPU + RAM}\\čuva sesije agenata koji čekaju alate};
+\draw[line width=1.0pt,draw=ink,fill=pale] (0,0) rectangle (150,62);
+\node[font=\footnotesize\semi,anchor=north west] at (3,60) {Kartica Duo};
+\node[box,fill=rose,minimum width=55mm,minimum height=13mm] (ca) at (38,40) {\textbf{Čip A · rev C}\\640 TF FP8 · 1280 TF FP4};
+\node[box,fill=rose,minimum width=55mm,minimum height=13mm] (cb) at (112,40) {\textbf{Čip B · rev C}\\640 TF FP8 · 1280 TF FP4};
+\node[box,fill=lite,minimum width=55mm,minimum height=12mm] (ma) at (38,15) {\textbf{LPDDR5X 128 GB}\\1024 bita · ≈1,1 TB/s};
+\node[box,fill=lite,minimum width=55mm,minimum height=12mm] (mb) at (112,15) {\textbf{LPDDR5X 128 GB}\\1024 bita · ≈1,1 TB/s};
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (h.south) |- ++(0,-6) -| (ca.north) node[pos=0.25,above,font=\scriptsize] {PCIe 5 x16};
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]},draw=swred] (ca) -- (cb) node[midway,above,font=\scriptsize] {C2C};
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (ca) -- (ma);
+\draw[arr,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (cb) -- (mb);
+\node[font=\scriptsize,anchor=south east,text=mid] at (148,2) {256 GB · ≈2,2 TB/s · ≈1,3 PFLOPS FP8 · ≈280–635 W (procena)};
+\end{tikzpicture}
+\dcap{Dijagram 4}{Kartica Duo. Da li domaćin vidi samo čip A ili oba čipa (PCIe x8 + x8) još nije odlučeno; propusnost veze C2C nije projektovana.}
+\end{figure}
+
+%================ 5. REZULTATI =================
+\section{Rezultati i osetljivost}
+
+\subsection{Rev C prema konkurenciji}
+Svi rezultati su iz simulacije roja agenata (\texttt{swarm\_sim.py}), uz iste softverske mere za sve uređaje i FP4~×~2 i za GPU. U ćeliji je broj agenata pri p95 prvog tokena ispod 1~s / p95 kruga ispod 10~s.
+
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\semi Scenario & \semi K1-22 Duo & \semi K1-16 Duo & \semi rev C Duo & \semi RTX PRO 6000 & \semi Mac M5 Ultra \\
+\midrule
+8k, +2048 po krugu & 88/40 & 232/192 & \textbf{512/320} & 352/240 & 16/16 \\
+64k, deljeni prefiks & 24/16 & 88/72 & \textbf{184/160} & 128/104 & 0/8 \\
+izlazi alata 512 & 448/152 & 1024/608 & \textbf{1024/672} & 1024/576 & 128/72 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Odnos rev C Duo prema RTX PRO 6000 (krug ispod 10~s) je \textbf{1,33× na 8k}, \textbf{1,54× na 64k sa deljenim prefiksom} i \textbf{2,0× na 64k kada svaki agent ima svoj kontekst}, jer tada ponovo odlučuje kapacitet memorije. Po dolaru je to oko 1,14×, 1,32× i 1,7× (cena RTX kartice nije proverena).
+
+\subsection{Koliko su ovi brojevi krhki}
+Preostale nepoznanice mogu da pomere glavni odnos za otprilike \textbf{−40\% do −50\% naniže i +20\% do +50\% naviše}. Tri stavke nose skoro sav rizik:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L cc l@{}}
+\toprule
+\semi Nepoznanica & \semi 8k & \semi 64k & \semi Ko je razrešava \\
+\midrule
+LPDDR5X PHY na 6400 umesto 8533 MT/s & \textcolor{swred}{\textbf{−27\%}} & −10\% & ponuda za PHY \\
+Atencija K1 0,56 (bez preklapanja faza) & −5\% & \textcolor{swred}{\textbf{−25\%}} & korak 6, pa RTL \\
+Takt RTX-a −15\% (toplota, 600 W) & +15\% & +18\% & korak 1 \\
+Takt K1 −15\% & −5\% & −15\% & korak 3 \\
+Bez deljenja prefiksa & −5\% & +30\% & priroda posla \\
+\midrule
+\semi Najgore zajedno & \textcolor{swred}{\textbf{0,78×}} & \textcolor{swred}{\textbf{0,73×}} & \\
+\semi Osnova & 1,33× & 1,54× & \\
+\semi Najbolje zajedno & 1,60× & 2,33× & \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Šta je čvrsto, a šta nije}
+\textbf{Čvrsto}, jer ne zavisi od merenja koja nedostaju:
+\begin{itemize}
+\item stanje svih agenata ne staje u SRAM, pa SRAM nije mesto za stanje;
+\item za mnogo agenata zid je računanje pri obradi ulaza, a ne propusnost memorije;
+\item 320 TFLOPS po čipu nije dovoljno protiv GPU-a iste cene;
+\item ping-pong raspored i dodela SRAM banaka iz kompajlera su neophodni; ovo važi na svakom čvoru, jer je izraženo u taktovima.
+\end{itemize}
+\textbf{Krhko:} odnos prema RTX PRO 6000, snaga kartice (280–635~W), površina (oko 470~mm²) i stvarna efikasnost množenja matrica (naše formule daju 1,0, LLMCompass 0,64; realan raspon 0,64–0,80).
+
+\subsection{Zahtevi za dizajn koji su već poznati}
+\begin{itemize}
+\item Kompajler pravi ping-pong raspored i dodeljuje SRAM banke po baferima (bez dodele: 0,74).
+\item Vektorska jedinica ima najmanje 128 operacija po taktu po nizu i brzu jedinicu za \texttt{exp2} (sa sporom eksponencijalnom funkcijom atencija pada na 0,36).
+\item Dovod podataka u polje je najmanje oko 22~B po taktu, pa je multicast K/V blokova kroz mrežu obavezan.
+\item Procesni element sa FP4~×~2 košta 31\% više površine od FP8 (sinteza na ASAP7: 74,0 prema 96,6~µm²); to se isplati samo ako FP4 aktivacije prođu proveru tačnosti (Q-013).
+\end{itemize}
+
+\subsection{Dopuna od 5.\ decembra: Medison, LEXI i podela uloga}
+\textbf{Poređenje sa UW–Madison.} Grupa prof.\ Ograsa (Wisconsin CHIPS) objavila je DUET (mart 2026): arhitekturu za iste hibridne modele koja obradu ulaza i dekodiranje razdvaja na dva \textit{različita} paketa (računanje i GDDR7 prema vektorskim jedinicama i HBM3e). Prema njihovoj simulaciji ima 4× kraće vreme do prvog tokena i 1,4× veću propusnost od B200. Oni su dalje u proveri (simulator proveren prema RTL-u, tape-out malog Mamba čipa na 22~nm), a mi smo bliže konkretnom proizvodu: kartici za radne stanice i meri po broju agenata, koju DUET ne modeluje. Ta dva rada ne ciljaju istog kupca.
+
+\textbf{Podela uloga na kartici Duo} (\texttt{step7/disagg\_sim.py}). Ako čip A radi samo obradu ulaza, a čip B samo dekodiranje, broj agenata sa krugom ispod 10~s pada na \textbf{0,38×} (8k), \textbf{0,70×} (64k) i \textbf{0,32×} (izlazi alata 512) u odnosu na zajednički rad. Čip za dekodiranje ima pola propusnosti i pola mesta za sesije, jer svaki čip drži sve težine. Zaključak (P-005): kartica Duo radi u zajedničkom režimu, a ideja DUET-a ima smisla tek sa posebnim, manjim čipom za dekodiranje (Q-017).
+
+\textbf{Veza čip–čip} (\texttt{step7/c2c\_model.py}). Ako se model deli po ekspertima, veza nosi prosečno do oko 18~GB/s (vrh oko 53~GB/s na 8k); ako se deli po slojevima, ispod 0,2~GB/s. Veza od 64~GB/s u svakom smeru je dovoljna.
+
+\textbf{Kodiranje eksponenata po uzoru na LEXI} (\texttt{step2/lexi\_check.py}). LEXI sabija eksponente BF16 Huffman kodom i smanjuje saobraćaj oko 1,4× uz zanemarljivu površinu. Kod nas brže premeštanje sesija ne menja ništa, a KV keš od 7 umesto 8 bita donosi do oko +10\% agenata na 8k i kod kratkih izlaza alata. LEXI je meren samo na BF16, pa je to sada otvoreno pitanje Q-016, sa merenjem u koraku 1 (\texttt{step1/exponent\_entropy.py}).
+
+%================ 6. OTVORENA PITANJA =================
+\section{Otvorena pitanja}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi}l L@{}}
+\toprule
+Q-001 & LPDDR5X PHY na 22 nm: brzina nije potvrđena ni kod jednog dobavljača (trag samo kod Innosilicon-a). Utiče na prvu generaciju. \\
+Q-002 & Preciznost rekurentnog stanja: FP16 preliminarno, potvrda na pravom modelu (Nemotron-H 8B). \\
+Q-005 & Repozitorijum je javan; vratiti ga u privatan. \\
+Q-007 & KV keš u FP8: tačnost na našim modelima. \\
+Q-008 & Čvor druge generacije (12/16 nm): odluka posle ponuda livnica i dobavljača IP-a. \\
+Q-011 & Retka atencija u hibridima (top-k): ako je modeli usvoje, ponovo odlučuje kapacitet memorije. \\
+Q-013 & FP4 aktivacije u obradi ulaza: da li tačnost prolazi. \\
+Q-014 & Snaga rev C: kartica Duo 280–635 W; u nepovoljnom slučaju prelazi 600 W. \\
+Q-015 & Efikasnost množenja matrica na rev C: 0,64–0,80. \\
+Q-016 & Kodiranje eksponenata u DMA (po uzoru na LEXI): da li se KV u FP8 sabija bar 10–12\%. \\
+Q-017 & Poseban, manji čip za dekodiranje uz rev C (kasnija generacija). \\
+Q-018 & Način na koji domaćin vidi karticu Duo: samo čip A ili oba čipa (PCIe x8 + x8). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\callout{Dve nedoslednosti}{%
+\textbf{Prva generacija je bez proverene osnove.} Sav rad od 30.\ novembra odnosi se na rev C (druga generacija, 16/12~nm). Prva generacija (K1-22 Duo, 22~nm) i dalje zavisi od LPDDR5X PHY-ja na 22~nm, čija brzina nije potvrđena. Ako ponuda bude nepovoljna, D-001 treba ponovo otvoriti.\par\smallskip
+\textbf{Investitorski materijali zaostaju.} Gantogram v9 i dosije nastali su pre odluke o kartici za radne stanice i pre rev C. Brojke o performansama iz njih ne treba navoditi dok se ne usklade.}
+
+%================ 7. ŠTA JOŠ TREBA =================
+\section{Šta još treba uraditi}
+
+\subsection{Spoljni podaci (na osnivaču)}
+\begin{enumerate}[label={\color{swred}\semi\arabic*}]
+\item \textbf{Pokrenuti korak 1c na RTX PRO 6000} (\texttt{step1/run\_agent\_swarm.sh}) i poslati arhivu rezultata. Procena: 1,5–3 sata i nekoliko desetina dolara. Ovo daje stvarnu osnovu konkurenta i najvažniji je pojedinačni podatak.
+\item \textbf{Upit Europractice-u} za pristup TSMC 16FFC ili GF 12LP+, uz pitanje da li firma koja nije spinout univerziteta ispunjava uslove.
+\item \textbf{Ponuda dizajn kuće} za sintezu procesnog elementa i niza 64~×~64 na 16/12~nm, sa izveštajem o površini, taktu i snazi. PDK pod NDA se ne deli; deli se samo izveštaj, ako ugovor to dozvoljava.
+\item \textbf{Ponude za LPDDR5X PHY} na 12/16 nm, a posebno upit Innosilicon-u za 22 nm.
+\item \textbf{Vratiti repozitorijum u privatan.}
+\end{enumerate}
+
+\subsection{Modelovanje (može odmah, bez spoljnih podataka)}
+\begin{enumerate}[label={\color{swred}\semi\arabic*},start=6]
+\item \textbf{Skripta za kalibraciju}: čita rezultate koraka 1 i izveštaj iz koraka 3, menja pretpostavke u \texttt{variants.yaml} i ponovo pušta sve proračune.
+\item \textbf{Nastavak koraka 6}: model mreže na čipu sa multicast-om i kašnjenjem, za ceo sloj umesto jednog polja; odgovor na Q-015.
+\item \textbf{Ostatak koraka 4}: model MX dekompresije i FP8/FP4 množača.
+\item \textbf{Pravi korak 5}: automatska pretraga (Optuna) preko modela iz koraka 2–4, sa Pareto frontom.
+\item \textbf{Nastavak koraka 7}: 7a i 7b su urađeni (podela uloga, saobraćaj C2C); sledi način na koji domaćin vidi karticu (Q-018).
+\item \textbf{Jednostrana tehnička specifikacija} i nacrti pisama za tačke 2–4.
+\end{enumerate}
+
+\subsection{Tim (posle koraka 6, 7 i 8)}
+\begin{enumerate}[label={\color{swred}\semi\arabic*},start=12]
+\item RTL jednog polja i provera efikasnosti na RTL-u.
+\item Korak 9: zamrzavanje arhitekture i specifikacija za RTL.
+\end{enumerate}
+
+\subsection{Predlog zadataka i gantogram}
+Najduži lanac u planu nisu proračuni, nego čekanje na odgovore livnice, dizajn kuće i dobavljača IP-a. Zato pisma idu prva, a modelovanje teče paralelno sa čekanjem. Kada stignu i merenja i izveštaji, rev C se proverava u jednom prolazu i tek tada se odlučuje da li ostaje kandidat. Trajanja su procena; rokove odgovora spoljnih strana ne kontrolišemo.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\semi}l L l l@{}}
+\toprule
+Oznaka & Zadatak & Trajanje & Zavisi od \\
+\midrule
+A1 & Jednostrana tehnička specifikacija rev C (tačka 11) & 1 ned. & — \\
+A2 & Pisma: Europractice, dizajn kuća, dobavljači PHY-ja (tačke 2–4) & 1 ned. & A1 \\
+A3 & Čekanje odgovora i ponuda & 4–6 ned. & A2 \\
+A4 & Merenje 1c na RTX PRO 6000; zatim repozitorijum u privatan (tačke 1, 5) & 1 ned. & — \\
+B1 & Skripta za kalibraciju (tačka 6) & 2 ned. & — \\
+B2 & Model mreže na čipu sa multicast-om, ceo sloj (tačka 7) & 4 ned. & — \\
+B3 & Korak 4: MX dekompresija i FP8/FP4 množači (tačka 8) & 2 ned. & — \\
+B4 & Korak 5: automatska pretraga (Optuna) (tačka 9) & 3 ned. & B2, B3 \\
+B5 & Korak 7: veza čip–čip i kartica Duo (tačka 10) & 3 ned. & B2 \\
+C1 & Prva kalibracija sa merenjem na GPU-u & 1 ned. & A4, B1 \\
+C2 & Druga kalibracija sa izveštajem dizajn kuće i ponudom za PHY & 2 ned. & A3, B4 \\
+C3 & \textbf{Odluka: rev C ostaje kandidat ili se menja} & tačka & C2 \\
+C4 & Usklađivanje investitorskih materijala & 2 ned. & C3 \\
+D1 & RTL jednog polja (tim) & od 11.\ ned. & C3 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=6.9mm,y=-5.6mm]
+\def\lw{8.6}
+% mreža nedelja
+\foreach \w in {1,...,14}{
+  \node[font=\scriptsize\semi,text=mid] at (\lw+\w-0.5,-0.9) {\w};
+  \draw[lite,line width=0.4pt] (\lw+\w-1,-0.4) -- (\lw+\w-1,16.6);
+}
+\draw[lite,line width=0.4pt] (\lw+14,-0.4) -- (\lw+14,16.6);
+\node[font=\scriptsize\semi,text=mid,anchor=east] at (\lw-0.2,-0.9) {nedelja};
+% grupe
+\newcommand{\grp}[2]{\node[font=\scriptsize\semi,text=swred,anchor=west] at (0,#1) {#2};}
+\grp{0}{A · spoljni podaci}
+\grp{5}{B · modelovanje}
+\grp{11}{C · kalibracija i odluka}
+\newcommand{\gbar}[6]{% y, oznaka, naziv, start, trajanje, stil
+  \node[font=\scriptsize,anchor=west] at (0,#1) {\textbf{#2}\ \ #3};
+  \draw[#6] (\lw+#4-1,#1-0.3) rectangle (\lw+#4-1+#5,#1+0.3);}
+\gbar{1}{A1}{Specifikacija}{1}{1}{fill=ink,draw=ink}
+\gbar{2}{A2}{Pisma}{2}{1}{fill=ink,draw=ink}
+\gbar{3}{A3}{Čekanje odgovora}{3}{6}{fill=white,draw=ink,dashed}
+\gbar{4}{A4}{Merenje na GPU-u}{2}{1}{fill=swred,draw=swred}
+\gbar{6}{B1}{Kalibraciona skripta}{1}{2}{fill=mid,draw=mid}
+\gbar{7}{B2}{Model mreže (korak 6)}{1}{4}{fill=mid,draw=mid}
+\gbar{8}{B3}{MX dekompresija (korak 4)}{3}{2}{fill=mid,draw=mid}
+\gbar{9}{B4}{DSE (korak 5)}{5}{3}{fill=mid,draw=mid}
+\gbar{10}{B5}{Veza čip–čip (korak 7)}{5}{3}{fill=mid,draw=mid}
+\gbar{12}{C1}{Kalibracija sa GPU}{3}{1}{fill=swred,draw=swred}
+\gbar{13}{C2}{Kalibracija sa PDK/PHY}{9}{2}{fill=swred,draw=swred}
+\gbar{15}{C4}{Investitorski materijali}{11}{2}{fill=ink,draw=ink}
+% odluka C3
+\node[font=\scriptsize,anchor=west] at (0,14) {\textbf{C3}\ \ Odluka o rev C};
+\fill[swred] (\lw+10,13.55) -- ++(0.3,0.45) -- ++(-0.3,0.45) -- ++(-0.3,-0.45) -- cycle;
+\node[font=\scriptsize\semi,text=swred,anchor=west] at (\lw+10.4,14) {odluka};
+% RTL
+\node[font=\scriptsize,anchor=west] at (0,16.2) {\textbf{D1}\ \ RTL jednog polja (tim)};
+\draw[fill=lite,draw=ink] (\lw+10,15.9) rectangle (\lw+14,16.5);
+\draw[-{Stealth[length=2mm]},ink] (\lw+14,16.2) -- (\lw+14.5,16.2);
+\end{tikzpicture}
+\dcap{Gantogram}{Predlog redosleda u nedeljama od početka rada. Isprekidano: čekanje na spoljne strane, na koje ne utičemo. Zavisnosti su u tabeli iznad.}
+\end{figure}
+
+\vfill
+{\footnotesize\textcolor{mid}{Izvori u repozitorijumu \texttt{cryodyne-arch}: \texttt{DECISIONS.md}, \texttt{step2/K1\_REVB.md}, \texttt{step2/K1\_REVC.md}, \texttt{step3/README.md}, \texttt{step4/README.md}, \texttt{step6/README.md}, \texttt{step1/STATE\_PRECISION.md}.}}
+
+\end{document}
