@@ -27,6 +27,7 @@ Radni repozitorijum za korake 0–9 projektovanja arhitekture CRYODYNE AI čipa
 Prva kartica je za radne stanice (scenariji P1–P7 imaju prednost); serverska kartica dolazi druga.
 Sve odluke i otvorena pitanja: [`DECISIONS.md`](DECISIONS.md).
 Izveštaj o arhitekturi (PDF, srpski i engleski): [`docs/izvestaj/`](docs/izvestaj/).
+Ciljna arhitektura na 22 nm (rev D) i BOM: [`step2/K1_REVD_22.md`](step2/K1_REVD_22.md).
 
 ## Pravila
 

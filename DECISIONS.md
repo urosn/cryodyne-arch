@@ -96,6 +96,13 @@ i pola mesta za sesije. `step7/c2c_model.py` — EP traži ~18 GB/s prosečno (v
 *Srodni rad:* DUET (UW-Madison, arXiv 2603.15530) razdvaja faze na **različite** pakete; za nas bi to
 imalo smisla tek sa posebnim čipom za dekodiranje (Q-017).
 
+**P-006 · 8. dec 2026 · K1-22 rev D: ciljna arhitektura na 22 nm (predlog, nije zamrznuto)**
+Čip D-48 (24 polja, 48 nizova 64 × 64, ~354 TF FP8, LPDDR5X 1024 bita, ~384 mm²), dva proizvoda od istog
+silicijuma: Duo kartica (128 GB) i Quad uređaj (256 GB, sa domaćinom). 64 GB po čipu.
+*Zašto:* `step2/revd_22nm.py` — na 22 nm cilj od 1,5× nad GPU-om iz 2029 nije dostižan ni sa 4 čipa i ~1,1 kW;
+po dolaru rev D drži 1,0–1,7× nad tim GPU-om i 1,5–2,4× nad današnjim RTX PRO 6000 (16.000 USD, dec 2026).
+Zamenjuje K1-22 Duo na rev B iz P-002 kao prvu generaciju. Detalji: `step2/K1_REVD_22.md`.
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -211,3 +218,6 @@ pretpostavke): uz GPU sa 1,5× računanja i 1,3× propusnosti rev C pada na 0,81
 1,5× propusnosti na 0,68–0,74×. **Rev C, kakav je sada, verovatno ne pobeđuje GPU iz 2029.** Cilj za
 drugu generaciju mora se postaviti prema projekciji konkurenta (npr. ≥ 1,5× nad „2029 umereno“), a
 prednost tražiti i van sirove brzine: cena po agentu, kapacitet memorije po dolaru, potrošnja, dostupnost.
+
+**Q-020 · Ivica čipa D-48 za 1024 bita LPDDR5X.** Na kvadratnom čipu od 19,6 mm ostaje ~2,45 mm ivice po PHY-ju
+x64. Proveriti sa dobavljačem PHY-ja na 22 nm; alternativa je izduženi čip ili 768 bita.
