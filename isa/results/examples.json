@@ -1,0 +1,53 @@
+[
+ {
+  "name": "9.1 mnozenje matrica (dvostruki bafer)",
+  "shape": "256x256 x 256x128, FP8 -> BF16",
+  "cycles": 3856,
+  "mx_util": 0.5311203319502075,
+  "err": 0.0,
+  "tol": 1e-06,
+  "ok": true,
+  "note": "greska meri razliku od NumPy-ja posle zaokruzivanja na BF16"
+ },
+ {
+  "name": "9.2 korak dekodiranja atencije",
+  "shape": "G=8, d=64, kontekst 256, stranice po 16",
+  "cycles": 6081,
+  "mx_util": 0.010524584772241408,
+  "err": 0.0,
+  "tol": 0.01,
+  "ok": true,
+  "err_exact": 0.024638421881722546,
+  "note": "prema tacnoj atenciji u float64: 2.46% (P u FP8)"
+ },
+ {
+  "name": "9.3 Gated DeltaNet (STU)",
+  "shape": "16 tokena, stanje 128x128 FP16",
+  "cycles": 17059,
+  "mx_util": null,
+  "err": 0.000163612567121163,
+  "tol": 0.001,
+  "ok": true,
+  "note": "izlaz 1.5e-07, stanje posle FP16 1.6e-04; referenca u obliku S(I - b k k^T)"
+ },
+ {
+  "name": "9.4 MoE na tri polja (top-1)",
+  "shape": "16 tokena, 2 eksperta, polja 0-2",
+  "cycles": 1007,
+  "mx_util": null,
+  "err": 0.0,
+  "tol": 1e-06,
+  "ok": true,
+  "note": "ekspert 0: 11 tokena, ekspert 1: 5"
+ },
+ {
+  "name": "greska iz nacrta 0.1 (jedan bafer)",
+  "ok": true,
+  "msg": "trka u taktu 94: [polje 0, DMA, red 9: DMA.2D td2, td1, s=1 # GRESKA: pise u isti bafer dok ga MX0.LDW cita] pise ono sto drugi nalog jos cita: [polje 0, MX0, red 7: MX0.LDW td2 # niz pocinje da cita bafer (64 takta)]"
+ },
+ {
+  "name": "zastoj (semafor koji niko ne javlja)",
+  "ok": true,
+  "msg": "zastoj u taktu 1: polje 0: SEM.WAIT sem5 (pc=1) polje 0 MX0: [polje 0, MX0, red 1: MX0.ZERO acc0, w=5] ceka sem5=0"
+ }
+]

@@ -1,0 +1,233 @@
+"""Pokrece primere iz odeljka 9 ISA dokumenta na simulatoru i poredi ih sa NumPy referencom.
+
+    python3 examples/run_examples.py          # tabela rezultata + results/examples.md
+
+Svaki primer vraca recnik: ime, takt, iskoriscenje niza, najveca greska, prosao/pao.
+"""
+import os
+import sys
+import json
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import xcrysim as X                                   # noqa: E402
+from xcrysim import fp                                # noqa: E402
+from xcrysim.machine import Desc                       # noqa: E402
+
+RNG = np.random.default_rng(2026)
+
+
+def _src(name):
+    with open(os.path.join(HERE, name), encoding="utf8") as f:
+        return f.read()
+
+
+def _put(chip, addr, arr, dt, tile=0):
+    chip.mem.put(addr, fp.to_bytes(np.asarray(arr, np.float32).reshape(-1), dt), tile)
+
+
+def _get(chip, addr, shape, dt, tile=0):
+    n = int(np.prod(shape))
+    return fp.from_bytes(chip.mem.get(addr, int(n * fp.elem_bytes(dt)), tile), dt, n).reshape(shape)
+
+
+def _rel(a, b):
+    return float(np.max(np.abs(a - b)) / max(np.max(np.abs(b)), 1e-30))
+
+
+# ---------------------------------------------------------------- 9.1
+def ex_matmul(M=256, K=256, N=128):
+    consts = dict(M=M, K=K, N=N)
+    prog = X.assemble(_src("matmul.s"), consts)
+    chip = X.Chip([prog], trace=True)
+    A = fp.round_to(RNG.standard_normal((M, K)), fp.FP8E4M3)
+    W = fp.round_to(RNG.standard_normal((K, N)) * 0.1, fp.FP8E4M3)
+    a0, a3, a4, a2 = 0x00000, 0x10000, 0x11000, 0x20000
+    _put(chip, a0, A, fp.FP8E4M3)
+    _put(chip, X.DRAM_BASE, W, fp.FP8E4M3)
+    t = chip.tiles[0]
+    t.x[10], t.x[11], t.x[12], t.x[13], t.x[14] = a0, 0, a2, a3, a4
+    cyc = chip.run()
+    C = _get(chip, a2, (M, N), fp.BF16)
+    ref = fp.round_to(fp.silu((A.astype(np.float64) @ W).astype(np.float32)), fp.BF16)
+    err = _rel(C, ref)
+    rep = chip.report()
+    ideal = M * K * N / (64 * 64)
+    return dict(name="9.1 mnozenje matrica (dvostruki bafer)", shape=f"{M}x{K} x {K}x{N}, FP8 -> BF16",
+                cycles=cyc, mx_util=ideal / cyc, err=err, tol=1e-6, ok=err <= 1e-6, chip=chip,
+                note="greska meri razliku od NumPy-ja posle zaokruzivanja na BF16")
+
+
+# ---------------------------------------------------------------- 9.2
+def ex_attention(G=8, D=64, L=256):
+    P, CH = 16, 64
+    nch, npage = L // CH, L // P
+    A = dict(Q=0x0000, KTAB=0x1000, VTAB=0x1100, BUFK=0x2000, BUFV=0x3000, SBUF=0x4000, PBUF=0x5000,
+             OBUF=0x6000, OACC=0x7000, MROW=0x8000, LROW=0x8100, AROW=0x8200, OUT=0x9000,
+             KPOOL=0x0, VPOOL=0x100000, G=G, D=D, NCH=nch)
+    prog = X.assemble(_src("attn_decode.s"), A)
+    chip = X.Chip([prog], trace=True)
+    Q = fp.round_to(RNG.standard_normal((G, D)), fp.FP8E4M3)
+    Kc = fp.round_to(RNG.standard_normal((L, D)), fp.FP8E4M3)
+    Vc = fp.round_to(RNG.standard_normal((L, D)), fp.FP8E4M3)
+    # stranice su rasute po bazenu, u nasumicnom redu
+    slots = RNG.permutation(64)[:npage]
+    for p in range(npage):
+        _put(chip, X.DRAM_BASE + A["KPOOL"] + slots[p] * P * D, Kc[p * P:(p + 1) * P], fp.FP8E4M3)
+        _put(chip, X.DRAM_BASE + A["VPOOL"] + slots[p] * P * D, Vc[p * P:(p + 1) * P], fp.FP8E4M3)
+    _put(chip, A["KTAB"], slots * P * D, fp.U32)
+    _put(chip, A["VTAB"], slots * P * D, fp.U32)
+    _put(chip, A["Q"], Q, fp.FP8E4M3)
+    _put(chip, A["MROW"], np.full(G, -np.inf), fp.FP32)
+    cyc = chip.run()
+    O = _get(chip, A["OUT"], (G, D), fp.BF16)
+
+    # (a) referenca istim postupkom (P se zaokruzuje na FP8 kao na cipu)
+    s = 1.0 / np.sqrt(D)
+    m = np.full(G, -np.inf, np.float32); l = np.zeros(G, np.float32); o = np.zeros((G, D), np.float32)
+    for c in range(nch):
+        S = ((Q @ Kc[c * CH:(c + 1) * CH].T).astype(np.float32) * np.float32(s)).astype(np.float32)
+        mn = np.maximum(m, S.max(1)); al = np.exp(m - mn)
+        p = np.exp(S - mn[:, None]).astype(np.float32)
+        l = l * al + p.sum(1, dtype=np.float32); m = mn
+        o = o * al[:, None] + fp.round_to(p, fp.FP8E4M3) @ Vc[c * CH:(c + 1) * CH]
+    ref_a = fp.round_to(o / l[:, None], fp.BF16)
+    # (b) tacna atencija u float64 (bez zaokruzivanja P)
+    Sx = (Q.astype(np.float64) @ Kc.T) * s
+    Px = np.exp(Sx - Sx.max(1, keepdims=True)); Px /= Px.sum(1, keepdims=True)
+    ref_b = Px @ Vc
+    err_a, err_b = _rel(O, ref_a), _rel(O, ref_b)
+    return dict(name="9.2 korak dekodiranja atencije", shape=f"G={G}, d={D}, kontekst {L}, stranice po 16",
+                cycles=cyc, mx_util=(2 * G * L * D / 4096) / cyc, err=err_a, tol=1e-2, ok=err_a <= 1e-2,
+                err_exact=err_b, chip=chip,
+                note=f"prema tacnoj atenciji u float64: {err_b:.2%} (P u FP8)")
+
+
+# ---------------------------------------------------------------- 9.3
+def ex_gdn(T=16, D=128):
+    prog = X.assemble(_src("gdn.s"), dict(T=T, D=D))
+    chip = X.Chip([prog])
+    S0 = fp.round_to(RNG.standard_normal((D, D)) * 0.05, fp.FP16)
+    k = RNG.standard_normal((T, D)); k /= np.linalg.norm(k, axis=1, keepdims=True)
+    k = fp.round_to(k, fp.BF16)
+    v = fp.round_to(RNG.standard_normal((T, D)), fp.BF16)
+    q = fp.round_to(RNG.standard_normal((T, D)) / np.sqrt(D), fp.BF16)
+    alpha = RNG.uniform(0.85, 0.999, T).astype(np.float32)
+    beta = RNG.uniform(0.1, 0.9, T).astype(np.float32)
+    a = dict(S=0x0, K=0x10000, V=0x12000, Q=0x14000, O=0x16000, AL=0x18000, BE=0x18100)
+    _put(chip, a["S"], S0, fp.FP16)
+    for nm, arr in (("K", k), ("V", v), ("Q", q)):
+        _put(chip, a[nm], arr, fp.BF16)
+    _put(chip, a["AL"], alpha, fp.FP32); _put(chip, a["BE"], beta, fp.FP32)
+    t = chip.tiles[0]
+    t.td[0] = Desc(a["S"], D, D, D * 2, fp.FP16)
+    t.td[1] = Desc(a["K"], 1, D, D * 2, fp.BF16)
+    t.td[2] = Desc(a["V"], 1, D, D * 2, fp.BF16)
+    t.td[3] = Desc(a["Q"], 1, D, D * 2, fp.BF16)
+    t.td[4] = Desc(a["O"], 1, D, D * 4, fp.FP32)
+    t.x[14], t.x[15] = a["AL"], a["BE"]
+    cyc = chip.run()
+    O = _get(chip, a["O"], (T, D), fp.FP32)
+    S_end = _get(chip, a["S"], (D, D), fp.FP16)
+    # referenca u float64, u obliku iz rada: S = alpha S (I - beta k k^T) + beta v k^T
+    S = S0.astype(np.float64); outs = []
+    for i in range(T):
+        S = alpha[i] * S @ (np.eye(D) - beta[i] * np.outer(k[i], k[i])) + beta[i] * np.outer(v[i], k[i])
+        outs.append(S @ q[i])
+    err = _rel(O, np.array(outs))
+    err_s = _rel(S_end, fp.round_to(S, fp.FP16))
+    ok = err <= 1e-4 and err_s <= 1e-3
+    return dict(name="9.3 Gated DeltaNet (STU)", shape=f"{T} tokena, stanje {D}x{D} FP16",
+                cycles=cyc, mx_util=None, err=max(err, err_s), tol=1e-3, ok=ok, chip=chip,
+                note=f"izlaz {err:.1e}, stanje posle FP16 {err_s:.1e}; referenca u obliku S(I - b k k^T)")
+
+
+# ---------------------------------------------------------------- 9.4
+def ex_moe(T=16):
+    c = dict(T=T, X=0x0, WR=0x1000, SC=0x2000, TABX=0x3000, TABY=0x3400, SEND=0x4000, INBOX=0x8000,
+             Y=0xA000, WE=0x0, OUTB=0x6000, REPLY=0x8000)
+    router = X.assemble(_src("moe_router.s"), c)
+    expert = X.assemble(_src("moe_expert.s"), c)
+    chip = X.Chip([router, expert, expert], trace=True)
+    Xt = fp.round_to(RNG.standard_normal((T, 64)), fp.FP8E4M3)
+    Wr = fp.round_to(RNG.standard_normal((64, 2)) * 0.2, fp.FP8E4M3)
+    We = [fp.round_to(RNG.standard_normal((64, 64)) * 0.1, fp.FP8E4M3) for _ in range(2)]
+    _put(chip, c["X"], Xt, fp.FP8E4M3)
+    _put(chip, c["WR"], Wr, fp.FP8E4M3)
+    for e in range(2):
+        _put(chip, c["WE"], We[e], fp.FP8E4M3, tile=e + 1)
+        chip.tiles[e + 1].x[17] = e
+    cyc = chip.run()
+    Y = _get(chip, c["Y"], (T, 64), fp.BF16)
+    sc = (Xt @ Wr).astype(np.float32)
+    pick = (sc[:, 0] < sc[:, 1]).astype(int)
+    ref = np.stack([fp.round_to(fp.silu((Xt[t] @ We[pick[t]]).astype(np.float32)), fp.BF16) for t in range(T)])
+    err = _rel(Y, ref)
+    return dict(name="9.4 MoE na tri polja (top-1)", shape=f"{T} tokena, 2 eksperta, polja 0-2",
+                cycles=cyc, mx_util=None, err=err, tol=1e-6, ok=err <= 1e-6, chip=chip,
+                note=f"ekspert 0: {int((pick == 0).sum())} tokena, ekspert 1: {int((pick == 1).sum())}")
+
+
+# ---------------------------------------------------------------- greske koje simulator mora da uhvati
+def ex_bug_v01():
+    prog = X.assemble(_src("bug_v01.s"))
+    chip = X.Chip([prog])
+    t = chip.tiles[0]
+    t.td[1] = Desc(X.DRAM_BASE, 64, 64, 64, fp.FP8E4M3)
+    t.td[2] = Desc(0x10000, 64, 64, 64, fp.FP8E4M3)
+    try:
+        chip.run()
+        return dict(name="greska iz nacrta 0.1 (jedan bafer)", ok=False, msg="trka NIJE prijavljena")
+    except X.HazardError as e:
+        return dict(name="greska iz nacrta 0.1 (jedan bafer)", ok=True, msg=" ".join(str(e).splitlines()[0].split()))
+
+
+def ex_deadlock():
+    prog = X.assemble("MX0.ZERO acc0, w=5\nSEM.WAIT sem5\nwfi")
+    try:
+        X.Chip([prog]).run()
+        return dict(name="zastoj (semafor koji niko ne javlja)", ok=False, msg="zastoj NIJE prijavljen")
+    except X.DeadlockError as e:
+        return dict(name="zastoj (semafor koji niko ne javlja)", ok=True, msg=" ".join(str(e).split()))
+
+
+EXAMPLES = [ex_matmul, ex_attention, ex_gdn, ex_moe]
+CHECKS = [ex_bug_v01, ex_deadlock]
+
+
+def main():
+    rows, out = [], []
+    for f in EXAMPLES:
+        r = f()
+        rows.append(r)
+        util = "-" if r["mx_util"] is None else f"{r['mx_util']:.0%}"
+        print(f"{'PROSAO' if r['ok'] else 'PAO   '}  {r['name']:42s} {r['cycles']:8d} taktova  "
+              f"({r['cycles'] / 900:.1f} us)  niz {util:>4s}  greska {r['err']:.1e}  {r['note']}")
+    for f in CHECKS:
+        r = f()
+        rows.append(r)
+        print(f"{'PROSAO' if r['ok'] else 'PAO   '}  {r['name']:42s} {r['msg']}")
+    os.makedirs(os.path.join(HERE, "..", "results"), exist_ok=True)
+    md = ["| Primer | Oblik | Taktova | us na 0,9 GHz | Iskoriscenje niza | Najveca relativna greska | Rezultat |",
+          "| --- | --- | --- | --- | --- | --- | --- |"]
+    js = []
+    for r in rows:
+        if "cycles" in r:
+            util = "-" if r["mx_util"] is None else f"{r['mx_util']:.0%}"
+            md.append(f"| {r['name']} | {r['shape']} | {r['cycles']} | {r['cycles'] / 900:.1f} | {util} | "
+                      f"{r['err']:.1e} | {'prosao' if r['ok'] else 'PAO'} |")
+            js.append({k: v for k, v in r.items() if k != "chip"})
+        else:
+            md.append(f"| {r['name']} | - | - | - | - | - | {'uhvaceno' if r['ok'] else 'NIJE UHVACENO'}: {r['msg']} |")
+            js.append(r)
+    with open(os.path.join(HERE, "..", "results", "examples.md"), "w", encoding="utf8") as f:
+        f.write("\n".join(md) + "\n")
+    with open(os.path.join(HERE, "..", "results", "examples.json"), "w", encoding="utf8") as f:
+        json.dump(js, f, indent=1, default=float)
+    return all(r["ok"] for r in rows), rows
+
+
+if __name__ == "__main__":
+    ok, _ = main()
+    sys.exit(0 if ok else 1)

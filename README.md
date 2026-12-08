@@ -22,10 +22,11 @@ Radni repozitorijum za korake 0–9 projektovanja arhitekture CRYODYNE AI čipa
 | `step3/` | 3 — površina, takt, snaga | `rtl/pe_fp8.v` (sinteza na ASAP7), `power_area_estimate.py`, `README.md` (i šta treba od PDK-a) | gruba procena, čeka PDK |
 | `step6/` | 6 (i 8a) — polje po događajima, raspored | `tile_sim.py`, `README.md` | 6a/8a gotovo |
 | `step7/` | 7 — više čipova, kartica Duo | `disagg_sim.py` (podeljene uloge), `c2c_model.py` (saobraćaj C2C), `README.md` | 7a/7b prvi model |
+| `isa/` | skup instrukcija Xcry 0.2 | `xcry.yaml` (izvor istine), `XCRY_REFERENCA.md`, simulator `xcrysim/`, primeri i testovi | nacrt 0.2, svi primeri prolaze |
 | `step8/`, `step9/` | 8–9 | dodaju se redom | — |
 
 Prva kartica je za radne stanice (scenariji P1–P7 imaju prednost); serverska kartica dolazi druga.
-Sve odluke i otvorena pitanja: [`DECISIONS.md`](DECISIONS.md).
+Sve odluke i otvorena pitanja: [`DECISIONS.md`](DECISIONS.md). Rečnik imena: [`IMENA.md`](IMENA.md).
 Izveštaj o arhitekturi (PDF, srpski i engleski): [`docs/izvestaj/`](docs/izvestaj/).
 Ciljna arhitektura na 22 nm (rev D) i BOM: [`step2/K1_REVD_22.md`](step2/K1_REVD_22.md).
 
