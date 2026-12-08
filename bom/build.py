@@ -13,6 +13,7 @@ H = {
  "id": T("ID","ID","ID"), "cat": T("Kategorija","Category","Категория"), "ph": T("Faza","Phase","Фаза"),
  "umin": T("Jed. min","Unit min","Ед. мин."), "umax": T("Jed. max","Unit max","Ед. макс."),
  "tmin": T("Ukupno min","Total min","Итого мин."), "tmax": T("Ukupno max","Total max","Итого макс."),
+ "ubase": T("Jed. osnovna","Unit base","Ед. база"), "tbase": T("Ukupno osnovna","Total base","Итого база"),
  "kind": T("Vrsta troška","Cost type","Тип затрат"), "src": T("Dobavljač ili izvor","Vendor or source","Поставщик или источник"),
  "prio": T("Prioritet","Priority","Приоритет"), "topic": T("Tema","Topic","Тема"), "where": T("Gde","Where","Где"),
  "now": T("Sada piše","Currently says","Сейчас написано"), "should": T("Treba da piše","Should say","Должно быть"),
@@ -43,6 +44,7 @@ L = {
  "cum": T("Kumulativno","Cumulative","Нарастающим итогом"),
  "summin": T("Minimum po fazi i kategoriji (USD)","Minimum by phase and category (USD)","Минимум по фазам и категориям (USD)"),
  "summax": T("Maksimum po fazi i kategoriji (USD)","Maximum by phase and category (USD)","Максимум по фазам и категориям (USD)"),
+ "sumbase": T("Osnovna vrednost po fazi i kategoriji (USD), kao u budžetu dosijea v12","Base value by phase and category (USD), as in the dossier v12 budget","Базовое значение по фазам и категориям (USD), как в бюджете досье v12"),
  "nosal": T("Plate, prostor, putovanja i rezerva NISU uključeni; ovo je samo nabavka (oprema, licence, usluge, proizvodnja).",
             "Salaries, premises, travel and contingency are NOT included; this is procurement only (equipment, licences, services, manufacturing).",
             "Зарплаты, помещение, командировки и резерв НЕ включены; только закупки (оборудование, лицензии, услуги, производство)."),
@@ -55,8 +57,8 @@ L = {
            "Agent counts come from the simulator (estimate), not measurement. Card prices exclude the host computer.",
            "Числа агентов из симулятора (оценка), не измерение. Цена карты без хост-компьютера."),
  "procph": T("Nabavka po fazi (USD)","Procurement by phase (USD)","Закупки по фазам (USD)"),
- "series": T("Prva serija: 1.000 Duo kartica (po BOM-u)","First run: 1,000 Duo cards (at BOM)","Первая партия: 1000 карт Duo (по BOM)"),
- "seriesn": T("Obrtni kapital; vraća se prodajom. Memoriju treba ugovoriti unapred.","Working capital; recovered through sales. Memory must be contracted in advance.","Оборотный капитал; возвращается продажами. Память нужно законтрактовать заранее."),
+ "series": T("Prva serija: oko 300 Duo kartica (po BOM-u)","First run: about 300 Duo cards (at BOM)","Первая партия: около 300 карт Duo (по BOM)"),
+ "seriesn": T("Kao u dosijeu v12 (0,8 mil.); veće serije su obrtni kapital serije C. Memoriju ugovoriti unapred.","As in dossier v12 (0.8M); larger runs are Series C working capital. Contract memory in advance.","Как в досье v12 (0,8 млн); крупные партии — оборотный капитал раунда C. Память законтрактовать заранее."),
 }
 
 thin = Side(style="thin", color="BFBFBF")
@@ -84,7 +86,7 @@ def build(lg):
     names = {k: v[lg] for k, v in SHEETS.items()}
     wss = {}
     first = True
-    for k in ["ov","pr","ps","fx","duo","quad","chip","as"]:
+    for k in ["ov","pr","ps","rc","fx","duo","quad","chip","as"]:
         if first:
             ws = wb.active; ws.title = names[k]; first = False
         else:
@@ -176,27 +178,31 @@ def build(lg):
     ws = wss["pr"]
     ws["A1"] = SHEETS["pr"][lg] + " — " + T("od pre-seed faze do prve serije","from pre-seed to first production run","от pre-seed до первой серии")[lg]; ws["A1"].font = TFONT
     ws["A2"] = L["legend"][lg]
-    cols = ["id","cat","item","ph","qty","umin","umax","tmin","tmax","kind","st","src","note"]
+    cols = ["id","cat","item","ph","qty","umin","umax","ubase","tmin","tmax","tbase","kind","st","src","note"]
     header(ws, 3, cols, lg)
-    items = list(PROC) + [("HW-08","hw",L["series"],"b",1000,"duo","duo","unit","calc","",L["seriesn"])]
+    items = list(PROC) + [("HW-08","hw",L["series"],"b",300,"duo","duo","unit","calc","",L["seriesn"])]
     r = 4
     for (iid, cat, it, ph, qty, mn, mx, kind, st, src, n) in items:
+        if mn == "duo": bv = f"={DUOB}"
+        elif iid in BASE: bv = BASE[iid]
+        else: bv = (mn + mx) / 2
         vals = [iid, CAT[cat][lg], it[lg], PH[ph][lg], qty,
-                f"={DUOB}" if mn == "duo" else mn, f"={DUOB}" if mx == "duo" else mx,
-                f"=E{r}*F{r}", f"=E{r}*G{r}", KIND[kind][lg], ST[st][lg],
+                f"={DUOB}" if mn == "duo" else mn, f"={DUOB}" if mx == "duo" else mx, bv,
+                f"=E{r}*F{r}", f"=E{r}*G{r}", f"=E{r}*H{r}", KIND[kind][lg], ST[st][lg],
                 src if isinstance(src, str) else src[lg], n if isinstance(n, str) else n[lg]]
         for j, v in enumerate(vals, 1):
             c = ws.cell(row=r, column=j, value=v)
-            if j in (6,7,8,9): c.number_format = USD
-            if j in (6,7) and not isinstance(v, str): c.fill = INFILL
-            if j in (3,13): c.alignment = WRAP
+            if j in (6,7,8,9,10,11): c.number_format = USD
+            if j in (6,7,8) and not isinstance(v, str): c.fill = INFILL
+            if j in (3,15): c.alignment = WRAP
         r += 1
     plast = r - 1
     ws.cell(row=r+1, column=3, value=L["total"][lg]).font = BOLD
-    for col in ("H","I"):
+    ws.cell(row=r+3, column=3, value=BASE_NOTE[lg]).font = Font(italic=True)
+    for col in ("I","J","K"):
         c = ws[f"{col}{r+1}"]; c.value = f"=SUM({col}4:{col}{plast})"; c.number_format = USD; c.font = BOLD
     ws.freeze_panes = "D4"
-    widths(ws, [8, 22, 46, 11, 7, 12, 12, 13, 13, 18, 16, 28, 60])
+    widths(ws, [8, 22, 46, 11, 7, 12, 12, 12, 13, 13, 13, 18, 16, 28, 60])
     PR = q(names["pr"])
 
     # ---------------- Sazetak nabavke
@@ -205,7 +211,7 @@ def build(lg):
     ws["A2"] = L["nosal"][lg]; ws["A2"].font = Font(italic=True, color="C00000")
     blocks = {}
     r = 4
-    for bk, col in (("summin","H"), ("summax","I")):
+    for bk, col in (("summin","I"), ("sumbase","K"), ("summax","J")):
         ws.cell(row=r, column=1, value=L[bk][lg]).font = BOLD
         r += 1
         hdr = [H["cat"][lg]] + [f"{PH[p][lg]} ({PH_MONTHS[p]})" for p in PH_ORDER] + [L["total"][lg]]
@@ -230,6 +236,35 @@ def build(lg):
         r += 2
     widths(ws, [34, 18, 18, 18, 18, 18])
     PS = q(names["ps"])
+
+    # ---------------- Uskladjivanje sa dosijeom
+    ws = wss["rc"]
+    ws["A1"] = SHEETS["rc"][lg]; ws["A1"].font = TFONT
+    ws["A2"] = T("Stavke budžeta dosijea v12 (hiljade EUR; dolari se koriste bez preračunavanja, kao u dosijeu) prema stavkama lista Nabavka.",
+                 "Budget lines of dossier v12 (EUR thousands; dollars used without conversion, as in the dossier) against the items of the Procurement sheet.",
+                 "Статьи бюджета досье v12 (тыс. евро; доллары без пересчёта, как в досье) против позиций листа Закупки.")[lg]
+    hd = [H["ph"][lg], T("Stavka u dosijeu","Dossier line","Статья досье")[lg], T("Dosije v12 (hilj.)","Dossier v12 (k)","Досье v12 (тыс.)")[lg],
+          T("Stavke nabavke","Procurement items","Позиции закупок")[lg], T("Nabavka min (hilj.)","Procurement min (k)","Закупки мин. (тыс.)")[lg],
+          T("Nabavka osnovna (hilj.)","Procurement base (k)","Закупки база (тыс.)")[lg], T("Nabavka max (hilj.)","Procurement max (k)","Закупки макс. (тыс.)")[lg],
+          T("Dosije − osnovna","Dossier − base","Досье − база")[lg]]
+    header(ws, 4, hd, lg)
+    r = 5
+    for (ph, line, amt, ids) in RECON:
+        def sm(col): return "=(" + "+".join(f'SUMIF({PR}!$A$4:$A${plast},"{i}",{PR}!${col}$4:${col}${plast})' for i in ids) + ")/1000"
+        vals = [PH[ph][lg], line[lg], amt, ", ".join(ids), sm("I"), sm("K"), sm("J"), f"=C{r}-F{r}"]
+        for j, v in enumerate(vals, 1):
+            c = ws.cell(row=r, column=j, value=v)
+            if j >= 5 or j == 3: c.number_format = "#,##0"
+            if j in (2, 4): c.alignment = WRAP
+        r += 1
+    ws.cell(row=r, column=2, value=L["total"][lg]).font = BOLD
+    for col in "CEFGH":
+        c = ws[f"{col}{r}"]; c.value = f"=SUM({col}5:{col}{r-1})"; c.number_format = "#,##0"; c.font = BOLD
+    ws.cell(row=r+2, column=1, value=T("Plate, prostor, putovanja, pravni poslovi i rezerva nisu u ovom poređenju; oni su samo u budžetu dosijea.",
+        "Salaries, premises, travel, legal work and contingency are not in this comparison; they are only in the dossier budget.",
+        "Зарплаты, помещения, поездки, юридические услуги и резерв в эту сверку не входят; они есть только в бюджете досье.")[lg]).font = Font(italic=True)
+    ws.freeze_panes = "C5"
+    widths(ws, [12, 46, 14, 30, 14, 14, 14, 14])
 
     # ---------------- Ispravke
     ws = wss["fx"]
@@ -262,17 +297,16 @@ def build(lg):
         ws.cell(row=r, column=1, value=a); c = ws.cell(row=r, column=2, value=f); c.number_format = USD; r += 1
     r += 1
     ws.cell(row=r, column=1, value=L["procph"][lg]).font = BOLD
-    for j, v in enumerate(["", "min", "max"], 1):
-        pass
-    ws.cell(row=r, column=2, value="min").font = BOLD; ws.cell(row=r, column=3, value="max").font = BOLD
+    for j, v in enumerate(["min", T("osnovna","base","база")[lg], "max"], 2):
+        ws.cell(row=r, column=j, value=v).font = BOLD
     r += 1
     for j, p in enumerate(PH_ORDER):
         ws.cell(row=r, column=1, value=f"{PH[p][lg]} ({PH_MONTHS[p]})")
-        for k, bk in ((2, "summin"), (3, "summax")):
+        for k, bk in ((2, "summin"), (3, "sumbase"), (4, "summax")):
             c = ws.cell(row=r, column=k, value=f"={PS}!{CL(2+j)}{blocks[bk]}"); c.number_format = USD
         r += 1
     ws.cell(row=r, column=1, value=L["total"][lg]).font = BOLD
-    for k, bk in ((2, "summin"), (3, "summax")):
+    for k, bk in ((2, "summin"), (3, "sumbase"), (4, "summax")):
         c = ws.cell(row=r, column=k, value=f"={PS}!F{blocks[bk]}"); c.number_format = USD; c.font = BOLD
     r += 1
     ws.cell(row=r, column=1, value=L["nosal"][lg]).font = Font(italic=True, color="C00000")
