@@ -15,7 +15,7 @@ import xcrysim as X                                   # noqa: E402
 from xcrysim import fp                                # noqa: E402
 from xcrysim.machine import Desc                       # noqa: E402
 
-RNG = np.random.default_rng(2026)
+SEEDS = dict(matmul=11, attention=12, gdn=13, moe=14)
 
 
 def _src(name):
@@ -38,6 +38,7 @@ def _rel(a, b):
 
 # ---------------------------------------------------------------- 9.1
 def ex_matmul(M=256, K=256, N=128):
+    RNG = np.random.default_rng(SEEDS['matmul'])   # svaki primer ima svoje seme: rezultat je isti u svakom pokretanju
     consts = dict(M=M, K=K, N=N)
     prog = X.assemble(_src("matmul.s"), consts)
     chip = X.Chip([prog], trace=True)
@@ -61,6 +62,7 @@ def ex_matmul(M=256, K=256, N=128):
 
 # ---------------------------------------------------------------- 9.2
 def ex_attention(G=8, D=64, L=256):
+    RNG = np.random.default_rng(SEEDS['attention'])   # svaki primer ima svoje seme: rezultat je isti u svakom pokretanju
     P, CH = 16, 64
     nch, npage = L // CH, L // P
     A = dict(Q=0x0000, KTAB=0x1000, VTAB=0x1100, BUFK=0x2000, BUFV=0x3000, SBUF=0x4000, PBUF=0x5000,
@@ -106,6 +108,7 @@ def ex_attention(G=8, D=64, L=256):
 
 # ---------------------------------------------------------------- 9.3
 def ex_gdn(T=16, D=128):
+    RNG = np.random.default_rng(SEEDS['gdn'])   # svaki primer ima svoje seme: rezultat je isti u svakom pokretanju
     prog = X.assemble(_src("gdn.s"), dict(T=T, D=D))
     chip = X.Chip([prog])
     S0 = fp.round_to(RNG.standard_normal((D, D)) * 0.05, fp.FP16)
@@ -145,6 +148,7 @@ def ex_gdn(T=16, D=128):
 
 # ---------------------------------------------------------------- 9.4
 def ex_moe(T=16):
+    RNG = np.random.default_rng(SEEDS['moe'])   # svaki primer ima svoje seme: rezultat je isti u svakom pokretanju
     c = dict(T=T, X=0x0, WR=0x1000, SC=0x2000, TABX=0x3000, TABY=0x3400, SEND=0x4000, INBOX=0x8000,
              Y=0xA000, WE=0x0, OUTB=0x6000, REPLY=0x8000)
     router = X.assemble(_src("moe_router.s"), c)

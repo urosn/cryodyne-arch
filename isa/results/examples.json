@@ -17,28 +17,28 @@
   "err": 0.0,
   "tol": 0.01,
   "ok": true,
-  "err_exact": 0.024638421881722546,
-  "note": "prema tacnoj atenciji u float64: 2.46% (P u FP8)"
+  "err_exact": 0.02204435946914065,
+  "note": "prema tacnoj atenciji u float64: 2.20% (P u FP8)"
  },
  {
   "name": "9.3 Gated DeltaNet (STU)",
   "shape": "16 tokena, stanje 128x128 FP16",
   "cycles": 17059,
   "mx_util": null,
-  "err": 0.000163612567121163,
+  "err": 0.00024630542611703277,
   "tol": 0.001,
   "ok": true,
-  "note": "izlaz 1.5e-07, stanje posle FP16 1.6e-04; referenca u obliku S(I - b k k^T)"
+  "note": "izlaz 1.2e-07, stanje posle FP16 2.5e-04; referenca u obliku S(I - b k k^T)"
  },
  {
   "name": "9.4 MoE na tri polja (top-1)",
   "shape": "16 tokena, 2 eksperta, polja 0-2",
-  "cycles": 1007,
+  "cycles": 1014,
   "mx_util": null,
   "err": 0.0,
   "tol": 1e-06,
   "ok": true,
-  "note": "ekspert 0: 11 tokena, ekspert 1: 5"
+  "note": "ekspert 0: 9 tokena, ekspert 1: 7"
  },
  {
   "name": "greska iz nacrta 0.1 (jedan bafer)",
