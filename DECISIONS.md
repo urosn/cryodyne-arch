@@ -221,3 +221,12 @@ prednost tražiti i van sirove brzine: cena po agentu, kapacitet memorije po dol
 
 **Q-020 · Ivica čipa D-48 za 1024 bita LPDDR5X.** Na kvadratnom čipu od 19,6 mm ostaje ~2,45 mm ivice po PHY-ju
 x64. Proveriti sa dobavljačem PHY-ja na 22 nm; alternativa je izduženi čip ili 768 bita.
+
+**Q-021 · TCO po agentu i glavni proizvod druge generacije (10. dec 2026).** `step2/tco_3y.py`
+(PDF: `docs/tco/CRYODYNE_K1_TCO.pdf`). Mera: (cena uređaja + struja 3 god.) / agenti, 24/7, 0,15 USD/kWh.
+Granična cena GPU-a 2029 „umereno“ (iznad nje je K1 jeftiniji po agentu), raspon 8k / 64k / alati:
+Duo 22 nm 10,4–18,3 hilj. USD; Quad 22 nm 8,9–13,7; Duo 14/16 nm 6,4–9,1; Quad 14/16 nm 4,7–7,4
+(prema GPU-u „jako“ oko 25–35% više). Struja malo pomera rezultat (≤ ~11%); najveća poluga je cena
+LPDDR5X (~75% BOM-a). Quad je u oba procesa bolji od Duo-a. **Pitanje:** da li u drugoj generaciji
+Quad postaje glavni proizvod? Predlog za pozicioniranje: rojevi agenata koji rade sa alatima
+(najniža granična cena); javni benchmark u scenariju alata.

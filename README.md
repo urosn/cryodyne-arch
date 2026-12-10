@@ -28,6 +28,7 @@ Radni repozitorijum za korake 0–9 projektovanja arhitekture CRYODYNE AI čipa
 Prva kartica je za radne stanice (scenariji P1–P7 imaju prednost); serverska kartica dolazi druga.
 Sve odluke i otvorena pitanja: [`DECISIONS.md`](DECISIONS.md). Rečnik imena: [`IMENA.md`](IMENA.md).
 Izveštaj o arhitekturi (PDF, srpski i engleski): [`docs/izvestaj/`](docs/izvestaj/).
+Ukupni trošak po agentu (TCO) prema GPU-u iz 2029: [`docs/tco/CRYODYNE_K1_TCO.pdf`](docs/tco/CRYODYNE_K1_TCO.pdf).
 Ciljna arhitektura na 22 nm (rev D) i BOM: [`step2/K1_REVD_22.md`](step2/K1_REVD_22.md).
 
 ## Pravila

@@ -1,0 +1,83 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,left=24mm,right=24mm,top=22mm,bottom=24mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,
+  UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]
+\newfontfamily\black{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Black]
+\newfontfamily\semi{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-SemiBold]
+\newfontfamily\hfsc{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Regular,BoldFont=*-SemiBold,LetterSpace=7]
+\newfontfamily\medium{Inter}[Path=/usr/share/fonts/opentype/inter/,Extension=.otf,UprightFont=*-Medium]
+\usepackage{amsmath}
+\usepackage{xcolor}
+\definecolor{swred}{HTML}{E3001B}
+\definecolor{ink}{HTML}{111111}
+\definecolor{mid}{HTML}{6B6B6B}\definecolor{MID}{HTML}{6B6B6B}\definecolor{SWRED}{HTML}{E3001B}
+\definecolor{lite}{HTML}{EDEDED}
+\definecolor{pale}{HTML}{F6F6F6}
+\definecolor{rose}{HTML}{FCE5E8}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+\usepackage{booktabs,tabularx,array,colortbl}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{float}
+\usepackage{needspace,etoolbox,eso-pic}
+\pretocmd{\section}{\Needspace{22\baselineskip}}{}{}
+\pretocmd{\subsection}{\Needspace{6\baselineskip}}{}{}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\dcap}[2]{\par\vspace{3pt}{\centering\small{\semi #1}\ \textcolor{mid}{·}\ {\medium #2}\par}}
+
+\color{ink}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.5pt}
+\linespread{1.18}
+\raggedright
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+\renewcommand{\arraystretch}{1.3}
+\setlist{leftmargin=1.2em,itemsep=2pt,topsep=3pt}
+\setlist[itemize]{label={\color{swred}\textbullet}}
+
+\newcommand{\cry}{CRYODYNE\textsuperscript{\scalebox{0.7}{TM}}}
+\newcommand{\term}[1]{\textit{#1}}
+
+% naslovi u švajcarskom stilu
+\titleformat{\section}[block]{\black\Large}{\color{swred}\thesection}{0.6em}{}[\vspace{2pt}{\color{swred}\rule{\linewidth}{1.4pt}}]
+\titlespacing*{\section}{0pt}{18pt}{8pt}
+\titleformat{\subsection}[block]{\semi\normalsize}{\color{swred}\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{12pt}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\newcommand{\hf}[1]{{\fontsize{6.6}{8}\hfsc\MakeUppercase{#1}}}
+\fancyhead[L]{\hf{\textbf{Cryodyne}\textsuperscript{\scalebox{0.75}{TM}} \textcolor{mid}{K1 · ukupni trošak po agentu (TCO)}}}
+\fancyhead[R]{\hf{\textcolor{mid}{radna verzija · 10. decembar 2026}}}
+\fancyfoot[L]{\hf{\textcolor{mid}{poverljivo · nije zamrznuto}}}
+\fancyfoot[R]{\hf{\textbf{\textcolor{swred}{\thepage}}}}
+
+\newcommand{\callout}[2]{%
+\par\smallskip\noindent
+\begin{tikzpicture}
+\node[fill=pale,inner sep=8pt,text width=\linewidth-16pt-3pt,align=left,anchor=north west] (b) at (3pt,0)
+ {{\semi #1}\par\smallskip #2};
+\fill[swred] (b.north west) ++(-3pt,0) rectangle (b.south west);
+\end{tikzpicture}\par\smallskip}
+
+% stilovi za dijagrame
+\tikzset{
+  box/.style={draw=ink,line width=0.6pt,fill=white,align=center,font=\footnotesize,inner sep=4pt},
+  done/.style={box,fill=lite},
+  wait/.style={box,draw=swred,line width=1.1pt},
+  todo/.style={box,dashed,draw=mid,text=mid},
+  arr/.style={-{Stealth[length=2.2mm]},line width=0.6pt,draw=ink},
+  arrd/.style={-{Stealth[length=2.2mm]},line width=0.6pt,draw=mid,dashed},
+  tile/.style={draw=ink,line width=0.5pt,fill=rose,minimum width=11mm,minimum height=9mm,font=\scriptsize,inner sep=0pt},
+  mem/.style={draw=ink,line width=0.5pt,fill=lite,align=center,font=\scriptsize},
+  io/.style={draw=ink,line width=0.5pt,fill=white,align=center,font=\scriptsize},
+}
+
+\makeatletter\newcommand\tabin[1]{\@@input #1 }\makeatother
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
