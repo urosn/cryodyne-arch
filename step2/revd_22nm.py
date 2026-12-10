@@ -29,6 +29,8 @@ PHYS = dict(
     pj_per_mac=0.80,         # FP8 MAC na 22 nm (rev C, 16 nm: 0,40 srednje)
     pj_per_bit_dram=6.0,     # LPDDR5X (nije provereno)
     mac_util=0.80, dram_util=0.60, sram_noc=0.25, rest=0.20,
+    stu_macs=128,            # ISA 0.3: STU.GDN sirina W po polju (OTVORENA ODLUKA 1: 64 / 128 / 256)
+    stu_mac_per_elem=3,      # ISA 0.3: STU.GDN radi 3 MAC po elementu stanja po tokenu (isa/xcrysim, izmereno)
     board_w=40.0, board_w_per_extra_chip=10.0,
 )
 COST = dict(
@@ -65,8 +67,11 @@ def die_area(arrays, bus_bits):
 
 def chip_perf(arrays, bus_bits, mts, gb):
     f = PHYS["f_ghz"]
-    tf = arrays * 4096 * 2 * f / 1e3                     # FP8 TFLOPS (FP4x2 udvostrucuje u simulatoru)
-    return dict(mm_tflops=tf, vec_tflops=tf / 8, rec_unit=True, sram_mb=arrays * PHYS["sram_mb_per_array"],
+    tf = arrays * 4096 * 2 * f / 1e3                     # FP8 TFLOPS; ISA 0.3: FP4 ide istom brzinom kao FP8
+    # ISA 0.3 (ispravka): rekurencija ide na STU, ne na "TF/8". Model broji 8 FLOP po elementu stanja po tokenu,
+    # a STU.GDN obradi W/3 elemenata po taktu po polju -> 8 * W / 3 FLOP po taktu po polju.
+    stu = 8 * PHYS["stu_macs"] / PHYS["stu_mac_per_elem"] * (arrays // 2) * f / 1e3
+    return dict(mm_tflops=tf, vec_tflops=stu, rec_unit=True, sram_mb=arrays * PHYS["sram_mb_per_array"],
                 state_fabric=False, dram_gbs=bus_bits * mts / 8 / 1e3, dram_gb=gb, layer_overhead_us=0.5)
 
 
@@ -110,7 +115,7 @@ def main():
         a = die_area(arrays, bits); area = sum(a.values())
         w = chips * chip_power(perf) + PHYS["board_w"] + PHYS["board_w_per_extra_chip"] * (chips - 1)
         b = bom(arrays, chips, bits, gb, area)
-        vn = "REVD_" + name.replace(" ", "_").replace("-", "_")
+        vn = "K1_REVD_" + name.replace(" ", "_").replace("-", "_")   # ISA 0.3: prefiks K1 -> model koristi K1 putanju
         s.ALLV[vn] = dict(perf, chips=chips, note=name)
         dev = f"{name} {chips * gb} GB"
         s.DEVICES[dev] = (vn, None, 50.0, 0.001, True)

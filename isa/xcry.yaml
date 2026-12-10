@@ -1,8 +1,8 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.2"
-date: "2026-12-09"
+version: "0.3"
+date: "2026-12-10"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
   custom-0: 0x0B
@@ -39,7 +39,7 @@ td_fields:   # polja deskriptora za TD.SET (arg = broj polja)
   4: {name: stride, bits: 24, desc: "korak izmedju redova u bajtovima"}
   5: {name: dt, bits: 4}
   6: {name: layout, bits: 4, desc: "bit0 = T (element (r,c) je na base + c*stride + r*vel)"}
-  7: {name: scaleoff, bits: 16, desc: "pomeraj tabele blok-skala od base, za MXFP4/NVFP4"}
+  7: {name: scaleoff, bits: 24, desc: "0.3: signed byte offset of the block-scale table from base (MXFP4/NVFP4); was 16 bits"}
 
 instructions:
   # ---------------- custom-0: deskriptori, DMA, MXU ----------------
@@ -58,7 +58,7 @@ instructions:
      pseudo: "P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + tab[i]); V(s)   # R = td_dst.rows"}
 
   - {name: MX.CFG, opcode: custom-0, funct3: [2, 3], format: A, op: 0, operands: "x(rs1), f(rs2)", unit: MX,
-     pseudo: "P(w); epilog = {act = x[rs1][1:0] (0 nista, 1 SiLU, 2 GELU, 3 ReLU), bias = x[rs1][2] ? td[x[rs1][5:3]] : 0, scale = x[rs1][6] ? f[rs2] : 1.0}; V(s)   # vrednosti se citaju pri izdavanju"}
+     pseudo: "P(w); epilog = {act = x[1:0] (0 none, 1 SiLU, 2 GELU, 3 ReLU), bias = x[2] ? td[x[5:3]] : 0, scale = x[6] ? f[rs2] : 1.0, rowop = x[8:7] (0 none, 1 OSM online softmax, 2 NORM divide by l, 3 ROWSCALE by stat[r].col2), stat = td[x[11:9]], colscale = x[12] ? td[x[15:13]] (1 x N FP32, per output channel) : 1}; V(s)   # values captured at issue"}
   - {name: MX.LDW, opcode: custom-0, funct3: [2, 3], format: A, op: 1, operands: "td_w(rs1)", unit: MX,
      pseudo: "P(w); senka = dekvant(td_w) dopunjeno nulama do 64x64; V(s)   # radi uporedo sa MX.MM"}
   - {name: MX.SWAP, opcode: custom-0, funct3: [2, 3], format: A, op: 2, operands: "", unit: MX,
@@ -68,7 +68,9 @@ instructions:
   - {name: MX.ZERO, opcode: custom-0, funct3: [2, 3], format: A, op: 4, operands: "acc(rs2)", unit: MX,
      pseudo: "P(w); acc[rs2] = 0; V(s)"}
   - {name: MX.ST, opcode: custom-0, funct3: [2, 3], format: A, op: 5, operands: "td_dst(rs1), acc(rs2)", unit: MX,
-     pseudo: "P(w); Y = act(acc[rs2][0:M, 0:N] * scale + bias); dst = cvt(Y, td_dst.dt), M x N iz td_dst; V(s)"}
+     pseudo: "P(w); Y = acc[rs2][0:M, 0:N] * scale * colscale + bias; if rowop==OSM: m' = max(m, rowmax Y); P = exp(Y - m'); a = exp(m - m'); l = l*a + rowsum P; stat = (m', l, a); Y = P; if rowop==NORM: Y = Y / stat.l; dst = cvt(act(Y), td_dst.dt); V(s)   # 0.3: drains through the accumulator port, does not block MX.MM"}
+  - {name: MX.RSCALE, opcode: custom-0, funct3: [2, 3], format: A, op: 6, operands: "td_stat(rs1), acc(rs2)", unit: MX,
+     pseudo: "P(w); for r < td_stat.rows: acc[rs2][r, :] *= stat[r].alpha; V(s)   # 0.3: online-softmax rescale of the output accumulator"}
 
   # ---------------- custom-1: vektorska jedinica (16 x FP32) ----------------
   - {name: VADD, opcode: custom-1, funct3: 0, format: R, funct7: 0, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd] = v[rs1] + v[rs2]"}
@@ -86,15 +88,21 @@ instructions:
   - {name: VRCP, opcode: custom-1, funct3: 0, format: R, funct7: 18, operands: "v(rd), v(rs1)", sync: true, pseudo: "v[rd] = 1/v[rs1]"}
   - {name: VSILU, opcode: custom-1, funct3: 0, format: R, funct7: 19, operands: "v(rd), v(rs1)", sync: true, pseudo: "v[rd] = v[rs1] * sigmoid(v[rs1])"}
   - {name: VGELU, opcode: custom-1, funct3: 0, format: R, funct7: 20, operands: "v(rd), v(rs1)", sync: true, pseudo: "v[rd] = gelu_tanh(v[rs1])"}
+  - {name: VCMPLT, opcode: custom-1, funct3: 0, format: R, funct7: 21, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd][i] = v[rs1][i] < v[rs2][i] ? 1.0 : 0.0   # 0.3"}
+  - {name: VCMPEQ, opcode: custom-1, funct3: 0, format: R, funct7: 22, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd][i] = v[rs1][i] == v[rs2][i] ? 1.0 : 0.0   # 0.3"}
+  - {name: VSEL, opcode: custom-1, funct3: 0, format: R, funct7: 23, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd][i] = v[0][i] != 0 ? v[rs1][i] : v[rs2][i]   # 0.3, mask in v0"}
   - {name: VLD, opcode: custom-1, funct3: 1, format: R, funct7: 0, operands: "v(rd), td(rs1), x(rs2)", sync: true,
-     pseudo: "v[rd][i] = cvt_fp32(elem(td[rs1], x[rs2] + i)), i < 16   # elementi redom po redovima"}
+     pseudo: "v[rd][i] = cvt_fp32(elem(td[rs1], x[rs2] + i)), i < vl   # 0.3: vl <= 64 lanes"}
   - {name: VST, opcode: custom-1, funct3: 1, format: R, funct7: 1, operands: "v(rd), td(rs1), x(rs2)", sync: true,
-     pseudo: "elem(td[rs1], x[rs2] + i) = cvt(v[rd][i], td.dt), i < 16   # rd je ovde izvor"}
-  - {name: VREDMAX, opcode: custom-1, funct3: 1, format: R, funct7: 2, operands: "f(rd), v(rs1)", sync: true, pseudo: "f[rd] = max_i v[rs1][i]"}
-  - {name: VREDSUM, opcode: custom-1, funct3: 1, format: R, funct7: 3, operands: "f(rd), v(rs1)", sync: true, pseudo: "f[rd] = sum_i v[rs1][i]  (FP32, stablo redom)"}
-  - {name: VBCAST, opcode: custom-1, funct3: 1, format: R, funct7: 4, operands: "v(rd), f(rs1)", sync: true, pseudo: "v[rd][i] = f[rs1]"}
+     pseudo: "elem(td[rs1], x[rs2] + i) = cvt(v[rd][i], td.dt), i < vl   # rd is the source here"}
+  - {name: VREDMAX, opcode: custom-1, funct3: 1, format: R, funct7: 2, operands: "f(rd), v(rs1)", sync: true, pseudo: "f[rd] = max_{i<vl} v[rs1][i]"}
+  - {name: VREDSUM, opcode: custom-1, funct3: 1, format: R, funct7: 3, operands: "f(rd), v(rs1)", sync: true, pseudo: "f[rd] = sum_{i<vl} v[rs1][i]  (FP32, fixed tree order)"}
+  - {name: VBCAST, opcode: custom-1, funct3: 1, format: R, funct7: 4, operands: "v(rd), f(rs1)", sync: true, pseudo: "v[rd][i] = f[rs1], all 64 lanes"}
   - {name: VQUANT.NV4, opcode: custom-1, funct3: 1, format: R, funct7: 5, operands: "v(rd), td(rs1), x(rs2)", sync: true,
-     pseudo: "blok od 16 elemenata v[rd] -> NVFP4 u td[rs1] na elementu x[rs2]: skala = FP8(max|v|/6), elementi = FP4(v/skala)"}
+     pseudo: "each block of 16 lanes of v[rd][0:vl] -> NVFP4 in td[rs1] at element x[rs2]: scale = FP8(max|v|/6), elems = FP4(v/scale)"}
+  - {name: VSETVL, opcode: custom-1, funct3: 1, format: R, funct7: 6, operands: "x(rd), x(rs1)", sync: true, pseudo: "vl = min(x[rs1], 64); x[rd] = vl   # 0.3"}
+  - {name: VREDARGMAX, opcode: custom-1, funct3: 1, format: R, funct7: 7, operands: "x(rd), v(rs1)", sync: true, pseudo: "x[rd] = first i < vl with v[rs1][i] = max   # 0.3"}
+  - {name: VTOPK, opcode: custom-1, funct3: 1, format: R, funct7: 8, operands: "v(rd), v(rs1), x(rs2)", sync: true, pseudo: "merge (v[rs1][i], x[rs2]+i), i < vl, into the sorted top-16 list (values v[rd], indices v[rd+1] as exact FP32 integers); 4 cycles   # 0.3"}
 
   # ---------------- custom-2: STU, sinhronizacija, NoC ----------------
   - {name: STU.LD, opcode: custom-2, funct3: 0, format: R, funct7: 0, operands: "td(rs1)", sync: true,
@@ -107,12 +115,14 @@ instructions:
      pseudo: "u = S k; S = S + f[rd] * (v - u) k^T   # posle STU.SCALE(alpha) daje korak Gated DeltaNet"}
   - {name: STU.QRY, opcode: custom-2, funct3: 0, format: R, funct7: 5, operands: "td_o(rd), td_q(rs1)", sync: true, pseudo: "o = S q -> td[rd]"}
 
+  - {name: STU.GDN, opcode: custom-2, funct3: 3, format: A, op: 0, operands: "td_n(rs1), td_g(rs2)", unit: STU,
+     pseudo: "P(w); S=td[n], K=td[n+1], V=td[n+2], Q=td[n+3], O=td[n+4], g=td[rs2] (T x 2 FP32: alpha, beta); for t < T: S = a_t S; u = S k_t; S += b_t (v_t - u) k_t^T; o_t = S q_t; one pass over the rows of S, S read and written once; V(s)   # 0.3, asynchronous"}
   - {name: SEM.WAIT, opcode: custom-2, funct3: 1, format: I, sub: 0, operands: "sem(arg)", sync: true,
      pseudo: "P(sem): jezgro ceka dok sem > 0, pa sem -= 1"}
   - {name: SEM.SIGNAL, opcode: custom-2, funct3: 1, format: I, sub: 1, operands: "sem(arg)", sync: true, pseudo: "V(sem): sem += 1 (lokalno)"}
   - {name: SEM.SIGNAL.R, opcode: custom-2, funct3: 1, format: I, sub: 2, operands: "sem(arg), x(rs1)", sync: true, pseudo: "sem += 1 na polju x[rs1]"}
   - {name: BAR, opcode: custom-2, funct3: 1, format: I, sub: 3, operands: "x(rs1)", sync: true,
-     pseudo: "ceka dok sva polja iz maske x[rs1] (24 bita) ne stignu do BAR sa istom maskom"}
+     pseudo: "waits until every tile in mask x[rs1] (NTILES bits, <= 32) reaches BAR with the same mask; 0.3: barrier id = mask, generation counter, reusable"}
   - {name: FENCE.ACC, opcode: custom-2, funct3: 1, format: I, sub: 4, operands: "", sync: true,
      pseudo: "ceka da svi redovi jedinica polja budu prazni i svi nalozi zavrseni"}
 
@@ -122,16 +132,24 @@ instructions:
      pseudo: "P(w); za svako polje t iz CSR xcry_mcast: kopija src -> lokalna adresa td_dst.base u polju t; sem s += 1 na svakom"}
 
 csr:
-  xcry_tileid: {addr: 0x7C0, desc: "broj polja 0-23, samo citanje"}
+  xcry_tileid: {addr: 0x7C0, desc: "0.3: [4:0] tile, [7:5] chip, [15:8] NTILES; read-only"}
   xcry_fcsr: {addr: 0x7C1, desc: "zaokruzivanje (RNE) i zasicenje"}
   xcry_status: {addr: 0x7C2, desc: "zauzetost jedinica, zastavice gresaka"}
   xcry_ecc: {addr: 0x7C3, desc: "broj ECC gresaka, adresa poslednje"}
   xcry_pwr: {addr: 0x7C4, desc: "gasenje takta jedinica, nivo napajanja"}
   xcry_trap: {addr: 0x7C5, desc: "uzrok poslednjeg izuzetka jedinice"}
-  xcry_mcast: {addr: 0x7C6, desc: "maska polja za NOC.MCAST (24 bita)"}
+  xcry_mcast: {addr: 0x7C6, desc: "maska polja za NOC.MCAST (NTILES bits)"}
+  xcry_wdog: {addr: 0x7C7, desc: "0.3: watchdog limit in 1024-cycle units for any wait (SEM.WAIT, BAR, FENCE.ACC, queue head on w); 0 = off"}
+  xcry_part: {addr: 0x7C8, desc: "0.3: partition id (read-only for the tile; written by the chip controller)"}
+  xcry_epc: {addr: 0x7C9, desc: "0.3: issue PC of the order that raised the last unit exception"}
   xcry_cyc: {addr: 0x7D0, desc: "brojac ciklusa"}
   xcry_mxbusy: {addr: 0x7D1, desc: "ciklusi u kojima niz racuna"}
   xcry_dmabytes: {addr: 0x7D2, desc: "preneti bajtovi"}
+  xcry_hpm3: {addr: 0x7D3, desc: "0.3: MX1 busy cycles"}
+  xcry_hpm4: {addr: 0x7D4, desc: "0.3: STU busy cycles"}
+  xcry_hpm5: {addr: 0x7D5, desc: "0.3: VPU busy cycles"}
+  xcry_hpm6: {addr: 0x7D6, desc: "0.3: core cycles stalled on a semaphore, BAR or full queue"}
+  xcry_hpm7: {addr: 0x7D7, desc: "0.3: SRAM bank-conflict cycles"}
 
 # Vremenski model simulatora (procena, ne izmereno; menja se kad stignu podaci iz RTL-a i PDK-a)
 timing:
@@ -140,6 +158,8 @@ timing:
   issue_queue_depth: 8
   mx_ldw_cycles: 64            # 64 reda tezina
   mx_mm_cycles: "M + 127"      # M redova kroz niz 64x64 (provereno modelom step4)
+  mx_pipelined: true           # 0.3: MX.MM occupies the array input for M cycles; results land at M + 127
+  mx_drain_latency: 8          # 0.3: accumulator-port epilogue latency (exp, row max, row sum)
   mx_st_cycles: "M"
   dram_bytes_per_cycle: 50     # 1024 b x 8533 MT/s / 24 polja / 0.9 GHz, zaokruzeno
   sram_bytes_per_cycle: 64
@@ -148,4 +168,10 @@ timing:
   dma_setup_cycles: 8
   vpu_cycles: 1
   vpu_transcendental_cycles: 4
-  stu_elems_per_cycle: 64
+  stu_elems_per_cycle: 64     # v0.2 synchronous STU instructions
+  stu_macs_per_cycle: 64       # 0.3 STU.GDN width W (OPEN DECISION 1: 64 / 128 / 256)
+  stu_latency: 16
+  vpu_lanes: 64                # 0.3: was 16
+  vpu_sram_bytes_per_cycle: 128
+  ntiles: 24                   # 0.3: parameter; 32 on 14 nm
+  mesh_cols: 6

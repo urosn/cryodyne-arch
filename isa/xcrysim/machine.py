@@ -97,11 +97,18 @@ class Memory:
 
     def regions(self, d, tile):
         out = []
-        for a, b in self.span(d):
+        for k, (a, b) in enumerate(self.span(d)):
             if b <= a:
                 continue
             key, _, off = self.resolve(a, tile)
-            out.append((key, off, off + (b - a)))
+            r = Region((key, off, off + (b - a)))
+            if k == 0 and d.rows and d.cols:     # 0.3: exact row segments for strided blocks
+                eb = fp.elem_bytes(d.dt)
+                outer, inner = (d.cols, d.rows) if d.T else (d.rows, d.cols)
+                w = math.ceil(inner * eb)
+                if d.stride > w and outer > 1:
+                    r.rows = (off + np.arange(outer, dtype=np.int64) * d.stride, w)
+            out.append(r)
         return out
 
     def read(self, d, tile):
@@ -156,11 +163,37 @@ class Memory:
         return bytes(buf[off:off + n])
 
 
+class Region(tuple):
+    """(kljuc, od, do) + opciono tacni segmenti redova (0.3), da detektor ne javlja lazne trke."""
+    rows = None
+
+
+def _seg_overlap(x, y):
+    xs, xw = x.rows if x.rows is not None else (np.array([x[1]], np.int64), x[2] - x[1])
+    ys, yw = y.rows if y.rows is not None else (np.array([y[1]], np.int64), y[2] - y[1])
+    ys = np.sort(ys)
+    # za svaki segment iz x: najblizi y segment koji pocinje pre kraja x segmenta
+    j = np.searchsorted(ys, xs + xw, side="left") - 1
+    ok = j >= 0
+    hit = ok & (ys[np.clip(j, 0, None)] + yw > xs)
+    if hit.any():
+        i = int(np.argmax(hit))
+        return int(max(xs[i], ys[j[i]])), int(min(xs[i] + xw, ys[j[i]] + yw))
+    return None
+
+
 def _overlap(ra, rb):
-    for ka, a0, a1 in ra:
-        for kb, b0, b1 in rb:
+    for ra_ in ra:
+        ka, a0, a1 = ra_
+        for rb_ in rb:
+            kb, b0, b1 = rb_
             if ka == kb and a0 < b1 and b0 < a1:
-                return (ka, max(a0, b0), min(a1, b1))
+                if getattr(ra_, "rows", None) is None and getattr(rb_, "rows", None) is None:
+                    return (ka, max(a0, b0), min(a1, b1))
+                ov = _seg_overlap(ra_ if isinstance(ra_, Region) else Region(ra_),
+                                  rb_ if isinstance(rb_, Region) else Region(rb_))
+                if ov:
+                    return (ka, ov[0], ov[1])
     return None
 
 
@@ -191,11 +224,13 @@ class Tile:
         self.pc = 0
         self.x = [0] * 32
         self.f = np.zeros(32, np.float32)
-        self.v = np.zeros((32, 16), np.float32)
+        self.v = np.zeros((32, 64), np.float32)
+        self.vl = 64
         self.td = [Desc() for _ in range(8)]
         self.sem = [0] * 16
-        self.queues = {"DMA": [], "MX0": [], "MX1": []}
-        self.res_free = {"DMA": 0, "MX0.load": 0, "MX0.pipe": 0, "MX1.load": 0, "MX1.pipe": 0}
+        self.queues = {"DMA": [], "MX0": [], "MX1": [], "MX0.D": [], "MX1.D": [], "STU": []}
+        self.res_free = {"DMA": 0, "MX0.load": 0, "MX0.pipe": 0, "MX0.drain": 0, "MX1.load": 0, "MX1.pipe": 0,
+                         "MX1.drain": 0, "STU": 0}
         self.res_last = {}      # poslednji nalog koji drzi resurs (za MX.SWAP)
         self.mx = [dict(active=np.zeros((64, 64), np.float32), shadow=np.zeros((64, 64), np.float32),
                         acc=[np.zeros((256, 64), np.float32) for _ in range(2)],
@@ -206,7 +241,7 @@ class Tile:
         self.halted = prog is None or len(prog) == 0
         self.stall = ""
         self.mcast = 0
-        self.stats = dict(instr=0, mx_busy=[0, 0], mx_macs=[0, 0], dma_busy=0, dma_bytes=0, vpu=0, stu=0)
+        self.stats = dict(instr=0, mx_busy=[0, 0], mx_macs=[0, 0], dma_busy=0, dma_bytes=0, vpu=0, stu=0, stu_busy=0)
 
     def xr(self, r):
         return self.x[r] & 0xFFFFFFFF
@@ -226,9 +261,12 @@ class Tile:
 
 # ------------------------------------------------------------ cip
 class Chip:
-    def __init__(self, programs, dram_bytes=32 << 20, ntiles=None, trace=False):
-        """programs: lista (instrukcije, labele) po polju; None = polje ne radi."""
+    def __init__(self, programs, dram_bytes=32 << 20, ntiles=None, trace=False, timing=None, mesh_cols=None):
+        """programs: lista (instrukcije, labele) po polju; None = polje ne radi.
+        timing: zamene za YAML timing (npr. dict(mx_pipelined=False) daje vremenski model 0.2)."""
+        self.T = dict(T, **(timing or {}))
         n = ntiles or len(programs)
+        self.mesh_cols = mesh_cols or (self.T["mesh_cols"] if n <= 24 else 8)
         self.mem = Memory(n, dram_bytes)
         self.tiles = []
         for i in range(n):
@@ -260,6 +298,7 @@ class Chip:
                 continue
             cands = [o.end for o in self.inflight] + [tl.busy_until for tl in self.tiles
                                                     if not tl.halted and tl.busy_until > self.t]
+            cands += [v for tl in self.tiles for v in tl.res_free.values() if v > self.t]   # 0.3: resource freed before op end
             if not cands:
                 waits = [f"polje {tl.idx}: {tl.stall or 'stoji'} (pc={tl.pc})" for tl in self.tiles if not tl.halted]
                 qs = [f"polje {tl.idx} {u}: {q[0]} ceka sem{q[0].w}={tl.sem[q[0].w]}"
@@ -297,8 +336,8 @@ class Chip:
 
     def _resources(self, o):
         n = o.ins.op
-        if o.unit == "DMA":
-            return ["DMA"]
+        if o.unit in ("DMA", "STU"):
+            return [o.unit]
         a = o.unit
         if n.endswith(".LDW"):
             return [a + ".load"]
@@ -306,21 +345,48 @@ class Chip:
             return [a + ".load", a + ".pipe"]
         if n.endswith(".CFG"):
             return []
+        if self.T["mx_pipelined"] and n.endswith((".ST", ".RSCALE")):
+            return [a + ".drain"]     # 0.3: accumulator port, does not hold the array
         return [a + ".pipe"]
+
+    def _acc_blocked(self, o):
+        """0.3: hardware interlock per accumulator (pipelined mode only). MX.MM after MX.MM on the same
+        accumulator streams; anything else waits for in-flight users of that accumulator to finish."""
+        if not self.T["mx_pipelined"] or o.unit not in ("MX0", "MX1"):
+            return False
+        n = o.ins.op
+        if not n.endswith((".MM", ".ST", ".RSCALE", ".ZERO")):
+            return False
+        acc = o.ins.args["_f"]["rs2"]
+        tl = self.tiles[o.tile]
+        older = [e for e in self.inflight if e.tile == o.tile] + tl.queues[o.unit] + tl.queues[o.unit + ".D"]
+        for e in older:
+            if e is o or e.id > o.id or e.unit != o.unit:
+                continue
+            eop = e.ins.op
+            if not eop.endswith((".MM", ".ST", ".RSCALE", ".ZERO")) or e.ins.args["_f"].get("rs2") != acc:
+                continue
+            if n.endswith(".MM") and eop.endswith(".MM"):
+                continue
+            return True
+        return False
 
     def _try_start(self, tl, unit, o):
         res = self._resources(o)
         if any(tl.res_free[r] > self.t for r in res):
+            return False
+        if self._acc_blocked(o):
             return False
         if o.w and tl.sem[o.w] <= 0:
             return False
         if o.w:
             tl.sem[o.w] -= 1
         o.start = self.t
+        o.hold = None
         dur = self._execute_async(tl, o)
         o.end = self.t + max(1, dur)
         for r in res:
-            tl.res_free[r] = o.end
+            tl.res_free[r] = self.t + o.hold if (o.hold is not None and r.endswith(".pipe")) else o.end
         self._check_hazard(o.reads, o.writes, o, f"{o}")
         self.inflight.append(o)
         return True
@@ -389,6 +455,8 @@ class Chip:
                 outs.append((b, data[k * R:(k + 1) * R])); o.writes += mem.regions(b, i)
             o.apply = lambda: [mem.write(b, i, a) for b, a in outs]
             return self._dma_time(tl, o, int(data.size * fp.elem_bytes(dst.dt)))
+        if n == "STU.GDN":
+            return self._stu_gdn(tl, o)
         # ---- sistolicki niz
         arr = int(o.unit[2])
         mx = tl.mx[arr]
@@ -404,8 +472,8 @@ class Chip:
             W[:d.rows, :d.cols] = mem.read(d, i)
             o.reads = mem.regions(d, i)
             o.apply = lambda: mx.__setitem__("shadow", W)
-            st["mx_busy"][arr] += T["mx_ldw_cycles"]
-            return T["mx_ldw_cycles"]
+            st["mx_busy"][arr] += self.T["mx_ldw_cycles"]
+            return self.T["mx_ldw_cycles"]
         if n.endswith(".SWAP"):
             o.apply = lambda: (mx.__setitem__("active", mx["shadow"]), mx.__setitem__("shadow", mx["active"]))
             return 1
@@ -422,25 +490,76 @@ class Chip:
             def ap():
                 mx["acc"][acc][:M] = (mx["acc"][acc][:M] + prod).astype(np.float32)
             o.apply = ap
+            o.acc = acc
             cyc = M + 127
-            st["mx_busy"][arr] += cyc
+            if self.T["mx_pipelined"]:
+                o.hold = max(1, M)        # 0.3: the next MX.MM may enter after M cycles
+            st["mx_busy"][arr] += o.hold if o.hold else cyc
             st["mx_macs"][arr] += M * K * 64
             return cyc
         if n.endswith(".ZERO"):
             acc = f["rs2"]
+            o.acc = acc
             o.apply = lambda: mx["acc"][acc].fill(0)
             return 1
+        if n.endswith(".RSCALE"):
+            d, acc = S["rs1"], f["rs2"]
+            o.acc = acc
+            stat = mem.read(d, i)
+            o.reads = mem.regions(d, i)
+            a = stat[:, 2].astype(np.float32)
+
+            def ap_rs():
+                mx["acc"][acc][:d.rows] = (mx["acc"][acc][:d.rows] * a[:, None]).astype(np.float32)
+            o.apply = ap_rs
+            return max(1, d.rows) + (self.T["mx_drain_latency"] if self.T["mx_pipelined"] else 0)
         if n.endswith(".ST"):
             d, acc = S["rs1"], f["rs2"]
+            o.acc = acc
             cfg = mx["cfg"]
             Y = mx["acc"][acc][:d.rows, :d.cols] * np.float32(cfg["scale"])
             if cfg["bias"] is not None:
                 Y = Y + mem.read(cfg["bias"], i).reshape(1, -1)[:, :d.cols]
-            Y = fp.ACT[cfg["act"]](Y.astype(np.float32))
+            if cfg.get("colscale") is not None:          # 0.3: skala po izlaznom kanalu (koloni)
+                cs = cfg["colscale"]
+                Y = Y * mem.read(cs, i).reshape(1, -1)[:, :d.cols]
+                o.reads = o.reads + mem.regions(cs, i)
+            Y = Y.astype(np.float32)
             o.writes = mem.regions(d, i)
-            o.apply = lambda: mem.write(d, i, Y)
-            st["mx_busy"][arr] += d.rows
-            return max(1, d.rows)
+            rowop, sd = cfg.get("rowop", 0), cfg.get("stat")
+            stat_out = None
+            if rowop:
+                if sd is None or sd.cols != 4 or sd.dt != fp.FP32 or sd.rows < d.rows:
+                    raise SimError(f"{o}: rowop trazi deskriptor statistike FP32 sa 4 kolone i >= {d.rows} redova")
+                stat = mem.read(sd, i)[:d.rows].astype(np.float32)
+                o.reads += mem.regions(sd, i)
+                o.writes += mem.regions(sd, i)
+                if rowop == 1:      # online softmax
+                    m_old, l_old = stat[:, 0], stat[:, 1]
+                    m_new = np.maximum(m_old, Y.max(1))
+                    P = np.exp(Y - m_new[:, None]).astype(np.float32)
+                    with np.errstate(invalid="ignore"):
+                        al = np.where(np.isneginf(m_old), np.float32(0), np.exp(m_old - m_new)).astype(np.float32)
+                    l_new = (l_old * al + P.sum(1, dtype=np.float32)).astype(np.float32)
+                    stat_out = np.stack([m_new, l_new, al, np.zeros_like(al)], 1)
+                    Y = P
+                elif rowop == 2:    # normalize by l
+                    Y = (Y / stat[:, 1:2]).astype(np.float32)
+                elif rowop == 3:    # 0.3: skala po redu (tokenu), kolona 2 statistike
+                    Y = (Y * stat[:, 2:3]).astype(np.float32)
+            Y = fp.ACT[cfg["act"]](Y.astype(np.float32))
+            full = None
+            if stat_out is not None:
+                full = mem.read(sd, i).astype(np.float32)
+                full[:d.rows] = stat_out
+
+            def ap_st():
+                mem.write(d, i, Y)
+                if full is not None:
+                    mem.write(sd, i, full)
+            o.apply = ap_st
+            st["mx_busy"][arr] += 0 if self.T["mx_pipelined"] else d.rows
+            return max(1, d.rows) + (self.T["mx_drain_latency"] if (self.T["mx_pipelined"] and rowop) else 0)
         raise SimError(f"nepodrzan nalog {n}")
 
     def _tile_of(self, d, tile):
@@ -451,16 +570,17 @@ class Chip:
         keys = {k[0] for k, _, _ in o.reads + o.writes}
         tiles = {k[1] for k, _, _ in o.reads + o.writes if k[0] == "sram"}
         if "dram" in keys:
-            bw = T["dram_bytes_per_cycle"]
+            bw = self.T["dram_bytes_per_cycle"]
         elif len(tiles) > 1 or (tiles and tl.idx not in tiles):
-            bw = T["noc_bytes_per_cycle"]
+            bw = self.T["noc_bytes_per_cycle"]
         else:
-            bw = T["sram_bytes_per_cycle"]
+            bw = self.T["sram_bytes_per_cycle"]
         hops = 0
         for t in tiles:
             if t != tl.idx:   # mreza 6x4, XY rutiranje
-                hops = max(hops, abs(t % 6 - tl.idx % 6) + abs(t // 6 - tl.idx // 6))
-        cyc = T["dma_setup_cycles"] + math.ceil(nbytes / bw) + hops * T["noc_hop_latency"]
+                mc = self.mesh_cols
+                hops = max(hops, abs(t % mc - tl.idx % mc) + abs(t // mc - tl.idx // mc))
+        cyc = self.T["dma_setup_cycles"] + math.ceil(nbytes / bw) + hops * self.T["noc_hop_latency"]
         tl.stats["dma_busy"] += cyc
         tl.stats["dma_bytes"] += nbytes
         return cyc
@@ -490,15 +610,18 @@ class Chip:
         """Izvrsava jednu instrukciju; vraca False ako jezgro mora da ceka."""
         op, a = ins.op, ins.args
         nxt = tl.pc + 1
-        cost = T["core_cpi"]
+        cost = self.T["core_cpi"]
         mem, i = self.mem, tl.idx
         if ins.xcry:
             f = a["_f"]
             d = ins.idef
             if not d.sync:
-                unit = "DMA" if d.unit == "DMA" else f"MX{d.array}"
-                q = tl.queues[unit]
-                if len(q) >= T["issue_queue_depth"]:
+                unit = d.unit if d.unit in ("DMA", "STU") else f"MX{d.array}"
+                qkey = unit
+                if unit.startswith("MX") and self.T["mx_pipelined"] and op.endswith((".ST", ".RSCALE", ".CFG")):
+                    qkey = unit + ".D"       # 0.3: drain sub-queue (accumulator port), ordered by the acc scoreboard
+                q = tl.queues[qkey]
+                if len(q) >= self.T["issue_queue_depth"]:
                     tl.stall = f"pun red {unit}"
                     return False
                 o = Op(i, unit, ins, self.t)
@@ -507,6 +630,10 @@ class Chip:
                         o.snap[k] = tl.td[f[k]].copy() if f[k] < 8 else None
                 if op in ("DMA.GATHER",):
                     o.snap["rs1+1"] = tl.td[f["rs1"] + 1].copy()
+                if op == "STU.GDN":
+                    if f["rs1"] > 3:
+                        raise SimError("STU.GDN: td_n mora biti td0..td3 (koristi td_n..td_n+4)")
+                    o.snap["gdn"] = [tl.td[f["rs1"] + k].copy() for k in range(5)]
                 if op in ("DMA.SCATTER",):
                     o.snap["rs2+1"] = tl.td[f["rs2"] + 1].copy()
                 if op == "NOC.MCAST":
@@ -514,7 +641,9 @@ class Chip:
                 if op.endswith(".CFG"):
                     c = tl.xr(f["rs1"])
                     o.snap["cfg"] = dict(act=c & 3, bias=tl.td[(c >> 3) & 7].copy() if c & 4 else None,
-                                         scale=float(tl.f[f["rs2"]]) if c & 64 else 1.0)
+                                         scale=float(tl.f[f["rs2"]]) if c & 64 else 1.0,
+                                         rowop=(c >> 7) & 3, stat=tl.td[(c >> 9) & 7].copy() if (c >> 7) & 3 else None,
+                                         colscale=tl.td[(c >> 13) & 7].copy() if c >> 12 & 1 else None)
                 q.append(o)
             else:
                 cost = self._exec_sync(tl, ins, f)
@@ -605,6 +734,9 @@ class Chip:
                 d.base = (d.base & 0xFFFFFFFF) | ((val & 0xFF) << 32)
             else:
                 name = ["base", "basehi", "rows", "cols", "stride", "dt", "layout", "scaleoff"][fld]
+                if name == "scaleoff":      # 0.3: 24-bit signed byte offset
+                    val &= 0xFFFFFF
+                    val = val - (1 << 24) if val & 0x800000 else val
                 setattr(d, name, val)
             return 1
         if op == "TD.ADV":
@@ -616,9 +748,10 @@ class Chip:
             raw = mem.sram[i][addr:addr + 16]
             self._core_access(tl, reads=[(("sram", i), addr, addr + 16)], what=ins.text)
             w = int.from_bytes(raw, "little")
+            so = (w >> 104) & 0xFFFFFF
             tl.td[f["rd"]] = Desc(base=w & ((1 << 40) - 1), rows=(w >> 40) & 0xFFFF, cols=(w >> 56) & 0xFFFF,
                                   stride=(w >> 72) & 0xFFFFFF, dt=(w >> 96) & 0xF, layout=(w >> 100) & 0xF,
-                                  scaleoff=(w >> 104) & 0xFFFF)
+                                  scaleoff=so - (1 << 24) if so & 0x800000 else so)
             return 1
         if op == "SEM.WAIT":
             s = f["arg"] & 15
@@ -638,7 +771,7 @@ class Chip:
             s, t = f["arg"] & 15, tl.xr(f["rs1"])
             if s:
                 self.tiles[t].sem[s] += 1
-            return 1 + T["noc_hop_latency"]
+            return 1 + self.T["noc_hop_latency"]
         if op == "FENCE.ACC":
             if not tl.idle():
                 tl.stall = "FENCE.ACC"
@@ -661,31 +794,35 @@ class Chip:
             return False
         # ---- vektorska jedinica: 16 x FP32
         V = tl.v
-        if op in ("VADD", "VSUB", "VMUL", "VFMA", "VMAX", "VMIN"):
+        if op in ("VADD", "VSUB", "VMUL", "VFMA", "VMAX", "VMIN", "VCMPLT", "VCMPEQ", "VSEL"):
             x, y = V[f["rs1"]], V[f["rs2"]]
-            V[f["rd"]] = {"VADD": x + y, "VSUB": x - y, "VMUL": x * y, "VFMA": V[f["rd"]] + x * y,
-                          "VMAX": np.maximum(x, y), "VMIN": np.minimum(x, y)}[op]
+            V[f["rd"]] = {"VADD": lambda: x + y, "VSUB": lambda: x - y, "VMUL": lambda: x * y,
+                          "VFMA": lambda: V[f["rd"]] + x * y, "VMAX": lambda: np.maximum(x, y),
+                          "VMIN": lambda: np.minimum(x, y), "VCMPLT": lambda: (x < y).astype(np.float32),
+                          "VCMPEQ": lambda: (x == y).astype(np.float32),
+                          "VSEL": lambda: np.where(V[0] != 0, x, y)}[op]()
             tl.stats["vpu"] += 1
-            return T["vpu_cycles"]
+            return self.T["vpu_cycles"]
         if op in ("VADD.F", "VSUB.F", "VMUL.F", "VFMA.F"):
             x, y = V[f["rs1"]], np.float32(tl.f[f["rs2"]])
             V[f["rd"]] = {"VADD.F": x + y, "VSUB.F": x - y, "VMUL.F": x * y, "VFMA.F": V[f["rd"]] + x * y}[op]
             tl.stats["vpu"] += 1
-            return T["vpu_cycles"]
+            return self.T["vpu_cycles"]
         if op in ("VEXP", "VRSQRT", "VRCP", "VSILU", "VGELU"):
             x = V[f["rs1"]]
             with np.errstate(all="ignore"):
                 V[f["rd"]] = {"VEXP": np.exp(x), "VRSQRT": 1 / np.sqrt(x), "VRCP": 1 / x,
                               "VSILU": fp.silu(x), "VGELU": fp.gelu(x)}[op]
             tl.stats["vpu"] += 1
-            return T["vpu_transcendental_cycles"]
+            return self.T["vpu_transcendental_cycles"]
         if op in ("VLD", "VST"):
             d = tl.td[f["rs1"]]
             idx0 = tl.xr(f["rs2"])
             if fp.is_packed(d.dt):
                 raise SimError("VLD/VST ne rade sa FP4; za upis koristi VQUANT.NV4")
             eb = int(fp.elem_bytes(d.dt))
-            addrs = [mem.elem_addr(d, idx0 + k) for k in range(16)]
+            vl = tl.vl
+            addrs = [mem.elem_addr(d, idx0 + k) for k in range(vl)]
             regs = []
             for ad in addrs:
                 key, buf, off = mem.resolve(ad, i)
@@ -695,15 +832,15 @@ class Chip:
             if op == "VLD":
                 self._core_access(tl, reads=regs, what=ins.text)
                 buf = mem.sram[i]
-                V[f["rd"]] = np.array([fp.from_bytes(buf[o:o + eb], d.dt, 1)[0] for _, o, _ in regs], np.float32)
+                V[f["rd"]][:vl] = np.array([fp.from_bytes(buf[o:o + eb], d.dt, 1)[0] for _, o, _ in regs], np.float32)
             else:
                 self._core_access(tl, writes=regs, what=ins.text)
                 buf = mem.sram[i]
-                q = fp.quantize(V[f["rd"]], d.dt).tobytes()
+                q = fp.quantize(V[f["rd"]][:vl], d.dt).tobytes()
                 for k, (_, o, _) in enumerate(regs):
                     buf[o:o + eb] = q[k * eb:(k + 1) * eb]
             tl.stats["vpu"] += 1
-            return T["vpu_cycles"]
+            return max(1, math.ceil(vl * eb / self.T["vpu_sram_bytes_per_cycle"]))
         if op == "VQUANT.NV4":
             d = tl.td[f["rs1"]]
             if d.dt != fp.NVFP4 or d.T:
@@ -711,21 +848,45 @@ class Chip:
             idx0 = tl.xr(f["rs2"])
             if idx0 % 16:
                 raise SimError("VQUANT.NV4: element mora biti poravnat na blok od 16")
-            r, c = divmod(idx0, d.cols)
-            e, s = fp.pack_fp4(V[f["rd"]], fp.NVFP4)
-            key, buf, off = mem.resolve(d.base, i)
-            eo = off + r * d.stride + c // 2
-            so = off + d.scaleoff + (r * d.cols + c) // 16
-            self._core_access(tl, writes=[(key, eo, eo + 8), (key, so, so + 1)], what=ins.text)
-            buf[eo:eo + 8] = e
-            buf[so:so + 1] = s
+            if tl.vl % 16:
+                raise SimError("VQUANT.NV4: vl mora biti umnozak 16")
+            for b in range(tl.vl // 16):
+                r, c = divmod(idx0 + 16 * b, d.cols)
+                e, s = fp.pack_fp4(V[f["rd"]][16 * b:16 * b + 16], fp.NVFP4)
+                key, buf, off = mem.resolve(d.base, i)
+                eo = off + r * d.stride + c // 2
+                so = off + d.scaleoff + (r * d.cols + c) // 16
+                self._core_access(tl, writes=[(key, eo, eo + 8), (key, so, so + 1)], what=ins.text)
+                buf[eo:eo + 8] = e
+                buf[so:so + 1] = s
             tl.stats["vpu"] += 1
             return 2
         if op in ("VREDMAX", "VREDSUM"):
-            x = V[f["rs1"]]
+            x = V[f["rs1"]][:tl.vl]
             tl.f[f["rd"]] = np.max(x) if op == "VREDMAX" else np.float32(np.sum(x, dtype=np.float32))
             tl.stats["vpu"] += 1
             return 2
+        if op == "VSETVL":
+            tl.vl = max(0, min(tl.xr(f["rs1"]), self.T["vpu_lanes"]))
+            tl.setx(f["rd"], tl.vl)
+            return 1
+        if op == "VREDARGMAX":
+            tl.setx(f["rd"], int(np.argmax(V[f["rs1"]][:tl.vl])))
+            tl.stats["vpu"] += 1
+            return 2
+        if op == "VTOPK":
+            rd = f["rd"]
+            if rd > 30:
+                raise SimError("VTOPK koristi v[rd] i v[rd+1]")
+            base = tl.xr(f["rs2"])
+            vals = np.concatenate([V[rd][:16], V[f["rs1"]][:tl.vl]])
+            idx = np.concatenate([V[rd + 1][:16].astype(np.int64),
+                                  base + np.arange(tl.vl, dtype=np.int64)])
+            order = np.lexsort((idx, -vals))[:16]          # descending value, ties -> lower index
+            V[rd][:16] = vals[order]
+            V[rd + 1][:16] = idx[order].astype(np.float32)     # indeksi kao tacni FP32 celi brojevi (< 2^24)
+            tl.stats["vpu"] += 1
+            return 4
         if op == "VBCAST":
             V[f["rd"]] = np.float32(tl.f[f["rs1"]])
             return 1
@@ -741,7 +902,7 @@ class Chip:
 
     def _stu(self, tl, ins, f):
         op, mem, i = ins.op, self.mem, tl.idx
-        per = T["stu_elems_per_cycle"]
+        per = self.T["stu_elems_per_cycle"]
         if op == "STU.LD":
             d = tl.td[f["rs1"]]
             if d.rows > 128 or d.cols > 128:
@@ -784,10 +945,43 @@ class Chip:
             return math.ceil(S.size / per)
         raise SimError(f"nepodrzana instrukcija {op}")
 
+    def _stu_gdn(self, tl, o):
+        """0.3 STU.GDN: T tokena jedne glave u jednom prolazu kroz redove stanja.
+        Racuna se u FP32; stanje se cita i pise u tipu iz deskriptora (FP16)."""
+        mem, i = self.mem, tl.idx
+        Sd, Kd, Vd, Qd, Od = o.snap["gdn"]
+        Gd = o.snap["rs2"]
+        S = mem.read(Sd, i).astype(np.float32)
+        K, Vv, Q = (mem.read(d, i).astype(np.float32) for d in (Kd, Vd, Qd))
+        G = mem.read(Gd, i).astype(np.float32)
+        Tn = Kd.rows
+        dv, dk = S.shape
+        if K.shape != (Tn, dk) or Q.shape != (Tn, dk) or Vv.shape != (Tn, dv) or G.shape[0] < Tn:
+            raise SimError(f"{o}: oblici S {S.shape}, K {K.shape}, V {Vv.shape}, Q {Q.shape}, g {G.shape}")
+        out = np.zeros((Tn, dv), np.float32)
+        for t in range(Tn):
+            a, b = np.float32(G[t, 0]), np.float32(G[t, 1])
+            S = (a * S).astype(np.float32)
+            u = (S @ K[t]).astype(np.float32)
+            S = (S + b * np.outer(Vv[t] - u, K[t])).astype(np.float32)
+            out[t] = (S @ Q[t]).astype(np.float32)
+        o.reads = sum((mem.regions(d, i) for d in (Sd, Kd, Vd, Qd, Gd)), [])
+        o.writes = mem.regions(Sd, i) + mem.regions(Od, i)
+
+        def ap():
+            mem.write(Sd, i, S)
+            mem.write(Od, i, out.reshape(Od.rows, Od.cols))
+        o.apply = ap
+        W = self.T["stu_macs_per_cycle"]
+        cyc = Tn * math.ceil(3 * dv * dk / W) + self.T["stu_latency"]
+        tl.stats["stu"] += 1
+        tl.stats["stu_busy"] += cyc
+        return cyc
+
     # ---------------- izvestaj
     def report(self):
         cyc = max(self.t, 1)
-        out = dict(cycles=self.t, us=self.t / (T["clock_ghz"] * 1e3), tiles=[])
+        out = dict(cycles=self.t, us=self.t / (self.T["clock_ghz"] * 1e3), tiles=[])
         for tl in self.tiles:
             s = tl.stats
             macs = sum(s["mx_macs"])
