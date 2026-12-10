@@ -8,6 +8,9 @@
 .equ FP8, 3
 .equ U32, 8
 
+    li t0, 16                     # 0.3: VPU ima 64 trake; ovaj program je pisan za 16
+    VSETVL t0, t0
+
     li t0, Q                      # td0: upiti Q, G x 64, FP8
     TD.SET td0, t0, base
     li t0, G

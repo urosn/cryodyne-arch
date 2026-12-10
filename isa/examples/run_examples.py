@@ -16,6 +16,7 @@ from xcrysim import fp                                # noqa: E402
 from xcrysim.machine import Desc                       # noqa: E402
 
 SEEDS = dict(matmul=11, attention=12, gdn=13, moe=14)
+TIMING = {}          # npr. dict(mx_pipelined=False) za vremenski model 0.2
 
 
 def _src(name):
@@ -37,11 +38,11 @@ def _rel(a, b):
 
 
 # ---------------------------------------------------------------- 9.1
-def ex_matmul(M=256, K=256, N=128):
+def ex_matmul(M=256, K=256, N=128, prog_name="matmul.s"):
     RNG = np.random.default_rng(SEEDS['matmul'])   # svaki primer ima svoje seme: rezultat je isti u svakom pokretanju
     consts = dict(M=M, K=K, N=N)
-    prog = X.assemble(_src("matmul.s"), consts)
-    chip = X.Chip([prog], trace=True)
+    prog = X.assemble(_src(prog_name), consts)
+    chip = X.Chip([prog], trace=True, timing=TIMING)
     A = fp.round_to(RNG.standard_normal((M, K)), fp.FP8E4M3)
     W = fp.round_to(RNG.standard_normal((K, N)) * 0.1, fp.FP8E4M3)
     a0, a3, a4, a2 = 0x00000, 0x10000, 0x11000, 0x20000
@@ -55,21 +56,21 @@ def ex_matmul(M=256, K=256, N=128):
     err = _rel(C, ref)
     rep = chip.report()
     ideal = M * K * N / (64 * 64)
-    return dict(name="9.1 mnozenje matrica (dvostruki bafer)", shape=f"{M}x{K} x {K}x{N}, FP8 -> BF16",
+    return dict(name="9.1 mnozenje matrica (dvostruki bafer)" + (" v0.3" if prog_name != "matmul.s" else ""), shape=f"{M}x{K} x {K}x{N}, FP8 -> BF16",
                 cycles=cyc, mx_util=ideal / cyc, err=err, tol=1e-6, ok=err <= 1e-6, chip=chip,
                 note="greska meri razliku od NumPy-ja posle zaokruzivanja na BF16")
 
 
 # ---------------------------------------------------------------- 9.2
-def ex_attention(G=8, D=64, L=256):
+def ex_attention(G=8, D=64, L=256, prog_name="attn_decode.s"):
     RNG = np.random.default_rng(SEEDS['attention'])   # svaki primer ima svoje seme: rezultat je isti u svakom pokretanju
     P, CH = 16, 64
     nch, npage = L // CH, L // P
     A = dict(Q=0x0000, KTAB=0x1000, VTAB=0x1100, BUFK=0x2000, BUFV=0x3000, SBUF=0x4000, PBUF=0x5000,
              OBUF=0x6000, OACC=0x7000, MROW=0x8000, LROW=0x8100, AROW=0x8200, OUT=0x9000,
-             KPOOL=0x0, VPOOL=0x100000, G=G, D=D, NCH=nch)
-    prog = X.assemble(_src("attn_decode.s"), A)
-    chip = X.Chip([prog], trace=True)
+             KPOOL=0x0, VPOOL=0x100000, G=G, D=D, NCH=nch, STAT=0xA000)
+    prog = X.assemble(_src(prog_name), A)
+    chip = X.Chip([prog], trace=True, timing=TIMING)
     Q = fp.round_to(RNG.standard_normal((G, D)), fp.FP8E4M3)
     Kc = fp.round_to(RNG.standard_normal((L, D)), fp.FP8E4M3)
     Vc = fp.round_to(RNG.standard_normal((L, D)), fp.FP8E4M3)
@@ -82,6 +83,8 @@ def ex_attention(G=8, D=64, L=256):
     _put(chip, A["VTAB"], slots * P * D, fp.U32)
     _put(chip, A["Q"], Q, fp.FP8E4M3)
     _put(chip, A["MROW"], np.full(G, -np.inf), fp.FP32)
+    st = np.zeros((G, 4), np.float32); st[:, 0] = -np.inf      # 0.3: statistika redova (m, l, alfa, -)
+    _put(chip, A["STAT"], st, fp.FP32)
     cyc = chip.run()
     O = _get(chip, A["OUT"], (G, D), fp.BF16)
 
@@ -100,17 +103,17 @@ def ex_attention(G=8, D=64, L=256):
     Px = np.exp(Sx - Sx.max(1, keepdims=True)); Px /= Px.sum(1, keepdims=True)
     ref_b = Px @ Vc
     err_a, err_b = _rel(O, ref_a), _rel(O, ref_b)
-    return dict(name="9.2 korak dekodiranja atencije", shape=f"G={G}, d={D}, kontekst {L}, stranice po 16",
+    return dict(name="9.2 korak dekodiranja atencije" + (" v0.3" if prog_name != "attn_decode.s" else ""), shape=f"G={G}, d={D}, kontekst {L}, stranice po 16",
                 cycles=cyc, mx_util=(2 * G * L * D / 4096) / cyc, err=err_a, tol=1e-2, ok=err_a <= 1e-2,
                 err_exact=err_b, chip=chip,
                 note=f"prema tacnoj atenciji u float64: {err_b:.2%} (P u FP8)")
 
 
 # ---------------------------------------------------------------- 9.3
-def ex_gdn(T=16, D=128):
+def ex_gdn(T=16, D=128, prog_name="gdn.s"):
     RNG = np.random.default_rng(SEEDS['gdn'])   # svaki primer ima svoje seme: rezultat je isti u svakom pokretanju
-    prog = X.assemble(_src("gdn.s"), dict(T=T, D=D))
-    chip = X.Chip([prog])
+    prog = X.assemble(_src(prog_name), dict(T=T, D=D))
+    chip = X.Chip([prog], timing=TIMING)
     S0 = fp.round_to(RNG.standard_normal((D, D)) * 0.05, fp.FP16)
     k = RNG.standard_normal((T, D)); k /= np.linalg.norm(k, axis=1, keepdims=True)
     k = fp.round_to(k, fp.BF16)
@@ -118,17 +121,23 @@ def ex_gdn(T=16, D=128):
     q = fp.round_to(RNG.standard_normal((T, D)) / np.sqrt(D), fp.BF16)
     alpha = RNG.uniform(0.85, 0.999, T).astype(np.float32)
     beta = RNG.uniform(0.1, 0.9, T).astype(np.float32)
-    a = dict(S=0x0, K=0x10000, V=0x12000, Q=0x14000, O=0x16000, AL=0x18000, BE=0x18100)
+    a = dict(S=0x0, K=0x10000, V=0x12000, Q=0x14000, O=0x16000, AL=0x18000, BE=0x18100, G=0x18200)
     _put(chip, a["S"], S0, fp.FP16)
     for nm, arr in (("K", k), ("V", v), ("Q", q)):
         _put(chip, a[nm], arr, fp.BF16)
     _put(chip, a["AL"], alpha, fp.FP32); _put(chip, a["BE"], beta, fp.FP32)
+    _put(chip, a["G"], np.stack([alpha, beta], 1), fp.FP32)   # 0.3: kapije za STU.GDN
     t = chip.tiles[0]
     t.td[0] = Desc(a["S"], D, D, D * 2, fp.FP16)
     t.td[1] = Desc(a["K"], 1, D, D * 2, fp.BF16)
     t.td[2] = Desc(a["V"], 1, D, D * 2, fp.BF16)
     t.td[3] = Desc(a["Q"], 1, D, D * 2, fp.BF16)
     t.td[4] = Desc(a["O"], 1, D, D * 4, fp.FP32)
+    if prog_name != "gdn.s":                     # 0.3: STU.GDN vidi svih T tokena odjednom
+        for kk, nm in ((1, "K"), (2, "V"), (3, "Q")):
+            t.td[kk] = Desc(a[nm], T, D, D * 2, fp.BF16)
+        t.td[4] = Desc(a["O"], T, D, D * 4, fp.FP32)
+        t.td[5] = Desc(a["G"], T, 2, 8, fp.FP32)
     t.x[14], t.x[15] = a["AL"], a["BE"]
     cyc = chip.run()
     O = _get(chip, a["O"], (T, D), fp.FP32)
@@ -141,7 +150,7 @@ def ex_gdn(T=16, D=128):
     err = _rel(O, np.array(outs))
     err_s = _rel(S_end, fp.round_to(S, fp.FP16))
     ok = err <= 1e-4 and err_s <= 1e-3
-    return dict(name="9.3 Gated DeltaNet (STU)", shape=f"{T} tokena, stanje {D}x{D} FP16",
+    return dict(name="9.3 Gated DeltaNet (STU)" + (" v0.3" if prog_name != "gdn.s" else ""), shape=f"{T} tokena, stanje {D}x{D} FP16",
                 cycles=cyc, mx_util=None, err=max(err, err_s), tol=1e-3, ok=ok, chip=chip,
                 note=f"izlaz {err:.1e}, stanje posle FP16 {err_s:.1e}; referenca u obliku S(I - b k k^T)")
 
@@ -153,7 +162,7 @@ def ex_moe(T=16):
              Y=0xA000, WE=0x0, OUTB=0x6000, REPLY=0x8000)
     router = X.assemble(_src("moe_router.s"), c)
     expert = X.assemble(_src("moe_expert.s"), c)
-    chip = X.Chip([router, expert, expert], trace=True)
+    chip = X.Chip([router, expert, expert], trace=True, timing=TIMING)
     Xt = fp.round_to(RNG.standard_normal((T, 64)), fp.FP8E4M3)
     Wr = fp.round_to(RNG.standard_normal((64, 2)) * 0.2, fp.FP8E4M3)
     We = [fp.round_to(RNG.standard_normal((64, 64)) * 0.1, fp.FP8E4M3) for _ in range(2)]
@@ -176,7 +185,7 @@ def ex_moe(T=16):
 # ---------------------------------------------------------------- greske koje simulator mora da uhvati
 def ex_bug_v01():
     prog = X.assemble(_src("bug_v01.s"))
-    chip = X.Chip([prog])
+    chip = X.Chip([prog], timing=TIMING)
     t = chip.tiles[0]
     t.td[1] = Desc(X.DRAM_BASE, 64, 64, 64, fp.FP8E4M3)
     t.td[2] = Desc(0x10000, 64, 64, 64, fp.FP8E4M3)
@@ -196,7 +205,21 @@ def ex_deadlock():
         return dict(name="zastoj (semafor koji niko ne javlja)", ok=True, msg=" ".join(str(e).split()))
 
 
-EXAMPLES = [ex_matmul, ex_attention, ex_gdn, ex_moe]
+def v02(f):
+    """Program iz nacrta 0.2 na vremenskom modelu 0.2 (niz ne radi protocno, MX.ST blokira niz)."""
+    def g():
+        saved = dict(TIMING); TIMING.clear(); TIMING.update(mx_pipelined=False)
+        try:
+            return f()
+        finally:
+            TIMING.clear(); TIMING.update(saved)
+    g.__name__ = f.__name__ + "_v02"
+    return g
+
+
+EXAMPLES = [v02(ex_matmul), v02(ex_attention), v02(ex_gdn), v02(ex_moe),
+            lambda: ex_matmul(prog_name="matmul_v03.s"), lambda: ex_attention(prog_name="attn_decode_v03.s"),
+            lambda: ex_gdn(prog_name="gdn_v03.s"), ex_moe]
 CHECKS = [ex_bug_v01, ex_deadlock]
 
 

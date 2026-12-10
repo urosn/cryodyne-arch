@@ -1,0 +1,50 @@
+{
+ "model as in repo (vec = TF/8, FP4 2x)": {
+  "vec_tflops": 44.24,
+  "8k": 216,
+  "64k": 80,
+  "alati 512": 640
+ },
+ "model, FP4 1x (vec = TF/8)": {
+  "vec_tflops": 44.24,
+  "8k": 152,
+  "64k": 72,
+  "alati 512": 512
+ },
+ "ISA v0.2 STU 64": {
+  "vec_tflops": 2.43,
+  "8k": 112,
+  "64k": 64,
+  "alati 512": 168
+ },
+ "ISA v0.2 STU 128": {
+  "vec_tflops": 4.82,
+  "8k": 128,
+  "64k": 72,
+  "alati 512": 272
+ },
+ "ISA v0.2 STU 256": {
+  "vec_tflops": 9.47,
+  "8k": 144,
+  "64k": 72,
+  "alati 512": 352
+ },
+ "ISA v0.3 STU.GDN W=64": {
+  "vec_tflops": 3.67,
+  "8k": 120,
+  "64k": 64,
+  "alati 512": 224
+ },
+ "ISA v0.3 STU.GDN W=128": {
+  "vec_tflops": 7.3,
+  "8k": 136,
+  "64k": 72,
+  "alati 512": 320
+ },
+ "ISA v0.3 STU.GDN W=256": {
+  "vec_tflops": 14.44,
+  "8k": 144,
+  "64k": 72,
+  "alati 512": 416
+ }
+}
