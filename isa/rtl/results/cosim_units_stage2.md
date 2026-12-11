@@ -33,6 +33,12 @@ and SRAM and reads results through the AXI4-Lite registers, as the PCIe BAR of t
 
 RTL cycles include the AXI-Lite polling of the host (start to halt seen by the host).
 
+## Regression of the stage-1 units after the stage-2 changes
+
+`XCRY_SIM=verilator python3 cosim_units.py mxu` and `dma`, on main with ISA 0.3.8: data errors are the same as in stage 1
+(MXU: 0 in 5 cases, OSM 1.4e-5, RSCALE + NORM 6.1e-8, FP4 SiLU 6.8e-8; DMA: 0 bytes in 5 cases); RTL cycles unchanged.
+xcrysim cycles of the MXU cases moved with 0.3.8 (e.g. fp8 M64 386, was 449).
+
 ## 20m
 
 See `lint_cdc_20m.md`.
