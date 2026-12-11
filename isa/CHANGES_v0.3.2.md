@@ -137,3 +137,10 @@ synthesis for the Alveo V80.
 
 `iverilog`, `verilator`, `yosys` (apt), `iree-base-compiler` (pip, for MLIR). ASAP7 liberty files
 are fetched by `rtl/synth_area.py` from OpenROAD-flow-scripts (BSD-3), not stored.
+
+## Decision D-009 (11 December 2026): NoC links and controller ports of 192 B/cycle
+
+Uroš took the recommendation. `xcry.yaml`: `noc_bytes_per_cycle` 64 → 192, `mc_attach_bytes_per_cycle`
+64 → 192. With `noc_model: mesh` the chip now reaches 1,199 of 1,213 B/cycle from LPDDR5X. The ideal
+model also charges chip-link bandwidth and latency for transfers to another chip (it used the NoC rate).
+Recorded in `DECISIONS.md` as D-009. Router and wire area are not yet in the area model.

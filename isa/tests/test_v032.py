@@ -146,9 +146,9 @@ def test_noc_mesh_model_limits_lpddr_bandwidth():
         ch = X.Chip(progs, dram_bytes=24 * nb, timing=tm)
         return 24 * nb / ch.run()
     ideal = run(None)
-    mesh = run(dict(noc_model="mesh"))
-    wide = run(dict(noc_model="mesh", mc_attach_bytes_per_cycle=192, noc_bytes_per_cycle=192))
-    assert ideal > 1000 and mesh < 0.5 * ideal and wide > 1.9 * mesh
+    narrow = run(dict(noc_model="mesh", mc_attach_bytes_per_cycle=64, noc_bytes_per_cycle=64))   # 0.3.1 NoC
+    wide = run(dict(noc_model="mesh"))                                                         # D-009: 192 B/cycle
+    assert ideal > 1000 and narrow < 0.5 * ideal and wide > 1.9 * narrow and wide > 0.9 * ideal
 
 
 def test_streamed_gdn_layer_on_four_tiles():

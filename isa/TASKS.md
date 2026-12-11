@@ -13,7 +13,7 @@
 6. RTL of the MX array (64 × 64, drain port, accumulator tiles, BF16 two-pass), bit-exact against xcrysim in FP8.
 
 ## New from 0.3.2 (decisions and follow-ups)
-13. **NoC width (decision).** As specified (64 B/cycle links, one port per LPDDR controller) the mesh carries only 42 % of the LPDDR5X bandwidth. Recommended: 192 B/cycle controller ports and edge links, or two NoC planes. Then rerun the agent model with the mesh model.
+13. NoC width: DECIDED 11 Dec 2026 (D-009), links and controller ports 192 B/cycle. Open: router and wire area in the area model; rerun the agent model with the mesh model.
 14. **BF16 in the array (decision).** +46 mm² on 22 nm. Options: all arrays (as 0.3.1), only MX1, or FP8 hi/lo splitting in software (4 passes, no area).
 15. **Accumulator storage in the area model**: 6 MB per chip (2 × 256 × 64 FP32 per array), ~10–20 mm², not counted yet.
 16. Prefill batching across agents: MoE weights (1.6 GB per layer) dominate a 512-token prefill (90 % of 91 ms). Model the batch size in swarm_sim.

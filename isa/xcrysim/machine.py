@@ -684,6 +684,13 @@ class Chip:
             return self._dma_time_mesh(tl, o, nbytes)
         keys = {k[0] for k, _, _ in o.reads + o.writes}
         tiles = {k[1] for k, _, _ in o.reads + o.writes if k[0] == "sram"}
+        me = tl.idx // self.tpc
+        if any(self._chip_of(k) != me for k, _, _ in o.reads + o.writes):     # 0.3.2: over the chip link
+            cyc = (self.T["dma_setup_cycles"] + math.ceil(nbytes / (self.T["c2c_ports"] * self.T["c2c_bytes_per_cycle"]))
+                   + self.T["c2c_latency"])
+            tl.stats["dma_busy"] += cyc
+            tl.stats["dma_bytes"] += nbytes
+            return cyc
         if "dram" in keys:
             bw = self.T["dram_bytes_per_cycle"]
         elif len(tiles) > 1 or (tiles and tl.idx not in tiles):
