@@ -55,7 +55,10 @@ OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 ska
            gpu_fp4x2=False,   # GPU: isto (Blackwell to ima: FP4 2015 prema FP8 1008 TFLOPS)
            k1_rec_pf=None,    # K1: rekurencija u obradi ulaza = k1_rec_pf * rec FLOP / mm (None = 3 / 0.3 = 10, pretpostavka);
                               # ISA 0.3.1 izmereno u xcrysim (isa/xcc/gdn_prefill.py): 8.3; 0.3.3 (D-010, 3 prolaza): 10.3
-           pf_batch_tokens=0)  # ISA 0.3.3 (task 16): najvise tokena obrade ulaza u jednom spojenom prolazu (0 = bez granice)
+           pf_batch_tokens=0,  # ISA 0.3.3 (task 16): najvise tokena obrade ulaza u jednom spojenom prolazu (0 = bez granice)
+           k1_sparse=1.0,      # poluge po vatu (dec 2026): 2:4 retke tezine na K1, ubrzanje GEMM-a tezina (npr. 1.6); 1.0 = iskljuceno
+           gpu_sparse=1.0,     # isto za GPU (Blackwell ima 2:4 retke tenzore)
+           sparse_wbytes=0.75)  # udeo bajtova tezina eksperata pri 2:4 (FP4 vrednosti + metapodaci), pretpostavka
 
 # uredjaj: varijanta iz variants.yaml, PCIe (GB/s efektivno), fiksni trosak premestanja (s), ima_li_RAM_izbacivanje
 DEVICES = {
@@ -189,9 +192,11 @@ def iter_s(vname, mem, pf_items, n_gen, ctx_gen, okey):
     tok_pf = sum(T for T, _ in pf_items)
     # tezine: unija eksperata za sve tokene u prolazu
     ntok = Bt + tok_pf
+    sp = o.get("k1_sparse", 1.0) if k1 else o.get("gpu_sparse", 1.0)
+    wb = o.get("sparse_wbytes", 0.75) if sp > 1.0 else 1.0
     if MX["moe"]:
         ue = am.unique_experts(MX["moe"], max(1, ntok))
-        w_bytes = (MX["non_expert_active"] + MX["moe_layers"] * ue * MX["expert_p"]) * CFG["formats"][FMT] / 8 + MX["lm_head"] * CFG["embedding_bits"] / 8
+        w_bytes = (MX["non_expert_active"] + MX["moe_layers"] * ue * MX["expert_p"]) * CFG["formats"][FMT] / 8 * wb + MX["lm_head"] * CFG["embedding_bits"] / 8
     else:
         w_bytes = MX["non_expert_active"] * CFG["formats"][FMT] / 8
     kvt = MX["kv_per_tok"] * o["kv_bits"] / 8
@@ -217,7 +222,7 @@ def iter_s(vname, mem, pf_items, n_gen, ctx_gen, okey):
     n_pass = len(pf_items) + (1 if n_gen else 0)
     t_mem = (w_bytes + kv + st) / bw
     fp4 = 2.0 if ((k1 and o["k1_fp4x2"]) or (not k1 and vname.startswith("rtx") and o["gpu_fp4x2"])) else 1.0
-    t_cmp = (2 * act * ntok / (mm * fp4 * _mm_eff(o, n_pass)) + f_att_pf / (mm * ae_pf)
+    t_cmp = (2 * act * ntok / (mm * fp4 * sp * _mm_eff(o, n_pass)) + f_att_pf / (mm * ae_pf)
              + (f_att_dec / (mm * ae_dec) if n_gen else 0)
              + MX["rec_per_tok"] * tok_pf * ((o["k1_rec_pf"] if (k1 and o["k1_rec_pf"]) else 3 / 0.3)) / mm + MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff))
     t = max(t_mem, t_cmp) + MX["n_layers"] * v["layer_overhead_us"] * 1e-6 * (4 if pf_items else 1)
