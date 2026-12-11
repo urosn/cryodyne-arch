@@ -1,0 +1,164 @@
+"""Causal attention prefill (FlashAttention style) for one tile, xcc 0.3.2.
+
+O = softmax(Q K^T / sqrt(d) + causal mask) V for one head, T tokens, head size d (Qwen3-Next full
+attention: d = 256). Blocks of 64 query rows; for every block i the key chunks j = 0..i stream
+through the array:
+  S  = Q_i K_j^T            d/64 x (MX.LDW K_j^T block, MX.MM)      -> acc0 / acc2 (alternating)
+  P  = OSM epilogue         MX.ST with rowop = OSM, scale 1/sqrt(d), mask 1 on the diagonal chunk;
+                            m, l, alpha land in the block's statistics (FP32, 64 x 4)
+  O *= alpha                MX.RSCALE on the d/64 output tiles (acc1, acc3, acc5, acc7)
+  O += P V_j                d/64 x (MX.LDW V_j block, MX.MM)
+and at the end of the block MX.ST with rowop = NORM divides by l. No VPU work at all.
+
+The two arrays work on different query blocks (snake order 0,1,1,0,0,1,1,0, ... so both get the
+same number of chunk steps); the core interleaves their instructions step by step.
+Semaphores per array a (base 1 + 4a): SP (P and statistics written), PF (P buffer free, 2 buffers),
+SD (block output stored); sem 9 = statistics initialised (one DMA.2D with source stride 0).
+"""
+import numpy as np
+
+from gdn_prefill import Gen, BF16, FP32
+
+BLK = 64
+
+
+def layout(T, d):
+    A, off = {}, 0
+
+    def take(nm, nb):
+        nonlocal off
+        off = (off + 255) // 256 * 256
+        A[nm] = off
+        off += nb
+    for nm in ("Q", "K", "V"):
+        take(nm, T * d * 2)
+    take("O", T * d * 4)
+    for a in (0, 1):
+        for p in (0, 1):
+            take(f"P{a}{p}", BLK * BLK * 2)
+    take("STAT", (T // BLK) * BLK * 16)
+    take("STINIT", 16)
+    A["_end"] = off
+    return A
+
+
+def blocks_for(n):
+    """Snake assignment of query blocks to arrays: equal chunk-step counts."""
+    out = {0: [], 1: []}
+    for i in range(n):
+        out[[0, 1, 1, 0][i % 4]].append(i)
+    return out
+
+
+def gen_attn(T, d=256):
+    assert T % BLK == 0 and d % 64 == 0 and d // 64 <= 4
+    A = layout(T, d)
+    n, nb = T // BLK, d // 64
+    g = Gen()
+    TD = {0: dict(ldw=0, mm=1, st=2, stat=3), 1: dict(ldw=4, mm=5, st=6, stat=7)}
+    SP = {0: 1, 1: 5}
+    PF = {0: 2, 1: 6}
+    SD = {0: 3, 1: 7}
+    SI = 9
+    pro = ["# xcc attn_prefill: causal attention, %d tokens, d = %d, blocks of %d" % (T, d, BLK)]
+    g.L = pro
+    g.e(f"fli f1, 1/sqrt({d})")
+    # statistics of every block: m = -inf, l = 0 (DMA from a 16-byte constant with source stride 0)
+    g.e(f"DMA.2D {g.desc(0, A['STAT'], n * BLK, 4, 16, FP32)}, {g.desc(1, A['STINIT'], n * BLK, 4, 0, FP32)}, s={SI}")
+    for a in (0, 1):
+        g.e(f"SEM.SIGNAL sem{PF[a]}")
+        g.e(f"SEM.SIGNAL sem{PF[a]}")
+    steps = {0: [], 1: []}
+    nsd = {0: 0, 1: 0}
+    first_st = [True]
+    for a in (0, 1):
+        for i in blocks_for(n)[a]:
+            stat = (A["STAT"] + i * BLK * 16, BLK, 4, 16, FP32)
+            for j in range(i + 1):
+                g.L = []
+                g.L.append(f"# MX{a}: block {i}, chunk {j}")
+                sacc = 2 * (j % 2)
+                pb = A[f"P{a}{j % 2}"]
+                for b in range(nb):              # S = Q_i K_j^T
+                    g.e(f"MX{a}.LDW {g.desc(TD[a]['ldw'], A['K'] + (j * BLK) * d * 2 + b * 128, BLK, 64, d * 2, BF16, 1)}")
+                    g.e(f"MX{a}.SWAP")
+                    g.e(f"MX{a}.{'MMZ' if b == 0 else 'MM'} acc{sacc}, "
+                        f"{g.desc(TD[a]['mm'], A['Q'] + (i * BLK) * d * 2 + b * 128, BLK, 64, d * 2, BF16)}")
+                tds = g.desc(TD[a]["stat"], *stat)
+                c = 64 | (1 << 7) | (TD[a]["stat"] << 9) | ((1 if j == i else 0) << 16)
+                g.e(f"li t1, {c}")
+                g.e(f"MX{a}.CFG t1, f1")
+                if first_st[0]:
+                    g.e(f"SEM.WAIT sem{SI}")
+                    first_st[0] = False
+                g.e(f"MX{a}.ST {g.desc(TD[a]['st'], pb, BLK, BLK, BLK * 2, BF16)}, acc{sacc}, s={SP[a]}, w={PF[a]}")
+                if j > 0:
+                    for cb in range(nb):         # O *= alpha
+                        w = f", w={SP[a]}" if cb == 0 else ""
+                        g.e(f"MX{a}.RSCALE {tds}, acc{2 * cb + 1}{w}")
+                for cb in range(nb):             # O += P V_j
+                    g.e(f"MX{a}.LDW {g.desc(TD[a]['ldw'], A['V'] + (j * BLK) * d * 2 + cb * 128, BLK, 64, d * 2, BF16)}")
+                    g.e(f"MX{a}.SWAP")
+                    sem = ""
+                    if cb == 0 and j == 0:
+                        sem += f", w={SP[a]}"
+                    if cb == nb - 1:
+                        sem += f", s={PF[a]}"
+                    g.e(f"MX{a}.{'MMZ' if j == 0 else 'MM'} acc{2 * cb + 1}, "
+                        f"{g.desc(TD[a]['mm'], pb, BLK, BLK, BLK * 2, BF16)}{sem}")
+                if j == i:                       # O / l -> O rows of block i (FP32)
+                    g.e(f"li t1, {(2 << 7) | (TD[a]['stat'] << 9)}")
+                    g.e(f"MX{a}.CFG t1, f0")
+                    for cb in range(nb):
+                        s_ = f", s={SD[a]}" if cb == nb - 1 else ""
+                        g.e(f"MX{a}.ST {g.desc(TD[a]['st'], A['O'] + (i * BLK) * d * 4 + cb * 256, BLK, 64, d * 4, FP32)}, "
+                            f"acc{2 * cb + 1}{s_}")
+                    nsd[a] += 1
+                steps[a].append(g.L)
+    # interleave the two arrays step by step (each step is a few hundred cycles of array work)
+    out = list(pro)
+    k = [0, 0]
+    while k[0] < len(steps[0]) or k[1] < len(steps[1]):
+        for a in (0, 1):
+            if k[a] < len(steps[a]):
+                out += steps[a][k[a]]
+                k[a] += 1
+    out.append("    FENCE.ACC")
+    for a in (0, 1):
+        out += [f"    SEM.WAIT sem{SD[a]}"] * nsd[a]
+        out += [f"    SEM.WAIT sem{PF[a]}"] * 2
+        # SP: every ST signals once; RSCALE (j > 0) or the first PV MM (j = 0) takes it
+    out.append("    wfi")
+    return "\n".join(out) + "\n", A
+
+
+def reference(q, k, v):
+    T, d = q.shape
+    s = (q.astype(np.float64) @ k.astype(np.float64).T) / np.sqrt(d)
+    s = np.where(np.tril(np.ones((T, T), bool)), s, -np.inf)
+    p = np.exp(s - s.max(1, keepdims=True))
+    return (p / p.sum(1, keepdims=True)) @ v.astype(np.float64)
+
+
+def run_attn(T=512, d=256, seed=3, timing=None):
+    import xcrysim as X
+    from xcrysim import fp
+    rng = np.random.default_rng(seed)
+    q = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
+    k = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
+    v = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
+    src, A = gen_attn(T, d)
+    chip = X.Chip([X.assemble(src)], timing=timing)
+
+    def put(addr, arr, dt):
+        chip.mem.put(addr, fp.to_bytes(np.asarray(arr, np.float32).reshape(-1), dt))
+    put(A["Q"], q, fp.BF16); put(A["K"], k, fp.BF16); put(A["V"], v, fp.BF16)
+    put(A["STINIT"], np.array([-np.inf, 0, 0, 0]), fp.FP32)
+    cyc = chip.run()
+    O = fp.from_bytes(chip.mem.get(A["O"], T * d * 4), fp.FP32, T * d).reshape(T, d)
+    ref = reference(q, k, v)
+    err = float(np.max(np.abs(O - ref)) / np.max(np.abs(ref)))
+    macs = 2 * sum((i + 1) for i in range(T // BLK)) * BLK * BLK * d     # computed blocks (incl. masked half)
+    st = chip.tiles[0].stats
+    return dict(T=T, d=d, cycles=cyc, err=err, per_token=cyc / T, sram=A["_end"],
+                util_bf16=macs / (cyc * 2 * 4096 / 2), mx_busy=st["mx_busy"], chip=chip)

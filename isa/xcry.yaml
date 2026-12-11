@@ -178,3 +178,9 @@ timing:
   vpu_sram_bytes_per_cycle: 128
   ntiles: 24                   # 0.3: parameter; 32 on 14 nm
   mesh_cols: 6
+  noc_model: ideal            # 0.3.2: "ideal" = fixed 50 B/cycle LPDDR share, no congestion; "mesh" = xcrysim/noc.py
+  lpddr_bytes_per_cycle: 1213  # 1024 b x 8533 MT/s = 1.09 TB/s / 0.9 GHz, all 8 controllers
+  mc_attach_bytes_per_cycle: 64   # port between a controller and its edge router (one NoC link)
+  c2c_bytes_per_cycle: 31      # one x8 chip link at 32 Gb/s, after 128b/130b and ~10 % protocol
+  c2c_ports: 3                 # ports between two chips of a Duo (three x8 per chip)
+  c2c_latency: 450             # one-way link latency in cycles (~500 ns, estimate)

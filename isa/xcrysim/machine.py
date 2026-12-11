@@ -20,7 +20,13 @@ SRAM_SIZE = 0x280000
 REMOTE_BASE = 0x01_0000_0000
 REMOTE_STRIDE = 0x0100_0000
 DRAM_BASE = 0x80_0000_0000
+CHIP_TILE_BASE = 0x02_0000_0000      # 0.3: tiles of chip c at CHIP_TILE_BASE + c * CHIP_TILE_STRIDE + tile * 16 MB
+CHIP_TILE_STRIDE = 0x2000_0000
+CHIP_DRAM_BASE = 0x90_0000_0000      # 0.3: LPDDR5X of chip c at CHIP_DRAM_BASE + c * 64 GB
+CHIP_DRAM_STRIDE = 0x10_0000_0000
 T = YAML["timing"]
+TRAPS = {"ILLEGAL": 0x01, "RANGE": 0x02, "PROT": 0x03, "ALIGN": 0x04, "SHAPE": 0x05, "ECC_UE": 0x06,
+         "SEM_OVF": 0x07, "WDOG": 0x08, "NOC_ERR": 0x09, "LINK_ERR": 0x0A}   # spec section 8
 
 
 class HazardError(Exception):
@@ -33,6 +39,13 @@ class DeadlockError(Exception):
 
 class SimError(Exception):
     pass
+
+
+class Trap(SimError):
+    """0.3.2: an exception of section 8 (raised with Chip(traps=True))."""
+    def __init__(self, name, msg=""):
+        super().__init__(f"{name}: {msg}")
+        self.name = name
 
 
 # ------------------------------------------------------------ deskriptor
@@ -57,27 +70,44 @@ class Desc:
 
 # ------------------------------------------------------------ memorija
 class Memory:
-    def __init__(self, ntiles, dram_bytes):
+    def __init__(self, ntiles, dram_bytes, chips=1):
         self.sram = [bytearray(SRAM_SIZE) for _ in range(ntiles)]
-        self.dram = bytearray(dram_bytes)
+        self.drams = [bytearray(dram_bytes) for _ in range(chips)]
+        self.dram = self.drams[0]
         self.ntiles = ntiles
+        self.chips = chips
+        self.tpc = ntiles // chips          # tiles per chip
 
     def resolve(self, addr, tile):
         """40-bitna adresa -> (kljuc, bafer, pomeraj)."""
+        chip = tile // self.tpc
         if addr < SRAM_SIZE:
             return ("sram", tile), self.sram[tile], addr
-        if REMOTE_BASE <= addr < REMOTE_BASE + self.ntiles * REMOTE_STRIDE:
+        if REMOTE_BASE <= addr < REMOTE_BASE + self.tpc * REMOTE_STRIDE:
             t = (addr - REMOTE_BASE) // REMOTE_STRIDE
             off = (addr - REMOTE_BASE) % REMOTE_STRIDE
             if off >= SRAM_SIZE:
-                raise SimError(f"adresa 0x{addr:x} je izvan SRAM-a polja {t}")
-            return ("sram", t), self.sram[t], off
-        if addr >= DRAM_BASE:
+                raise Trap("RANGE", f"adresa 0x{addr:x} je izvan SRAM-a polja {t}")
+            g = chip * self.tpc + t
+            return ("sram", g), self.sram[g], off
+        if CHIP_TILE_BASE <= addr < CHIP_TILE_BASE + self.chips * CHIP_TILE_STRIDE:   # 0.3: other chips
+            c, rem = divmod(addr - CHIP_TILE_BASE, CHIP_TILE_STRIDE)
+            t, off = divmod(rem, REMOTE_STRIDE)
+            if t >= self.tpc or off >= SRAM_SIZE:
+                raise Trap("RANGE", f"adresa 0x{addr:x} je izvan SRAM-a polja {t} cipa {c}")
+            g = c * self.tpc + t
+            return ("sram", g), self.sram[g], off
+        if CHIP_DRAM_BASE <= addr < CHIP_DRAM_BASE + self.chips * CHIP_DRAM_STRIDE:
+            c, off = divmod(addr - CHIP_DRAM_BASE, CHIP_DRAM_STRIDE)
+            if off >= len(self.drams[c]):
+                raise Trap("RANGE", f"adresa 0x{addr:x} je izvan simulirane LPDDR5X cipa {c}")
+            return ("dram", c), self.drams[c], off
+        if DRAM_BASE <= addr < CHIP_DRAM_BASE:
             off = addr - DRAM_BASE
-            if off >= len(self.dram):
-                raise SimError(f"adresa 0x{addr:x} je izvan simulirane LPDDR5X")
-            return ("dram",), self.dram, off
-        raise SimError(f"adresa 0x{addr:x} ne pripada nijednoj oblasti")
+            if off >= len(self.drams[chip]):
+                raise Trap("RANGE", f"adresa 0x{addr:x} je izvan simulirane LPDDR5X")
+            return ("dram", chip), self.drams[chip], off
+        raise Trap("RANGE", f"adresa 0x{addr:x} ne pripada nijednoj oblasti")
 
     # --- tenzori po deskriptoru
     def span(self, d):
@@ -211,6 +241,7 @@ class Op:
         self.start = self.end = None
         self.apply = None       # funkcija koja upisuje rezultat na kraju
         self.signal_tiles = None
+        self.pc = None          # 0.3.2: issue PC (xcry_epc on an imprecise exception)
 
     def __repr__(self):
         return f"[polje {self.tile}, {self.unit}, red {self.ins.line}: {self.ins.text}]"
@@ -227,7 +258,7 @@ class Tile:
         self.v = np.zeros((32, 64), np.float32)
         self.vl = 64
         self.td = [Desc() for _ in range(8)]
-        self.sem = [0] * 16
+        self.sem = [0] * 32          # 0.3.2: 32 semaphores (A-format w reaches sem0-15, s and SEM.* all 32)
         self.queues = {"DMA": [], "MX0": [], "MX1": [], "MX0.D": [], "MX1.D": [], "STU": []}
         self.res_free = {"DMA": 0, "MX0.load": 0, "MX0.pipe": 0, "MX0.drain": 0, "MX1.load": 0, "MX1.pipe": 0,
                          "MX1.drain": 0, "STU": 0}
@@ -241,6 +272,11 @@ class Tile:
         self.halted = prog is None or len(prog) == 0
         self.stall = ""
         self.mcast = 0
+        self.csr = {}                # 0.3.2: xcry_wdog, xcry_trap, xcry_epc, xcry_part
+        self.trap = None             # 0.3.2: last exception (dict) when Chip(traps=True)
+        self.wait_since = None       # 0.3.2: cycle the current wait began (watchdog)
+        self.in_reset = False        # 0.3.2: held in reset by the chip controller
+        self.windows = None          # 0.3.2: DMA windows [(key, lo, hi, writable)]; None = no check
         self.stats = dict(instr=0, mx_busy=[0, 0], mx_macs=[0, 0], dma_busy=0, dma_bytes=0, vpu=0, stu=0, stu_busy=0)
 
     def xr(self, r):
@@ -261,13 +297,24 @@ class Tile:
 
 # ------------------------------------------------------------ cip
 class Chip:
-    def __init__(self, programs, dram_bytes=32 << 20, ntiles=None, trace=False, timing=None, mesh_cols=None):
+    def __init__(self, programs, dram_bytes=32 << 20, ntiles=None, trace=False, timing=None, mesh_cols=None,
+                 chips=1, traps=False):
         """programs: lista (instrukcije, labele) po polju; None = polje ne radi.
-        timing: zamene za YAML timing (npr. dict(mx_pipelined=False) daje vremenski model 0.2)."""
+        timing: zamene za YAML timing (npr. dict(mx_pipelined=False) daje vremenski model 0.2).
+        0.3.2: chips > 1 = several chips joined by chip links (programs are listed chip after chip);
+        traps=True = exceptions of section 8 stop the tile (record in tile.trap) instead of SimError."""
         self.T = dict(T, **(timing or {}))
         n = ntiles or len(programs)
-        self.mesh_cols = mesh_cols or (self.T["mesh_cols"] if n <= 24 else 8)
-        self.mem = Memory(n, dram_bytes)
+        tpc = n // chips
+        self.mesh_cols = mesh_cols or (self.T["mesh_cols"] if tpc <= 24 else 8)
+        self.mem = Memory(n, dram_bytes, chips)
+        self.chips, self.tpc, self.traps = chips, tpc, traps
+        self.trap_log = []
+        self.link_up = {}            # (chip a, chip b) -> False when the link is down
+        self.fabric = None
+        if self.T.get("noc_model") == "mesh":
+            from .noc import Fabric
+            self.fabric = Fabric(self.T, tpc, self.mesh_cols, chips)
         self.tiles = []
         for i in range(n):
             p = programs[i] if i < len(programs) else None
@@ -277,6 +324,7 @@ class Chip:
         self.barriers = {}
         self.trace = trace
         self.log = []
+        self.text_log = []   # (start, end, source line) for profile-guided scheduling
 
     # ---------------- glavna petlja
     def run(self, max_cycles=5_000_000):
@@ -299,6 +347,8 @@ class Chip:
             cands = [o.end for o in self.inflight] + [tl.busy_until for tl in self.tiles
                                                     if not tl.halted and tl.busy_until > self.t]
             cands += [v for tl in self.tiles for v in tl.res_free.values() if v > self.t]   # 0.3: resource freed before op end
+            cands += [tl.wait_since + self._wdog(tl) for tl in self.tiles             # 0.3.2: watchdog
+                      if not tl.halted and tl.wait_since is not None and self._wdog(tl)]
             if not cands:
                 waits = [f"polje {tl.idx}: {tl.stall or 'stoji'} (pc={tl.pc})" for tl in self.tiles if not tl.halted]
                 qs = [f"polje {tl.idx} {u}: {q[0]} ceka sem{q[0].w}={tl.sem[q[0].w]}"
@@ -314,11 +364,18 @@ class Chip:
                 o.apply()
             self.inflight.remove(o)
             tl = self.tiles[o.tile]
-            if o.s:
+            if o.s and not getattr(o, "failed", False):
                 for t in (o.signal_tiles if o.signal_tiles is not None else [o.tile]):
+                    if self.tiles[t].in_reset:
+                        continue                       # 0.3.2: packets to a tile in reset are dropped
                     self.tiles[t].sem[o.s] += 1
+                    if self.tiles[t].sem[o.s] > 255:   # 0.3.2: SEM_OVF saturates and stops the tile
+                        self.tiles[t].sem[o.s] = 255
+                        if self.traps:
+                            self._trap(self.tiles[t], "SEM_OVF", o.unit, o.pc, f"sem{o.s}", stop_queue=False)
             if self.trace:
                 self.log.append((o.start, o.end, o.tile, o.unit, o.ins.op))
+                self.text_log.append((o.start, o.end, o.ins.text))
         return bool(done)
 
     # ---------------- pokretanje naloga sa cela reda
@@ -397,7 +454,28 @@ class Chip:
             tl.sem[o.w] -= 1
         o.start = self.t
         o.hold = None
-        dur = self._execute_async(tl, o)
+        try:
+            dur = self._execute_async(tl, o)
+            self._check_windows(tl, o)
+        except Trap as e:
+            if not self.traps:
+                raise
+            if e.name == "NOC_ERR" or e.name == "LINK_ERR":   # completes with error, no write
+                o.apply, o.failed = None, True
+                self._trap(tl, e.name, unit, o.pc, str(e), stop_queue=False)
+                dur = 1
+            else:                                         # order not started; its queue stops
+                if o.w:
+                    tl.sem[o.w] += 1
+                self._trap(tl, e.name, unit, o.pc, str(e))
+                return False                              # the queue was cleared, nothing to pop
+        except SimError as e:
+            if not self.traps:
+                raise
+            if o.w:
+                tl.sem[o.w] += 1
+            self._trap(tl, "SHAPE" if o.unit.startswith("MX") else "RANGE", unit, o.pc, str(e))
+            return False
         o.end = self.t + max(1, dur)
         for r in res:
             tl.res_free[r] = self.t + o.hold if (o.hold is not None and r.endswith(".pipe")) else o.end
@@ -427,10 +505,11 @@ class Chip:
             o.reads = mem.regions(src, i)
             targets = [i]
             if n == "NOC.MCAST":
-                targets = [t for t in range(mem.ntiles) if S["mcast"] >> t & 1]
+                base = (i // mem.tpc) * mem.tpc
+                targets = [base + t for t in range(mem.tpc) if S["mcast"] >> t & 1]
                 dsts = []
                 for t in targets:
-                    d = dst.copy(); d.base = REMOTE_BASE + t * REMOTE_STRIDE + dst.base
+                    d = dst.copy(); d.base = REMOTE_BASE + (t - base) * REMOTE_STRIDE + dst.base
                     dsts.append(d)
             else:
                 dsts = [dst]
@@ -601,6 +680,8 @@ class Chip:
         return key[1] if key[0] == "sram" else tile
 
     def _dma_time(self, tl, o, nbytes):
+        if self.fabric is not None:
+            return self._dma_time_mesh(tl, o, nbytes)
         keys = {k[0] for k, _, _ in o.reads + o.writes}
         tiles = {k[1] for k, _, _ in o.reads + o.writes if k[0] == "sram"}
         if "dram" in keys:
@@ -619,6 +700,98 @@ class Chip:
         tl.stats["dma_bytes"] += nbytes
         return cyc
 
+    def _dma_time_mesh(self, tl, o, nbytes):
+        """0.3.2: transfer time from the NoC / LPDDR5X / chip-link contention model (xcrysim.noc)."""
+        src = {k for k, _, _ in o.reads}
+        dst = {k for k, _, _ in o.writes}
+        s = next((k for k in src if k[0] == "dram"), None) or next(iter(src), ("sram", tl.idx))
+        d = next((k for k in dst if k[0] == "dram"), None) or next(iter(dst), ("sram", tl.idx))
+        if o.ins.op == "NOC.MCAST":
+            cyc = max(self.fabric.transfer(self.t, s, k, nbytes) for k in dst)
+        elif s == d and s[0] == "sram":
+            cyc = math.ceil(nbytes / self.T["sram_bytes_per_cycle"])
+        else:
+            cyc = self.fabric.transfer(self.t, s, d, nbytes)
+        cyc += self.T["dma_setup_cycles"]
+        tl.stats["dma_busy"] += cyc
+        tl.stats["dma_bytes"] += nbytes
+        return cyc
+
+    # ---------------- 0.3.2: exceptions, watchdog, DMA windows, recovery
+    def _wdog(self, tl):
+        return tl.csr.get("xcry_wdog", 0) * 1024
+
+    def _chip_of(self, key):
+        return key[1] // self.tpc if key[0] == "sram" else key[1]
+
+    def _check_windows(self, tl, o):
+        keys = [k for k, _, _ in o.reads + o.writes]
+        me = tl.idx // self.tpc
+        for k in keys:                                    # chip link state
+            c = self._chip_of(k)
+            if c != me and self.link_up.get((min(c, me), max(c, me)), True) is False:
+                raise Trap("LINK_ERR", f"chip link {me}-{c} is down")
+        for k in [k for k, _, _ in o.writes] + [self.mem.resolve(0, t)[0] for t in (o.signal_tiles or [])]:
+            if k[0] == "sram" and k[1] != tl.idx:
+                tt = self.tiles[k[1]]
+                if tt.halted and (tt.trap is not None or tt.in_reset):
+                    raise Trap("NOC_ERR", f"tile {k[1]} is halted or in reset")
+        if tl.windows is None:
+            return
+        for regs, write in ((o.reads, False), (o.writes, True)):
+            for k, a0, a1 in regs:
+                if k == ("sram", tl.idx):
+                    continue
+                if not any(wk == k and lo <= a0 and a1 <= hi and (wr or not write) for wk, lo, hi, wr in tl.windows):
+                    raise Trap("PROT", f"{k} [0x{a0:x}, 0x{a1:x}) is outside the DMA windows of tile {tl.idx}")
+
+    def _trap(self, tl, name, unit, pc, msg="", stop_queue=True):
+        """Imprecise unit exception or precise core trap: record, stop the queue, the core takes the
+        interrupt and its handler executes WFI (spec section 8)."""
+        rec = dict(tile=tl.idx, code=TRAPS[name], name=name, unit=unit, pc=pc, cycle=self.t, msg=msg)
+        tl.trap = rec
+        tl.csr["xcry_trap"] = TRAPS[name] | (hash(unit) & 0xF) << 8
+        tl.csr["xcry_epc"] = pc if pc is not None else 0
+        self.trap_log.append(rec)
+        if stop_queue and unit in tl.queues:
+            tl.queues[unit].clear()
+            if unit + ".D" in tl.queues:
+                tl.queues[unit + ".D"].clear()
+        tl.halted = True
+        tl.wait_since = None
+
+    def recover(self, mask):
+        """Chip controller recovery of one kernel (spec section 8): halt every tile in mask, drop
+        their queues, clear semaphores, barrier state and accumulators, reset. Returns the error records."""
+        recs = [dict(tl.trap) for tl in self.tiles if mask >> tl.idx & 1 and tl.trap]
+        for tl in self.tiles:
+            if not mask >> tl.idx & 1:
+                continue
+            tl.halted = True
+            for q in tl.queues.values():
+                q.clear()
+            tl.sem = [0] * len(tl.sem)
+            for m in tl.mx:
+                for acc in m["acc"]:
+                    acc[:] = 0
+            tl.in_reset = True
+            tl.trap = None
+            tl.wait_since = None
+        for o in list(self.inflight):                    # orders in flight from reset tiles are dropped
+            if mask >> o.tile & 1:
+                self.inflight.remove(o)
+        for k in list(self.barriers):
+            if k & mask:
+                del self.barriers[k]
+        return recs
+
+    def restart(self, tile, program):
+        """Load a new program into a reset tile and let it run (TILE_RESET released)."""
+        tl = self.tiles[tile]
+        tl.prog, tl.labels = program
+        tl.pc, tl.halted, tl.in_reset, tl.busy_until = 0, False, False, self.t
+        tl.stall = ""
+
     # ---------------- jezgro
     def _core_access(self, tl, reads=(), writes=(), what=""):
         self._check_hazard(list(reads), list(writes), None, f"[polje {tl.idx}, jezgro: {what}]")
@@ -633,9 +806,21 @@ class Chip:
         except (HazardError, DeadlockError):
             raise
         except SimError as e:
+            if self.traps:                                # precise core trap
+                self._trap(tl, e.name if isinstance(e, Trap) else "ILLEGAL", "core", tl.pc, str(e))
+                return True
             raise SimError(f"polje {tl.idx}, red {ins.line} '{ins.text}': {e}")
         if r is False:
+            if tl.wait_since is None:
+                tl.wait_since = self.t
+            lim = self._wdog(tl)
+            if lim and self.t - tl.wait_since >= lim:    # 0.3.2: watchdog, precise, mepc = waiting PC
+                if self.traps:
+                    self._trap(tl, "WDOG", "core", tl.pc, f"{tl.stall} longer than {lim} cycles")
+                    return True
+                raise DeadlockError(f"watchdog: polje {tl.idx} {tl.stall} (pc={tl.pc}) duze od {lim} taktova")
             return False
+        tl.wait_since = None
         tl.stats["instr"] += 1
         tl.stall = ""
         return True
@@ -659,6 +844,7 @@ class Chip:
                     tl.stall = f"pun red {unit}"
                     return False
                 o = Op(i, unit, ins, self.t)
+                o.pc = tl.pc
                 for k in ("rs1", "rs2"):
                     if k in f:
                         o.snap[k] = tl.td[f[k]].copy() if f[k] < 8 else None
@@ -755,6 +941,14 @@ class Chip:
             tl.halted = True
             tl.pc = nxt
             return True
+        elif op == "csrw":                                  # 0.3.2
+            if a["csr"] in ("xcry_part", "xcry_trap", "xcry_epc"):
+                raise Trap("ILLEGAL", f"{a['csr']} is read-only for the tile")
+            tl.csr[a["csr"]] = tl.xr(a["rs1"])
+        elif op == "csrr":
+            v = {"xcry_tileid": tl.idx % self.tpc | (tl.idx // self.tpc) << 5,
+                 "xcry_cyc": self.t}.get(a["csr"], tl.csr.get(a["csr"], 0))
+            tl.setx(a["rd"], v)
         else:
             raise SimError(f"nepodrzana instrukcija {op}")
         tl.pc = nxt
@@ -791,7 +985,7 @@ class Chip:
                                   scaleoff=so - (1 << 24) if so & 0x800000 else so)
             return 1
         if op == "SEM.WAIT":
-            s = f["arg"] & 15
+            s = f["arg"] & 31
             if s == 0:
                 return 1
             if tl.sem[s] <= 0:
@@ -800,15 +994,20 @@ class Chip:
             tl.sem[s] -= 1
             return 1
         if op == "SEM.SIGNAL":
-            s = f["arg"] & 15
+            s = f["arg"] & 31
             if s:
                 tl.sem[s] += 1
             return 1
         if op == "SEM.SIGNAL.R":
-            s, t = f["arg"] & 15, tl.xr(f["rs1"])
+            s, t = f["arg"] & 31, tl.xr(f["rs1"])
+            me = i // self.tpc
+            c = (t >> 5) & 7 if t & 0x100 else me      # 0.3: x[8] = 1 selects chip x[7:5]
+            g = c * self.tpc + (t & 31)
+            if c != me and self.link_up.get((min(c, me), max(c, me)), True) is False:
+                raise Trap("LINK_ERR", f"chip link {me}-{c} is down")
             if s:
-                self.tiles[t].sem[s] += 1
-            return 1 + self.T["noc_hop_latency"]
+                self.tiles[g].sem[s] += 1
+            return 1 + self.T["noc_hop_latency"] + (self.T["c2c_latency"] if c != me else 0)
         if op == "FENCE.ACC":
             if not tl.idle():
                 tl.stall = "FENCE.ACC"
@@ -816,7 +1015,9 @@ class Chip:
             return 1
         if op == "BAR":
             mask = tl.xr(f["rs1"])
-            members = {t for t in range(len(self.tiles)) if mask >> t & 1}
+            base = (i // self.tpc) * self.tpc
+            members = {base + t for t in range(self.tpc) if mask >> t & 1}
+            mask = mask | (i // self.tpc) << 40               # barriers are per chip
             b = self.barriers.setdefault(mask, dict(arrived=set(), gen=0))
             if getattr(tl, "bar_wait", None) is None:
                 tl.bar_wait = b["gen"]

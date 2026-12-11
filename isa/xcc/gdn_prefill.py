@@ -24,7 +24,7 @@ import numpy as np
 
 BF16, FP32 = 1, 0
 C, D = 64, 128
-FIELDS = ("base", "rows", "cols", "stride", "dt", "layout")
+FIELDS = ("base", "basehi", "rows", "cols", "stride", "dt", "layout")
 
 
 class Gen:
@@ -39,7 +39,7 @@ class Gen:
         self.L.append("    " + s)
 
     def desc(self, td, base, rows, cols, stride, dt, layout=0):
-        want = dict(base=base, rows=rows, cols=cols, stride=stride, dt=dt, layout=layout)
+        want = dict(base=base & 0xFFFFFFFF, basehi=base >> 32, rows=rows, cols=cols, stride=stride, dt=dt, layout=layout)
         for k in FIELDS:
             if self.td[td].get(k) != want[k]:
                 self.e(f"li t0, {want[k]}")
@@ -276,6 +276,7 @@ def gen_prefill_basic(T):
 # ======================================================================= pipelined schedule (0.3.1)
 # Semaphore roles. F_* = data ready (producer signals, first consumer waits), R_* = buffer free
 # (last consumer signals, first writer waits; starts at the number of buffers).
+MX1_BIAS = 1.0      # merge weight of the MX1 stream (tuned in tests/benchmarks)
 F_L, R_L, DONE0, DONE1, F_T, R_T, F_ED, R_ED, F_S, R_S, S_WN, S_E, S_AQK, S_P, S_X = range(1, 16)
 
 
@@ -292,13 +293,14 @@ def layout(T):
     take("g", T * 4); take("beta", T * 4)
     take("S0", D * D * 2); take("O", T * D * 4); take("Sout", D * D * 4)
     take("I", C * C * 2)
-    for p in (0, 1):
+    for p in range(4):
         for nm in ("L", "Ln", "Aqk", "Tb", "Tbg"):
             take(f"{nm}{p}", C * C * 2)
+    for p in (0, 1):
         take(f"Ed{p}", C * D * 2)
         take(f"Sbuf{p}", D * D * 2)
-    for nm in ("P2", "P4", "P8", "P16", "P32", "X"):
-        take(nm, C * C * 2)
+        for nm in ("P2", "P4", "P8", "P16", "P32", "X"):
+            take(f"{nm}_{p}", C * C * 2)
     for nm in ("Wn", "E"):
         take(nm, C * D * 2)
     take("G", C * 4)
@@ -313,9 +315,12 @@ def layout(T):
     return A
 
 
-def gen_prefill(T):
+def gen_prefill(T, prio=None, io=None):
     """Pipelined schedule: MX1 keeps the state (rows 0-127 of both accumulators) and inverts (I + L)
-    two chunks ahead in its free tiles (acc4, acc5); MX0 computes U, W, E, O and the next K K^T."""
+    two chunks ahead in its free tiles (acc4, acc5); MX0 computes U, W, E, O and the next K K^T.
+    io: None = inputs already in tile SRAM (host put them there). io = dict of LPDDR5X addresses
+    (K, V, Q, g, beta, S0, O, Sout) streams every chunk in with DMA.2D, PF chunks ahead (sem16 counts
+    input DMAs, sem17 the S0 load, sem18 the final stores; 0.3.2 has 32 semaphores)."""
     assert T % C == 0
     A = layout(T)
     n = T // C
@@ -323,8 +328,8 @@ def gen_prefill(T):
     pro = g.L                                   # prologue (before the streams)
     streams = {0: [], 1: []}                    # MX0 stream (with core and VPU work), MX1 stream
     cur = [None]
-    sig = [0] * 16
-    wt = [0] * 16
+    sig = [0] * 32
+    wt = [0] * 32
 
     def use(sx):
         cur[0] = sx
@@ -430,7 +435,7 @@ def gen_prefill(T):
 
     def kk(c):                                   # MX0: L, -L, Aqk of chunk c
         use(0)
-        p, q = c % 2, c % 4
+        p, q = c % 4, c % 4
         Kc, _, Qc = kc(c)
         g.L.append(f"# MX0: K K^T, Q K^T of chunk {c}")
         for j in (0, 1):
@@ -445,34 +450,40 @@ def gen_prefill(T):
         st(0, 1, *cc(f"Aqk{p}"), s=S_AQK)
         cfg(0)
 
-    def inv(c):                                  # MX1: Tb = (I+L)^-1 diag(b), Tbg = (I+L)^-1 diag(b gam)
+    def inv(cs):
+        """MX1: Tb = (I+L)^-1 diag(b), Tbg = (I+L)^-1 diag(b gam) for one or two chunks. Two chains are
+        interleaved step by step (tiles acc4/acc5 and acc6/acc7), so one chain computes while the other waits."""
         use(1)
-        p, q = c % 2, c % 4
-        g.L.append(f"# MX1: inverse for chunk {c}")
+        g.L.append(f"# MX1: inverses for chunks {cs}")
+        ch = [(c, c % 4, k, 4 + 2 * k, 5 + 2 * k) for k, c in enumerate(cs)]     # chunk, slot, chain, power tile, X tile
         ldw(1, *cc("I"))
-        mm(1, 5, *cc("I"), z=True)
-        mm(1, 5, *cc(f"Ln{p}"), w=F_L)                          # X = I - L
-        ldw(1, *cc(f"L{p}"))
-        mm(1, 4, *cc(f"L{p}"), z=True, s=R_L)                  # P2 = L L
-        st(1, 4, *cc("P2"), s=S_P)
-        st(1, 5, *cc("X"), s=S_X)
+        for c, q, k, tp, tx in ch:
+            mm(1, tx, *cc("I"), z=True)
+            mm(1, tx, *cc(f"Ln{q}"), w=F_L)                     # X = I - L
+        for c, q, k, tp, tx in ch:
+            ldw(1, *cc(f"L{q}"))
+            mm(1, tp, *cc(f"L{q}"), z=True, s=R_L)              # P2 = L L
+            st(1, tp, *cc(f"P2_{k}"), s=S_P)
+            st(1, tx, *cc(f"X_{k}"), s=S_X)
         for cur, nxt in (("P2", "P4"), ("P4", "P8"), ("P8", "P16"), ("P16", "P32"), ("P32", None)):
-            ldw(1, *cc(cur), w=S_P)
-            if nxt:
-                mm(1, 4, *cc(cur), z=True)
-            mm(1, 5, *cc("X"), w=S_X)                           # X += X P
-            if nxt:
-                st(1, 4, *cc(nxt), s=S_P)
-                st(1, 5, *cc("X"), s=S_X)
-        cfg(1, colscale=f"CSb{q}")
-        st(1, 5, *cc(f"Tb{p}"), w=R_T)
-        cfg(1, colscale=f"CSgb{q}")
-        st(1, 5, *cc(f"Tbg{p}"), s=F_T)
+            for c, q, k, tp, tx in ch:
+                ldw(1, *cc(f"{cur}_{k}"), w=S_P)
+                if nxt:
+                    mm(1, tp, *cc(f"{cur}_{k}"), z=True)
+                mm(1, tx, *cc(f"X_{k}"), w=S_X)                 # X += X P
+                if nxt:
+                    st(1, tp, *cc(f"{nxt}_{k}"), s=S_P)
+                    st(1, tx, *cc(f"X_{k}"), s=S_X)
+        for c, q, k, tp, tx in ch:
+            cfg(1, colscale=f"CSb{q}")
+            st(1, tx, *cc(f"Tb{q}"), w=R_T)
+            cfg(1, colscale=f"CSgb{q}")
+            st(1, tx, *cc(f"Tbg{q}"), s=F_T)
         cfg(1)
 
     def uweo(c):                                 # MX0: U, W, E, O of chunk c
         use(0)
-        p, q = c % 2, c % 4
+        p, q = c % 4, c % 4
         Kc, Vc, Qc = kc(c)
         sp = (c - 1) % 2
         g.L.append(f"# MX0: U, W, E, O of chunk {c}")
@@ -500,8 +511,8 @@ def gen_prefill(T):
         st(0, 2, A["E"], C, C, D * 2)
         st(0, 3, A["E"] + 128, C, C, D * 2, s=S_E)
         cfg(0, rowscale=f"STd{q}")
-        st(0, 2, A[f"Ed{p}"], C, C, D * 2, w=R_ED)
-        st(0, 3, A[f"Ed{p}"] + 128, C, C, D * 2, s=F_ED)
+        st(0, 2, A[f"Ed{c % 2}"], C, C, D * 2, w=R_ED)
+        st(0, 3, A[f"Ed{c % 2}"] + 128, C, C, D * 2, s=F_ED)
         cfg(0)
         rscale(0, 4, f"STg{q}")
         rscale(0, 5, f"STg{q}")
@@ -531,35 +542,88 @@ def gen_prefill(T):
             st(1, 0, A["Sout"], D, C, D * 4, FP32)
             st(1, 1, A["Sout"] + 256, D, C, D * 4, FP32, s=DONE1)
 
+    PF = 2                                       # chunks of input prefetched ahead (the DMA queue is 8 deep)
+    OL = 2                                       # O of chunk c is stored after U/W/E/O of chunk c + OL
+    SEM_IN, SEM_S0, SEM_OUT = 16, 17, 18
+    dmas = [0]
+    done_out = set()
+
+    def dma(dst, src, rows, cols, stride_d, stride_s, dt, s=None):
+        tdd = D_(0, dst, rows, cols, stride_d, dt)
+        tds = D_(1, src, rows, cols, stride_s, dt)
+        op(f"DMA.2D {tdd}, {tds}", s)
+        dmas[0] += 1
+
+    def io_load(x):                              # input rows of chunk x: K, V, Q (BF16), g, beta (FP32)
+        r0 = x * C
+        for nm in ("g", "beta"):                 # in order of first use: stats, K K^T / Q K^T, U
+            dma(A[nm] + r0 * 4, io[nm] + r0 * 4, 1, C, C * 4, C * 4, FP32, s=SEM_IN)
+        for nm in ("K", "Q", "V"):
+            dma(A[nm] + r0 * D * 2, io[nm] + r0 * D * 2, C, D, D * 2, D * 2, BF16, s=SEM_IN)
+
+    def io_in(x):                                # wait for chunk x, then prefetch chunk x + PF
+        if io is None:
+            return
+        use(0)
+        for _ in range(5):
+            e(f"SEM.WAIT sem{SEM_IN}"); wt[SEM_IN] += 1
+        for y in (range(1, PF + 1) if x == 0 else [x + PF]):
+            if y < n:
+                io_load(y)
+
+    def io_out(x):                               # O rows of chunk x are final (DONE0 seen): store them
+        if io is None:
+            return
+        r0 = x * C
+        done_out.add(x)
+        dma(io["O"] + r0 * D * 4, A["O"] + r0 * D * 4, C, D, D * 4, D * 4, FP32, s=SEM_OUT)
+
     use(None)
     pro.append(f"# xcc gdn_prefill (pipelined, 0.3.1): one Gated DeltaNet head, {T} tokens, chunks of {C}, d = {D}")
     e(f"li a6, {A['cst']}")
     e("flw f10, 0(a6)")
     e("flw f11, 4(a6)")
-    for r in (R_L, R_T, R_ED, R_S):
-        e(f"SEM.SIGNAL sem{r}"); e(f"SEM.SIGNAL sem{r}"); sig[r] += 2
+    for r, k in ((R_L, 4), (R_T, 4), (R_ED, 2), (R_S, 2)):
+        for _ in range(k):
+            e(f"SEM.SIGNAL sem{r}")
+        sig[r] += k
+    if io is not None:
+        io_load(0)
+        dma(A["S0"], io["S0"], D, D, D * 2, D * 2, BF16, s=SEM_S0)
     use(1)
+    if io is not None:
+        e(f"SEM.WAIT sem{SEM_S0}"); wt[SEM_S0] += 1
     ldw(1, *cc("I"))
     for j in (0, 1):
         mm(1, j, A["S0"] + j * 128, D, C, D * 2, z=True)
     cfg(1)
     st(1, 0, A["Sbuf1"], D, C, D * 2, w=R_S)
     st(1, 1, A["Sbuf1"] + 128, D, C, D * 2, s=F_S)
-    for c in range(min(2, n)):
+    first = list(range(min(2, n)))
+    for c in first:
+        io_in(c)
         stats(c)
         kk(c)
-        inv(c)
+    inv(first)
     for c in range(n):
         uweo(c)
-        state(c)
-        if c + 2 < n:
+        if io is not None and c >= OL:           # O of chunk c - OL is final: store it
             use(0)
-            if c >= 2:                   # stats slot (c+2) % 4 was used by chunk c-2: wait until it is done
-                e(f"SEM.WAIT sem{DONE0}"); wt[DONE0] += 1
-                e(f"SEM.WAIT sem{DONE1}"); wt[DONE1] += 1
-            stats(c + 2)
-            kk(c + 2)
-            inv(c + 2)
+            e(f"SEM.WAIT sem{DONE0}"); wt[DONE0] += 1
+            io_out(c - OL)
+        state(c)
+        if c % 2 == 0 and c + 2 < n:
+            nxt = [x for x in (c + 2, c + 3) if x < n]
+            for x in nxt:
+                use(0)
+                if x >= 4:               # stats / L slot x % 4 was used by chunk x-4: wait until it is done
+                    if io is None:       # (with io, DONE0 of chunk x-4 was already taken by its O store)
+                        e(f"SEM.WAIT sem{DONE0}"); wt[DONE0] += 1
+                    e(f"SEM.WAIT sem{DONE1}"); wt[DONE1] += 1
+                io_in(x)
+                stats(x)
+                kk(x)
+            inv(nxt)
     # merge the two streams in estimated time order (each keeps its own order)
     def units(lst):
         out, curu = [], []
@@ -573,13 +637,17 @@ def gen_prefill(T):
         return out
     import re
     U = [units(streams[0]), units(streams[1])]
+    for k in (0, 1):                     # tag every line with its unit for profile-guided merging
+        for i, (lines, _) in enumerate(U[k]):
+            for j, ln in enumerate(lines):
+                lines[j] = ln + (" " if "#" in ln else "  # ") + f"@u{k}.{i}"
     T_ = [0.0, 0.0]
     I_ = [0, 0]
-    emitted = [0] * 16
+    emitted = [0] * 32
     for line in pro:
-        for m in re.finditer(r"SEM\.SIGNAL sem(\d+)", line):
-            emitted[int(m.group(1))] += 1
-    waited = [0] * 16
+        for m in re.finditer(r"SEM\.SIGNAL sem(\d+)|s=(\d+)", line):
+            emitted[int(m.group(1) or m.group(2))] += 1
+    waited = [0] * 32
     out = list(pro)
 
     def needs(lines):
@@ -607,18 +675,27 @@ def gen_prefill(T):
         out.extend(lines); T_[k] += est; I_[k] += 1
     while I_[0] < len(U[0]) or I_[1] < len(U[1]):
         ok = [I_[k] < len(U[k]) and not blocked(k) for k in (0, 1)]
-        if ok[0] and ok[1]:
-            take(0 if T_[0] <= T_[1] else 1)
+        if ok[0] and ok[1] and prio is not None:
+            take(0 if prio.get((0, I_[0]), 1e18) <= prio.get((1, I_[1]), 1e18) else 1)
+        elif ok[0] and ok[1]:
+            take(0 if T_[0] <= T_[1] * MX1_BIAS else 1)
         elif ok[0] or ok[1]:
             take(0 if ok[0] else 1)
         else:
             raise RuntimeError("generator: both streams wait for each other")
     g.L = out
-    use_none = None
+    if io is not None:                           # O of the last chunks: store each as soon as it is final
+        use(None); g.L = out
+        for x in [x for x in range(n) if x not in done_out]:
+            g.L.append(f"    SEM.WAIT sem{DONE0}"); wt[DONE0] += 1
+            dma(io["O"] + x * C * D * 4, A["O"] + x * C * D * 4, C, D, D * 4, D * 4, FP32, s=SEM_OUT)
     g.L.append("    FENCE.ACC")
-    for r in range(1, 16):
+    for r in range(1, 32):
         for _ in range(sig[r] - wt[r]):
             g.L.append(f"    SEM.WAIT sem{r}")
+    if io is not None:                           # final state to LPDDR5X
+        dma(io["Sout"], A["Sout"], D, D, D * 4, D * 4, FP32, s=SEM_OUT)
+        g.L.append(f"    SEM.WAIT sem{SEM_OUT}")
     g.L.append("    wfi")
     return "\n".join(g.L) + "\n", A
 
@@ -633,7 +710,7 @@ def reference(S0, k, v, q, g, beta):
     return np.array(O), S
 
 
-def run_prefill(T=256, seed=5, timing=None, basic=False):
+def run_prefill(T=256, seed=5, timing=None, basic=False, prio=None):
     """Assemble, run, compare with the float64 recurrence. Returns dict with cycles and errors."""
     import xcrysim as X
     from xcrysim import fp
@@ -644,9 +721,9 @@ def run_prefill(T=256, seed=5, timing=None, basic=False):
     q = fp.round_to(rng.standard_normal((T, D)) / np.sqrt(D), fp.BF16)
     gl = np.log(rng.uniform(0.85, 0.999, T)).astype(np.float32)
     beta = rng.uniform(0.1, 0.9, T).astype(np.float32)
-    src, A = (gen_prefill_basic if basic else gen_prefill)(T)
+    src, A = gen_prefill_basic(T) if basic else gen_prefill(T, prio)
     prog = X.assemble(src)
-    chip = X.Chip([prog], timing=timing)
+    chip = X.Chip([prog], timing=timing, trace=True)
 
     def put(addr, arr, dt):
         chip.mem.put(addr, fp.to_bytes(np.asarray(arr, np.float32).reshape(-1), dt))
@@ -668,3 +745,39 @@ def run_prefill(T=256, seed=5, timing=None, basic=False):
     flops_rec = 8 * D * D * T                    # model's count: 8 FLOP per state element per token
     return dict(T=T, cycles=cyc, per_token=cyc / T, err_o=eo, err_s=es, chip=chip, sram=A["_end"],
                 instr=len(src.splitlines()), model_factor=(cyc / T) * 2 * 2 * 4096 / (8 * D * D), report=tl)
+
+
+def profile(chip):
+    """Observed start time of every tagged unit (earliest op of the unit) from a traced run."""
+    import re
+    obs = {}
+    for st, _, txt in chip.text_log:
+        m = re.search(r"@u(\d)\.(\d+)", txt or "")
+        if m:
+            key = (int(m.group(1)), int(m.group(2)))
+            obs[key] = min(obs.get(key, st), st)
+    # units without a traced op inherit the time of the previous unit of their stream
+    for k in (0, 1):
+        last = 0
+        for i in range(max([j for (kk, j) in obs if kk == k] + [0]) + 1):
+            if (k, i) in obs:
+                last = obs[(k, i)]
+            else:
+                obs[(k, i)] = last
+    return obs
+
+
+def tune_prefill(T=512, iters=4, seed=5, timing=None, shift=0.0):
+    """Profile-guided merge: run, read each unit's start time, re-merge by it; keep the best."""
+    best = run_prefill(T, seed, timing)
+    best["prio"] = None
+    r = best
+    for _ in range(iters):
+        pr = profile(r["chip"])
+        if shift:
+            pr = {k: v - (shift if k[0] == 1 else 0) for k, v in pr.items()}
+        r = run_prefill(T, seed, timing, prio=pr)
+        r["prio"] = pr
+        if r["cycles"] < best["cycles"]:
+            best = r
+    return best
