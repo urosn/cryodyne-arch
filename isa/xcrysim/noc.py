@@ -55,19 +55,23 @@ class Fabric:
             return self.T["c2c_ports"] * self.T["c2c_bytes_per_cycle"]
         raise KeyError(res)
 
-    def _dram_legs(self, chip, router, to_dram):
-        """Resources and byte shares (1/8 each) between a router and the 8 controllers of a chip."""
+    def _dram_legs(self, chip, router, to_dram, shares=None):
+        """Resources and byte shares (1/8 each, or the address shares of task 61) between a router and the 8
+        controllers of a chip."""
         legs = []
         for k in range(8):
             north = k < 4
             col = self.mc_cols[k % 4]
             edge = (0 if north else self.rows - 1, col)
             p = self.path(chip, router, edge) if to_dram else self.path(chip, edge, router)
-            legs.append((p + [("MA", chip, k, to_dram), ("MC", chip, k)], 1 / 8, len(p) + 1))
+            sh = 1 / 8 if shares is None else shares[k]
+            if sh:
+                legs.append((p + [("MA", chip, k, to_dram), ("MC", chip, k)], sh, len(p) + 1))
         return legs
 
-    def legs(self, src, dst):
-        """src / dst: ("sram", global_tile) or ("dram", chip). Returns [(resources, share, hops)]."""
+    def legs(self, src, dst, shares=None):
+        """src / dst: ("sram", global_tile) or ("dram", chip). Returns [(resources, share, hops)].
+        shares: bytes per LPDDR5X controller / total (task 61), None = 1/8 each."""
         def where(x):
             return x[1] // self.tpc if x[0] == "sram" else x[1]
         cs, cd = where(src), where(dst)
@@ -87,17 +91,17 @@ class Fabric:
         if src[0] == "dram" and dst[0] == "dram":
             return [([("MC", chip, k)], 1 / 8, 0) for k in range(8)]
         if src[0] == "dram":
-            return self._dram_legs(chip, router(dst), False)
+            return self._dram_legs(chip, router(dst), False, shares)
         if dst[0] == "dram":
-            return self._dram_legs(chip, router(src), True)
+            return self._dram_legs(chip, router(src), True, shares)
         p = self.path(chip, router(src), router(dst))
         return [(p, 1.0, len(p))]
 
-    def transfer(self, now, src, dst, nbytes):
+    def transfer(self, now, src, dst, nbytes, shares=None):
         """Reserve resources for nbytes from src to dst starting at cycle now; returns duration in cycles."""
         need = {}
         hops = 0
-        for res, share, h in self.legs(src, dst):
+        for res, share, h in self.legs(src, dst, shares):
             hops = max(hops, h)
             for r in res:
                 need[r] = need.get(r, 0) + nbytes * share
@@ -116,3 +120,29 @@ class Fabric:
         """Most loaded resources: (resource, bytes, utilisation over the run)."""
         out = [(r, b, b / (self._bw(r) * max(1, cycles))) for r, b in self.bytes.items()]
         return sorted(out, key=lambda x: -x[2])[:k]
+
+
+def dram_controller(off, T):
+    """Task 61: LPDDR5X controller of a 256-byte granule at chip DRAM offset off. dram_hash "none": off[10:8]
+    (8 x 256 B interleave, as rtl/xcry_mc_stub.v); "xor": off[10:8] ^ off[13:11] ^ off[16:14], so rows with a
+    2-KB (or 16-KB) stride spread over the 8 controllers."""
+    k = (off >> 8) & 7
+    if T.get("dram_hash", "none") == "xor":
+        k ^= ((off >> 11) & 7) ^ ((off >> 14) & 7)
+    return k
+
+
+def dram_shares(regions, T):
+    """Byte share per controller of the DRAM regions of a transfer (row segments when the region has them)."""
+    import numpy as np
+    cnt = np.zeros(8)
+    for r in regions:
+        segs = list(zip(r.rows[0].tolist(), [r.rows[1]] * len(r.rows[0]))) if r.rows is not None else [(r[1], r[2] - r[1])]
+        for a, w in segs:
+            g = a
+            while g < a + w:
+                e = min(a + w, (g // 256 + 1) * 256)
+                cnt[dram_controller(g, T)] += e - g
+                g = e
+    tot = cnt.sum()
+    return (cnt / tot).tolist() if tot else None
