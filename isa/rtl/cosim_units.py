@@ -1065,7 +1065,55 @@ loop:
     # 6: random integer / FP program on the core (every register stored at the end)
     out.append(("random core program, 400 instructions (RV32IM + F subset)", {0: random_core_prog(400, seed=21)},
                 lambda ch: None, {}, {}, {}))
+    # 7 (task 68): examples/gdn.s, the synchronous STU ops (STU.LD, SCALE, DELTA, QRY, ST), T = 4, 128 x 128
+    T7, D7 = 4, 128
+    g = np.random.default_rng(17)
+    S7 = fp.round_to(g.standard_normal((D7, D7)) * 0.05, fp.FP16)
+    k7 = g.standard_normal((T7, D7)); k7 /= np.linalg.norm(k7, axis=1, keepdims=True)
+    k7 = fp.round_to(k7, fp.BF16); v7 = fp.round_to(g.standard_normal((T7, D7)), fp.BF16)
+    q7 = fp.round_to(g.standard_normal((T7, D7)) / np.sqrt(D7), fp.BF16)
+    al7 = g.uniform(0.85, 0.999, T7).astype(np.float32); be7 = g.uniform(0.1, 0.9, T7).astype(np.float32)
+    a7 = dict(S=0x0, K=0x10000, V=0x12000, Q=0x14000, O=0x16000, AL=0x18200, BE=0x18300)
+
+    def su7(ch):
+        for nm, arr, dt in (("S", S7, fp.FP16), ("K", k7, fp.BF16), ("V", v7, fp.BF16), ("Q", q7, fp.BF16),
+                            ("AL", al7, fp.FP32), ("BE", be7, fp.FP32)):
+            ch.mem.put(a7[nm], fp.to_bytes(arr.reshape(-1), dt), 0)
+    tds7 = {0: Dd(a7["S"], D7, D7, D7 * 2, fp.FP16), 1: Dd(a7["K"], 1, D7, D7 * 2, fp.BF16),
+            2: Dd(a7["V"], 1, D7, D7 * 2, fp.BF16), 3: Dd(a7["Q"], 1, D7, D7 * 2, fp.BF16),
+            4: Dd(a7["O"], 1, D7, D7 * 4, fp.FP32)}
+    out.append(("examples/gdn.s T = 4, 128 x 128 (STU.LD / SCALE / DELTA / QRY / ST, task 68)",
+                {0: open(os.path.join(HERE, "..", "examples", "gdn.s")).read()}, su7, dict(T=T7, D=D7),
+                {0: {14: a7["AL"], 15: a7["BE"]}}, {0: tds7}))
+    # 8 (task 68): BAR on tiles 2, 9, 20 (twice: the barrier is reusable), SEM.SIGNAL.R 2 -> 9, STU.RANK1
+    out.append(bar_case(2, 9, 20))
     return out
+
+
+def bar_case(a, b, c):
+    """Three tiles meet at BAR twice. Tile a loops longest before the first BAR; after it, a signals sem5 of tile b
+    (SEM.SIGNAL.R), b waits for it, and every tile stores a marker; tile c also runs STU.RANK1 on a small state."""
+    m = (1 << a) | (1 << b) | (1 << c)
+    def body(n, extra):
+        return (f"    li s1, {m}\n    li t2, {n}\nspin:\n    addi t2, t2, -1\n    bnez t2, spin\n    li t1, 1\n"
+                f"    sw t1, 0x100(zero)\n    BAR s1\n" + extra + "    li t1, 2\n    sw t1, 0x104(zero)\n    BAR s1\n"
+                "    li t1, 3\n    sw t1, 0x108(zero)\n    wfi\n")
+    pa = body(40, f"    li t3, {b}\n    SEM.SIGNAL.R sem5, t3\n")
+    pb = body(5, "    SEM.WAIT sem5\n")
+    rk = (_desc(0, base=0x1000, rows=4, cols=8, stride=32, dt=0) + _desc(1, base=0x1100, rows=1, cols=4, stride=16, dt=0) +
+          _desc(2, base=0x1200, rows=1, cols=8, stride=32, dt=0) + "    li t1, 0x1300\n    flw f3, 0(t1)\n"
+          "    STU.LD td0\n    STU.RANK1 f3, td1, td2\n    STU.SCALE f3\n    STU.ST td0\n")
+    pc = body(1, rk)
+    g = np.random.default_rng(18)
+
+    def su(ch):
+        sr = ch.mem.sram[c]
+        sr[0x1000:0x1080] = g.standard_normal(32).astype(np.float32).tobytes()
+        sr[0x1100:0x1110] = g.standard_normal(4).astype(np.float32).tobytes()
+        sr[0x1200:0x1220] = g.standard_normal(8).astype(np.float32).tobytes()
+        sr[0x1300:0x1304] = np.float32(0.75).tobytes()
+    return (f"BAR x2 on tiles {a}, {b}, {c}, SEM.SIGNAL.R {a} -> {b}, STU.RANK1 / SCALE (task 68)", {a: pa, b: pb, c: pc},
+            su, {}, {}, {})
 
 
 def two_tile_case(a, b):

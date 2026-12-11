@@ -7,16 +7,16 @@ module tb_mxu;
   localparam LW = 512;
   reg clk = 0, rst = 1;
   always #1 clk = ~clk;
-  // ---------------- SRAM: ports 0..2 = MX unit, 3 = testbench
-  reg [3:0] req, we; reg [127:0] addr; reg [4*LW-1:0] wdata; reg [255:0] wbe;
-  wire [3:0] gnt, rvalid; wire [4*LW-1:0] rdata; wire [63:0] hpm7;
-  wire [2:0] m_req, m_we; wire [95:0] m_addr; wire [1535:0] m_wdata; wire [191:0] m_wbe;
+  // ---------------- SRAM: ports 0..3 = MX unit, 4 = testbench
+  reg [4:0] req, we; reg [159:0] addr; reg [5*LW-1:0] wdata; reg [319:0] wbe;
+  wire [4:0] gnt, rvalid; wire [5*LW-1:0] rdata; wire [63:0] hpm7;
+  wire [3:0] m_req, m_we; wire [127:0] m_addr; wire [2047:0] m_wdata; wire [255:0] m_wbe;
   reg tb_req, tb_we; reg [31:0] tb_addr; reg [LW-1:0] tb_wdata;
   always @* begin
     req = {tb_req, m_req}; we = {tb_we, m_we}; addr = {tb_addr, m_addr}; wdata = {tb_wdata, m_wdata};
     wbe = {{64{1'b1}}, m_wbe};
   end
-  xcry_sram #(.P(4), .NB(32), .DEPTH(DEPTH)) sram (.clk(clk), .rst(rst), .req(req), .we(we), .addr(addr),
+  xcry_sram #(.P(5), .NB(32), .DEPTH(DEPTH)) sram (.clk(clk), .rst(rst), .req(req), .we(we), .addr(addr),
     .wdata(wdata), .wbe(wbe), .gnt(gnt), .rvalid(rvalid), .rdata(rdata), .hpm7(hpm7));
   // ---------------- MX unit
   reg ord_valid; wire ord_ready; reg [2:0] ord_op, ord_acc; reg [127:0] ord_td, ord_tdb, ord_tdc, ord_tdd;
@@ -27,8 +27,8 @@ module tb_mxu;
     .ord_acc(ord_acc), .ord_td(ord_td), .ord_x(ord_x), .ord_f(ord_f), .ord_tdb(ord_tdb), .ord_tdc(ord_tdc),
     .ord_tdd(ord_tdd), .ord_w(ord_w), .ord_s(ord_s), .sw_want(sw_want), .sw_sem(sw_sem), .sw_grant(sw_grant),
     .done_v(done_v), .done_s(done_s), .trap_v(trap_v), .trap_code(trap_code), .m_req(m_req), .m_we(m_we),
-    .m_addr(m_addr), .m_wdata(m_wdata), .m_wbe(m_wbe), .m_gnt(gnt[2:0]), .m_rvalid(rvalid[2:0]),
-    .m_rdata(rdata[1535:0]), .busy(busy), .st_busy_cycles(stc));
+    .m_addr(m_addr), .m_wdata(m_wdata), .m_wbe(m_wbe), .m_gnt(gnt[3:0]), .m_rvalid(rvalid[3:0]),
+    .m_rdata(rdata[2047:0]), .busy(busy), .st_busy_cycles(stc));
   // ---------------- semaphores: grant a head if sem[w] > 0 (w = 0: always), main queue first
   integer sem [0:31]; integer k, d;
   always @* begin
@@ -59,7 +59,7 @@ module tb_mxu;
     // load the image through the testbench port
     for (i = 0; i < nlines; i = i + 1) begin
       tb_req = 1; tb_we = 1; tb_addr = i; tb_wdata = IMG[i];
-      @(posedge clk); #0.1; while (!gnt[3]) begin @(posedge clk); #0.1; end
+      @(posedge clk); #0.1; while (!gnt[4]) begin @(posedge clk); #0.1; end
       @(negedge clk);
     end
     tb_req = 0; tb_we = 0;
@@ -85,9 +85,9 @@ module tb_mxu;
     f = $fopen("out.hex", "w");
     for (i = 0; i < nlines; i = i + 1) begin
       tb_req = 1; tb_we = 0; tb_addr = i;
-      @(posedge clk); #0.1; while (!gnt[3]) begin @(posedge clk); #0.1; end
+      @(posedge clk); #0.1; while (!gnt[4]) begin @(posedge clk); #0.1; end
       @(posedge clk); #0.1;
-      $fwrite(f, "%0128x\n", rdata[3*LW +: LW]);
+      $fwrite(f, "%0128x\n", rdata[4*LW +: LW]);
       @(negedge clk);
     end
     $fclose(f);

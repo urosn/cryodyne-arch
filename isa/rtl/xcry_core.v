@@ -11,7 +11,11 @@
 //                                  queue; the core stalls while the queue is full
 //   V*                             handed to the VPU, the core waits (synchronous)
 //   SEM.WAIT / SEM.SIGNAL          tile semaphores; FENCE.ACC waits until all units are idle
-//   SEM.SIGNAL.R, BAR, STU.LD / ST / SCALE / RANK1 / DELTA / QRY: not in the prototype (trap ILLEGAL, task 68)
+//   SEM.SIGNAL.R, BAR (task 68)    sideband to the chip: sr_* (remote semaphore += 1, this chip only: x[8] = 1
+//                                  with another chip traps) and bar_* (the chip's barrier unit releases all tiles
+//                                  of the mask together); the product could carry both on the request mesh
+//   STU.LD / ST / SCALE / RANK1 / DELTA / QRY (task 68): an order to the STU (o_op 1..6), then the core waits
+//                                  until the STU is idle (synchronous)
 // Instruction memory is a separate array (IMW words, loaded through im_*); data accesses go to the tile SRAM
 // through one 64-byte port (line address, read data one cycle after the grant).
 module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT = 24) (
@@ -30,7 +34,10 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
   output reg [NT-1:0] o_mc, input [3:0] o_ready,
   // semaphores
   output reg sw_req, output reg [4:0] sw_sem, input sw_grant, output reg sg_v, output reg [4:0] sg_s,
-  input units_idle,
+  input units_idle, input stu_idle,
+  // task 68: remote semaphore and barrier (chip level)
+  output reg sr_v, output reg [4:0] sr_t, output reg [4:0] sr_s, output reg bar_req, output reg [31:0] bar_mask,
+  input bar_go,
   input [63:0] cyc, input [63:0] hpm7, input [63:0] mxbusy, input [63:0] dmabytes, input [63:0] hpm3,
   input [63:0] hpm4, input [63:0] hpm5,
   output reg halted, output reg trap_v, output reg [7:0] trap_code, output reg [31:0] pc
@@ -94,8 +101,8 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
     end
   endfunction
   // ---------------- control
-  localparam S_F = 0, S_X = 1, S_LD = 2, S_ST = 3, S_V = 4, S_O = 5, S_SEM = 6, S_FN = 7, S_H = 8, S_TDL = 9;
-  reg [3:0] st; reg [31:0] la; reg ldf;
+  localparam S_F = 0, S_X = 1, S_LD = 2, S_ST = 3, S_V = 4, S_O = 5, S_SEM = 6, S_FN = 7, S_H = 8, S_TDL = 9, S_SY = 10, S_BAR = 11;
+  reg [3:0] st; reg [31:0] la; reg ldf; reg osync;
   wire [31:0] npc = pc + 4;
   integer i;
   function [127:0] td_set(input [127:0] d, input [2:0] fld, input [31:0] v);
@@ -122,9 +129,9 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
   task wx(input [4:0] r, input [31:0] v); begin if (r != 0) X[r] <= v; end endtask
   task trap(input [7:0] c); begin trap_v <= 1'b1; trap_code <= c; st <= S_H; halted <= 1'b1; end endtask
   always @(posedge clk) begin
-    trap_v <= 1'b0; sg_v <= 1'b0; v_valid <= 1'b0; o_valid <= 1'b0; d_req <= d_req;
+    trap_v <= 1'b0; sg_v <= 1'b0; sr_v <= 1'b0; v_valid <= 1'b0; o_valid <= 1'b0; d_req <= d_req;
     if (rst) begin
-      pc <= 0; st <= S_F; halted <= 1'b0; d_req <= 1'b0; sw_req <= 1'b0; hpm6 <= 0;
+      pc <= 0; st <= S_F; halted <= 1'b0; d_req <= 1'b0; sw_req <= 1'b0; hpm6 <= 0; bar_req <= 1'b0; osync <= 1'b0;
       csr_mcast <= 0; csr_wdog <= 0; csr_fcsr <= 0; csr_pwr <= 0;
       for (i = 0; i < 32; i = i + 1) begin X[i] <= 0; F[i] <= 0; end
       for (i = 0; i < 8; i = i + 1) TD[i] <= 0;
@@ -217,11 +224,15 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
               4'd0: if (i_arg[4:0] != 0) begin st <= S_SEM; pc <= pc; sw_req <= 1'b1; sw_sem <= i_arg[4:0]; end
               4'd1: begin sg_v <= i_arg[4:0] != 0; sg_s <= i_arg[4:0]; end
               4'd4: begin st <= S_FN; pc <= pc; end
-              default: trap(8'h01);                                    // SEM.SIGNAL.R, BAR: chip level (task 68)
+              4'd2: if (x1[8] && x1[7:5] != 0) trap(8'h01);              // SEM.SIGNAL.R (task 68): one chip
+                    else begin sr_v <= i_arg[4:0] != 0; sr_t <= x1[4:0]; sr_s <= i_arg[4:0]; end
+              4'd3: begin st <= S_BAR; pc <= pc; bar_req <= 1'b1; bar_mask <= x1; end   // BAR (task 68)
+              default: trap(8'h01);
             endcase
             3'd2: order(2'd2, (a_op == 0) ? 3'd4 : 3'd5);                // NOC.SEND, NOC.MCAST
             3'd3: if (rs1 > 3) trap(8'h05); else order(2'd3, 3'd0);       // STU.GDN
-            default: trap(8'h01);                                        // STU synchronous ops (task 68)
+            3'd0: if (f7 > 7'd5) trap(8'h01); else sorder(f7[2:0] + 3'd1);   // STU synchronous ops (task 68)
+            default: trap(8'h01);
           endcase
           default: trap(8'h01);
         endcase
@@ -246,16 +257,27 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
       end
       S_O: begin                                                         // order waits for room in its queue
         hpm6 <= hpm6 + 1;
-        if (o_ready[o_unit]) begin st <= S_F; pc <= npc; end else o_valid <= 1'b1;
+        if (o_ready[o_unit]) begin st <= osync ? S_SY : S_F; pc <= osync ? pc : npc; osync <= 1'b0; end
+        else o_valid <= 1'b1;
       end
       S_SEM: begin
         hpm6 <= hpm6 + 1;
         if (sw_grant) begin sw_req <= 1'b0; st <= S_F; pc <= npc; end
       end
       S_FN: if (units_idle && !o_valid) begin st <= S_F; pc <= npc; end else hpm6 <= hpm6 + 1;
+      S_SY: if (stu_idle) begin st <= S_F; pc <= npc; end else hpm6 <= hpm6 + 1;   // STU sync op done
+      S_BAR: if (bar_go) begin bar_req <= 1'b0; st <= S_F; pc <= npc; end else hpm6 <= hpm6 + 1;
       default: ;                                                         // halted
     endcase
   end
+  // STU synchronous op (task 68): o_td = td[rs1], td[rs2], td[rd]; o_f = f[rs1] (SCALE) or f[rd] (RANK1, DELTA)
+  task sorder(input [2:0] op);
+    begin
+      st <= S_O; pc <= pc; osync <= 1'b1; o_valid <= 1'b1; o_unit <= 2'd3; o_op <= op; o_w <= 0; o_s <= 0;
+      o_acc <= 0; o_mc <= 0; o_x <= 0; o_f <= (op == 3'd3) ? F[rs1] : F[rd];
+      o_td <= 0; o_td[127:0] <= TD[rs1[2:0]]; o_td[255:128] <= TD[rs2[2:0]]; o_td[383:256] <= TD[rd[2:0]];
+    end
+  endtask
   // issue an order: capture the operands now (as xcrysim at issue)
   task order(input [1:0] unit, input [2:0] op);
     begin

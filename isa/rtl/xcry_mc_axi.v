@@ -2,9 +2,10 @@
 // (V80: DDR4 / HBM behind the Versal NoC) and for any memory controller IP with an AXI port.
 // Write flits (data mesh, from the tiles) become one AXI write burst of up to 4 beats of 64 bytes with byte
 // strobes, then the acknowledgement to the sender; read requests become one AXI read burst, answered with a data
-// flit to the requester (same fields as xcry_mc_stub). One transaction at a time (prototype; the product
-// controller keeps many in flight). AXI address = BASE + DRAM offset.
-module xcry_mc_axi #(parameter NT = 24, parameter [63:0] BASE = 64'h0) (
+// flit to the requester (same fields as xcry_mc_stub). AXI address = BASE + DRAM offset.
+// Task 72: up to OW writes and OR reads in flight (one AXI ID, so responses return in order): write flits and
+// read requests wait in FIFOs; AW, W, B, AR and R run independently. HBM needs many transactions in flight.
+module xcry_mc_axi #(parameter NT = 24, parameter [63:0] BASE = 64'h0, parameter OW = 8, parameter OR = 8) (
   input clk, input rst,
   input [1596+NT:0] d_in, input d_in_v, output reg d_in_r,
   output reg [1596+NT:0] d_out, output reg d_out_v, input d_out_r,
@@ -17,61 +18,75 @@ module xcry_mc_axi #(parameter NT = 24, parameter [63:0] BASE = 64'h0) (
   output reg [63:0] araddr, output reg [7:0] arlen, output [2:0] arsize, output [1:0] arburst, output reg arvalid, input arready,
   input [511:0] rdata, input [1:0] rresp, input rlast, input rvalid, output reg rready
 );
-  localparam WD = 1596, FD = WD + NT + 1;
+  localparam WD = 1596, FD = WD + NT + 1, QW = 125 + NT;
   assign awsize = 3'd6; assign awburst = 2'b01; assign arsize = 3'd6; assign arburst = 2'b01;
-  localparam S_IDLE = 0, S_AW = 1, S_W = 2, S_B = 3, S_AR = 4, S_R = 5, S_RSP = 6, S_ACK = 7;
-  reg [2:0] st; reg [FD-1:0] f; reg [124+NT:0] q; reg [1:0] beat; reg [2047:0] buf_;
-  wire [39:0] wa = f[1575:1536]; wire [7:0] wn = f[1583:1576];
-  wire [2:0] wnl = (wa[5:0] + wn + 63) >> 6;
-  wire [2047:0] wext = {512'd0, f[1535:0]} << (wa[5:0] * 8);
-  wire [255:0] wmsk = ((256'd1 << wn) - 256'd1) << wa[5:0];
-  wire [39:0] ra = q[39:0]; wire [7:0] rn = q[47:40];
-  wire [2:0] rnl = (ra[5:0] + rn + 63) >> 6;
+  // ---------------- write FIFO: entries enter on d_in, leave at their B response
+  reg [FD-1:0] wf [0:OW-1]; reg [7:0] w_in, w_aw, w_w, w_b;      // free-running pointers
+  wire [7:0] w_cnt = w_in - w_b;
+  function [2:0] nl(input [39:0] a, input [7:0] n); nl = (a[5:0] + n + 63) >> 6; endfunction
+  wire [FD-1:0] fa = wf[w_aw % OW], fw = wf[w_w % OW], fb = wf[w_b % OW];
+  wire [39:0] wa_aw = fa[1575:1536], wa_w = fw[1575:1536];
+  wire [7:0] wn_aw = fa[1583:1576], wn_w = fw[1583:1576], wn_b = fb[1583:1576];
+  wire [2047:0] wext = {512'd0, fw[1535:0]} << (wa_w[5:0] * 8);
+  wire [255:0] wmsk = ((256'd1 << wn_w) - 256'd1) << wa_w[5:0];
+  reg [1:0] beat;
+  // ---------------- read FIFO: entries enter on q_in, leave when their data flit is sent
+  reg [QW-1:0] rf [0:OR-1]; reg [7:0] r_in, r_ar, r_r;
+  wire [7:0] r_cnt = r_in - r_r;
+  wire [QW-1:0] qa = rf[r_ar % OR], qr = rf[r_r % OR];
+  wire [39:0] ra_ar = qa[39:0], ra_r = qr[39:0]; wire [7:0] rn_ar = qa[47:40], rn_r = qr[47:40];
+  reg [1:0] rbeat; reg [2047:0] buf_; reg rdone;
   reg [1535:0] rd; integer i;
   always @(posedge clk) begin
     d_in_r <= 1'b0; q_in_r <= 1'b0;
-    if (rst) begin st <= S_IDLE; awvalid <= 0; wvalid <= 0; bready <= 0; arvalid <= 0; rready <= 0; d_out_v <= 0; k_out_v <= 0; end
-    else begin
+    if (rst) begin
+      w_in <= 0; w_aw <= 0; w_w <= 0; w_b <= 0; r_in <= 0; r_ar <= 0; r_r <= 0; beat <= 0; rbeat <= 0; rdone <= 0;
+      awvalid <= 0; wvalid <= 0; bready <= 0; arvalid <= 0; rready <= 0; d_out_v <= 0; k_out_v <= 0;
+    end else begin
       if (d_out_v && d_out_r) d_out_v <= 1'b0;
       if (k_out_v && k_out_r) k_out_v <= 1'b0;
-      case (st)
-        S_IDLE:
-          if (d_in_v && !d_in_r && !k_out_v) begin                  // write first
-            f <= d_in; d_in_r <= 1'b1; st <= S_AW;
-          end else if (q_in_v && !q_in_r && !d_out_v) begin
-            q <= q_in; q_in_r <= 1'b1; st <= S_AR;
-          end
-        S_AW: begin
-          awaddr <= BASE + {wa[39:6], 6'd0}; awlen <= wnl - 1; awvalid <= 1'b1; beat <= 0;
-          if (awvalid && awready) begin awvalid <= 1'b0; st <= S_W; end
+      // accept
+      if (d_in_v && !d_in_r && w_cnt < OW) begin wf[w_in % OW] <= d_in; w_in <= w_in + 1; d_in_r <= 1'b1; end
+      if (q_in_v && !q_in_r && r_cnt < OR) begin rf[r_in % OR] <= q_in; r_in <= r_in + 1; q_in_r <= 1'b1; end
+      // AW
+      if (awvalid && awready) begin awvalid <= 1'b0; w_aw <= w_aw + 1; end
+      else if (!awvalid && w_aw != w_in) begin
+        awaddr <= BASE + {wa_aw[39:6], 6'd0}; awlen <= nl(wa_aw, wn_aw) - 1; awvalid <= 1'b1;
+      end
+      // W (bursts in AW order, after their AW)
+      if (wvalid && wready) begin
+        if (wlast) begin wvalid <= 1'b0; beat <= 0; w_w <= w_w + 1; end
+        else beat <= beat + 1;
+      end
+      if ((!wvalid || (wready && !wlast)) && w_w != w_aw) begin
+        begin : wbeat
+          reg [1:0] b; b = (wvalid && wready) ? beat + 1 : beat;
+          wvalid <= 1'b1; wdata <= wext[b*512 +: 512]; wstrb <= wmsk[b*64 +: 64]; wlast <= b == nl(wa_w, wn_w) - 1;
         end
-        S_W: begin
-          wvalid <= 1'b1; wdata <= wext[beat*512 +: 512]; wstrb <= wmsk[beat*64 +: 64]; wlast <= beat == wnl - 1;
-          if (wvalid && wready) begin
-            if (wlast) begin wvalid <= 1'b0; bready <= 1'b1; st <= S_B; end
-            else begin beat <= beat + 1; wdata <= wext[(beat+1)*512 +: 512]; wstrb <= wmsk[(beat+1)*64 +: 64]; wlast <= beat + 1 == wnl - 1; end
-          end
-        end
-        S_B: if (bvalid) begin
-          bready <= 1'b0; st <= S_IDLE;
-          if (f[1595]) begin k_out_v <= 1'b1; k_out <= {1'b0, {{(NT-1){1'b0}}, 1'b1} << f[1594:1590], wn}; end
-        end
-        S_AR: begin
-          araddr <= BASE + {ra[39:6], 6'd0}; arlen <= rnl - 1; arvalid <= 1'b1; beat <= 0; rready <= 1'b0;
-          if (arvalid && arready) begin arvalid <= 1'b0; rready <= 1'b1; st <= S_R; end
-        end
-        S_R: if (rvalid) begin
-          buf_[beat*512 +: 512] <= rdata; beat <= beat + 1;
-          if (rlast) begin rready <= 1'b0; st <= S_RSP; end
-        end
-        S_RSP: begin
-          rd = buf_ >> (ra[5:0] * 8);
-          for (i = 0; i < 192; i = i + 1) if (i >= rn) rd[i*8 +: 8] = 8'd0;
-          d_out <= {q[72], q[71:48], 1'b1, q[123:119], q[118], q[117:113], rn, q[112:73], rd};
-          d_out_v <= 1'b1; st <= S_IDLE;
-        end
-        default: st <= S_IDLE;
-      endcase
+      end
+      // B (in order): acknowledgement to the sender
+      bready <= w_b != w_w && !k_out_v && !(bvalid && bready);
+      if (bvalid && bready) begin
+        w_b <= w_b + 1;
+        if (fb[1595]) begin k_out_v <= 1'b1; k_out <= {1'b0, {{(NT-1){1'b0}}, 1'b1} << fb[1594:1590], wn_b}; end
+      end
+      // AR
+      if (arvalid && arready) begin arvalid <= 1'b0; r_ar <= r_ar + 1; end
+      else if (!arvalid && r_ar != r_in) begin
+        araddr <= BASE + {ra_ar[39:6], 6'd0}; arlen <= nl(ra_ar, rn_ar) - 1; arvalid <= 1'b1;
+      end
+      // R (in order) -> data flit
+      rready <= r_r != r_ar && !rdone;
+      if (rvalid && rready) begin
+        buf_[rbeat*512 +: 512] <= rdata; rbeat <= rbeat + 1;
+        if (rlast) begin rdone <= 1'b1; rready <= 1'b0; end
+      end
+      if (rdone && !d_out_v) begin
+        rd = buf_ >> (ra_r[5:0] * 8);
+        for (i = 0; i < 192; i = i + 1) if (i >= rn_r) rd[i*8 +: 8] = 8'd0;
+        d_out <= {qr[72], qr[71:48], 1'b1, qr[123:119], qr[118], qr[117:113], rn_r, qr[112:73], rd};
+        d_out_v <= 1'b1; rdone <= 1'b0; rbeat <= 0; r_r <= r_r + 1;
+      end
     end
   end
 endmodule
