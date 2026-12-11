@@ -20,23 +20,81 @@
 17. **Done 0.3.3:** −26 % per head, −6 % per layer (§4; follow-up 23). Was: Split a GDN head over two tiles (rows of the state are independent): ~−30 % layer time on 24 tiles.
 18. **Done 0.3.3:** xcc/attn_gqa.py, K/V streamed, 32k context in 4.25 ms (§5). Was: Attention: GQA with 8 query heads per K/V load (M = 512 rows per weight load), K/V streamed from LPDDR5X, longer contexts than SRAM holds.
 19. **Done 0.3.3:** bank_model on by default, xcry_hpm7 (§6). Was: Bank conflicts in the simulator timing (counter xcry_hpm7), not only in the compiler's cost model.
-20. RTL: drain epilogue (OSM, NORM, scale), DMA and SRAM, then FPGA synthesis on the Alveo V80.
+20. **RTL of the tile and chip.** Exists today: PE (xcry_pe.v), 64x64 array (xcry_mx.v), FP32 helper, router (xcry_router.v), co-simulation with xcrysim (cosim.py). Each subtask has three columns: (1) agent work on a prototype that passes co-simulation against xcrysim, (2) what needs Vivado and the Alveo V80, (3) product-level verification by a team (person-weeks, rough industry norm: verification 2–3x the design work).
+    | Sub | Work | (1) Agent, prototype | (2) Vivado + V80 | (3) Product, person-weeks |
+    |---|---|---|---|---|
+    | 20a | Drain epilogue in MX: scale, colscale, bias, act, OSM, NORM, mask, resid | ~3 h | — | ~8 |
+    | 20b | MX control: LDW / SWAP double buffer, MMZ, acc0–7, pipelined MM, drain port | ~2 h | — | ~5 |
+    | 20c | PE per D-010 / D-011: FP8 cell, FP4 x2, hi/lo passes | ~1.5 h | — | ~4 |
+    | 20d | SRAM: 32 banks, 64-byte interleave, arbitration, conflict counter hpm7 | ~2 h | map onto URAM / BRAM, ~2 days | ~6 (foundry memory compiler through the DSP) |
+    | 20e | DMA engine: descriptors, 8 windows, GATHER / SCATTER, FP4 scale tables | ~3 h | — | ~8 |
+    | 20f | NoC: 6x4 mesh from the router, multicast, credits, 192 B/cycle | ~2 h | — | ~6 |
+    | 20g | VPU: 64 lanes, transcendentals, VQUANT, VQRES | ~4 h | — | ~10 |
+    | 20h | STU.GDN, W = 128 | ~3 h | — | ~10 |
+    | 20i | Tile core: RISC-V core (e.g. CV32E40P) + Xcry decoder, semaphores, issue queue, CSRs | ~3 h | — | ~12 |
+    | 20j | Chip top: 24 tiles, CVA6 controller, interfaces to bought LPDDR5X and PCIe IP (stubs in the prototype) | ~2 h | — | ~12 (IP integration) |
+    | 20k | Verification environment: co-simulation for every unit, random tests | ~2 h | — | ~40 (UVM, coverage, formal) |
+    | 20l | FPGA build: reduced chip (e.g. 4 tiles), constraints, V80 DDR / HBM instead of LPDDR5X, PCIe through QDMA, timing at ~200–300 MHz | ~2 h scripts | ~2–3 weeks, 1 engineer, Vivado licence + V80 | ~6 |
+    | 20m | Handoff to the DSP: lint, CDC, DFT scan, synthesis on the real library (14 or 22 nm) | ~1 h scripts (ASAP7 only) | — | ~12 |
+    Total: (1) about 30.5 h of agent work for a prototype that runs in simulation; (2) about 3 weeks on the V80; (3) about 140 person-weeks, i.e. a team of 5–6 for 9–12 months to tape-out quality. The agent prototype is a starting point that shortens (3); it does not replace it.
 21. **Done:** spec PDF 0.3.2 (isa/pdf/build_v032.py, appendix B; results in isa/pdf/results_v032.json).
 
 ## New from 0.3.3 (11 December 2026)
-22. **D-010 costs agents:** with the recurrent prefill factor measured at 3 passes (10.3 instead of 8.3) the D-48 Duo serves 136 agents at 8k instead of 144 (64k: 72, tools: 320, unchanged). Recover with task 24 or by sharing the inverse (task 23).
+22. **Done 0.3.5:** recurrent prefill factor 8.75 = 10.3 x 83,062 / 97,738 (0.3.4 layer with split + shared inverse); D-48 Duo 160 / 72 / 320 at FP8 (above the 144 before D-010), 208 / 88 / 384 with FP4 x2. Was: D-010 costs agents: with the recurrent prefill factor measured at 3 passes (10.3 instead of 8.3) the D-48 Duo serves 136 agents at 8k instead of 144 (64k: 72, tools: 320, unchanged). Recover with task 24 or by sharing the inverse (task 23).
 23. **Done 0.3.4:** layer −15 % (83,062 vs 97,738 cycles at 512 tokens; CHANGES_v0.3.4.md). Was: Split GDN head, share the inverse: on two tiles each tile now repeats K K^T and the inverse, so a head is only 26 % faster and the layer 6 % (95,039 vs 101,440 cycles at 512 tokens). Compute the inverse for alternate chunks on each tile and exchange Tb / Tbg over the NoC.
 24. **DECIDED (D-011):** keep the FP8 + FP4 x2 PE (96.6 µm²) in the area model. Was: Area model: step2 uses 96.6 µm² per PE (FP8 + FP4 x2); the FP8 cell of D-010 synthesises to 75.2 µm², about −36 mm² per die. Update PHYS in step2/revd_22nm.py and the cost per agent (decision: which PE the model assumes).
-25. **Advice given (not decided):** cap by workload, none by default. Fused prefill cap (swarm_sim pf_batch_tokens): 2,048 tokens per pass gives 152 agents at 8k but 264 instead of 320 with tools. Scheduler policy to choose per workload.
+25. **Done 0.3.5 (D-012):** adaptive cap: 2,048 tokens only when a round prefill is long or the last step was slow; best of both fixed policies (D-48 Duo 152 / 72 / 320 at factor 10.3). Was: Advice given (not decided): cap by workload, none by default. Fused prefill cap (swarm_sim pf_batch_tokens): 2,048 tokens per pass gives 152 agents at 8k but 264 instead of 320 with tools. Scheduler policy to choose per workload.
 26. Accumulator storage needs a memory compiler quote (two-port, 2,048-bit wide, 64 deep): 19–36 mm² per die is a range, not a number.
 27. **Done 0.3.4:** BANK_SKEW, conflicts −52 %, head −3.4 %. Was: Bank pass for the GDN prefill: 6,508 conflict cycles (+6 %) at 512 tokens; apply xcc/banks.py to gdn_prefill layouts.
-28. FP4 at double rate in the ISA (follows D-011): the area model keeps a cell that multiplies FP4 twice as fast, but ISA 0.3.x says FP4 runs at the FP8 rate and the agent model uses k1_fp4x2 = False. Specify FP4 x FP4 at 2x (MX.MM with both operands FP4), simulate it, and rerun the agents with k1_fp4x2 = True.
-29. Credit semaphore for the shared-inverse receive slots (task 23): safe in simulation by construction; RTL needs an explicit free signal from the partner.
-30. Bank pass for the other kernels: attention prefill (1,252 conflict cycles), GQA and the split half head use the unskewed or untuned layouts.
+28. **Done 0.3.5:** mx_fp4_x2: FP4 weight block 128 x 64 in 64 cycles, MX.MM K <= 128 when both operands are FP4, same M + 127 cycles; test_v035.py; agent model k1_fp4x2 = True in BASE. Was: FP4 at double rate in the ISA (follows D-011): the area model keeps a cell that multiplies FP4 twice as fast, but ISA 0.3.x says FP4 runs at the FP8 rate and the agent model uses k1_fp4x2 = False. Specify FP4 x FP4 at 2x (MX.MM with both operands FP4), simulate it, and rerun the agents with k1_fp4x2 = True.
+29. **Done 0.3.5:** S_CR = sem12 (S_E merged into S_WN), the receiver returns a 64-byte NOC.SEND credit per partner chunk, the sender waits before reusing RX[c % 8]; cost +0.07 % on the half head. Was: Credit semaphore for the shared-inverse receive slots (task 23): safe in simulation by construction; RTL needs an explicit free signal from the partner.
+30. **Done 0.3.5:** xcc/banks.tune_skew for any kernel; conflicts at 512 tokens: attention −16 %, GQA −15 %, half head −50 %; cycles −0.1 to −0.5 %. Was: Bank pass for the other kernels: attention prefill (1,252 conflict cycles), GQA and the split half head use the unskewed or untuned layouts.
+31. **Compiler (xcc) from PyTorch to Xcry**, today a set of separate kernel generators. Estimates are agent working time for a prototype that runs on xcrysim, not a product.
+    - 31a. Front end: PyTorch (torch.export) to MLIR linalg, through IREE / torch-mlir bindings (~2 h).
+    - 31b. Graph partitioning and tiling over the 24 tiles; choose a kernel per operation: GEMM, attention, GDN, MoE (~2 h).
+    - 31c. Memory planning: SRAM per tile, LPDDR5X layout, bank pass from task 30 for every buffer (~1.5 h).
+    - 31d. Common scheduler: DMA prefetch, double buffering, semaphore assignment (today repeated in every generator) (~2 h).
+    - 31e. Kernel library behind one interface with a cost model: gemm, attn_gqa, gdn_prefill, hilo, MoE expert (~1.5 h).
+    - 31f. Precision pass: FP8 / FP4 quantisation, BF16 hi/lo (D-010), scale calibration (~1 h).
+    - 31g. Code emission: binary per tile, program package for the host runtime (BAR0) (~1 h).
+    - 31h. End-to-end test: one Qwen3-Next layer from PyTorch to xcrysim, compared with PyTorch (~1.5 h).
+    - 31i. Autotuning loop: profile-guided merge, bank skews, priorities, for every kernel (~1 h).
+    Total about 13.5 h of agent work. That is a prototype that compiles one Qwen3-Next layer from PyTorch to xcrysim. A product compiler (many models, dynamic shapes, robustness, performance, PyTorch plugin and runtime) needs a team of 4–6 for 9–12 months; the prototype shortens that, it does not replace it.
+
+## New from 0.3.5 (11 December 2026)
+32. **FP4 activations need an accuracy check.** BASE now has k1_fp4x2 = True (same assumption as the GPU). It holds only if Qwen3-Next GEMM activations quantise to NVFP4 / MXFP4 without a real quality loss. Measure perplexity and agent task scores with FP4 activations; without them the D-48 Duo is 160 / 72 / 320 instead of 208 / 88 / 384.
+33. **Mixed FP4 weights x FP8 activations (W4A8) runs at the FP8 rate.** It is the common inference format. A cell that does FP4 x FP8 at 2x would cost area; decide only after task 32.
+34. **GQA bank conflicts remain about 9 % of cycles** (133,780 of 1.456 M at 512 tokens, 2,048 context) after the skew pass. The K/V ring needs row-stride padding (banks.assign has it), not only skews.
+35. **The recurrent prefill factor 8.75 is scaled, not measured.** Measure it directly from the agent prefill shape (many short rounds), with split heads and the shared inverse, to replace the ratio.
+36. **Spec PDF 0.3.5 in English, then the Serbian translation (task 12, decided by Uroš 11 December 2026).**
+
+37. **C2C interconnect between chips (Duo, Quad).** Same three columns as 20 and 31: (1) agent prototype, (2) tools and hardware, (3) product, person-weeks. A test chip needs one C2C port; Duo and Quad need the three x8 32G ports of the interconnect report.
+    | Sub | Work | (1) Agent, prototype | (2) Tools + hardware | (3) Product, person-weeks |
+    |---|---|---|---|---|
+    | 37a | Link controller and protocol: packets, credits, replay on error (CRC + retry), remote-chip addressing in the ISA (chip id in NOC.* addresses, CHIP_TILE_BASE in xcrysim). Must match the chip top of 20j. | ~3 h (RTL + xcrysim model + test) | FPGA loopback on two V80 over QSFP, ~1 week | ~12 |
+    | 37b | Board design for Duo and Quad: traces, connectors, signal integrity of 32G lanes; from the SerDes vendor's reference design | ~1 h (link budget, lane map) | board engineer, SI simulation (HyperLynx / ADS), ~6–8 weeks | ~10 |
+    | 37c | SerDes PHY: bought IP, not designed here. Quote and area are outside items 7 and 8. | — | — | integration is in 37a / 20j |
+    Total: (1) about 4 h; (2) about 2 months of a board engineer plus a V80 pair; (3) about 22 person-weeks after the PHY is chosen.
+
+## Time estimates for the open items (11 December 2026)
+| Item | Work | Estimate |
+|---|---|---|
+| 22, 25, 28, 29, 30 | done in 0.3.5 | — |
+| 36 | Spec PDF 0.3.5 (EN), then Serbian translation (task 12) | ~1 h + ~2 h |
+| 37 | C2C, 37a–37c: agent prototype; board ~2 months; product ~22 person-weeks | ~4 h + outside |
+| 34 | GQA stride padding | ~0.5 h |
+| 35 | Measure the recurrent prefill factor directly | ~0.5 h |
+| 32 | FP4 activation accuracy: needs a GPU run of Qwen3-Next with NVFP4 activations (outside this container) | ~2 h + GPU |
+| — | Rerun the variant table (step2/revd_22nm.py) with D-010, D-012, FP4 x2 | ~0.3 h |
+| 31 | Compiler, 31a–31i: agent prototype; product 4–6 people, 9–12 months | ~13.5 h |
+| 20 | RTL, 20a–20m: agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~30.5 h + outside |
+| 12 | Serbian translation of the spec | ~2 h |
+| 10 | Business plan: Duo memory size and agent count (EN, SR, RU) | ~1 h |
+| 26, 7, 8, 9, 11 | Need outside input or a product decision | — |
 
 ## Need outside input (Uroš / partners)
-7. SerDes IP for Samsung 14 nm: quote from the design service partner (item 22).
-8. SerDes area next to LPDDR5X (Q-022): floorplan and synthesis (item 23).
+7. SerDes IP for Samsung 14 nm: quote from the design service partner (item 22). Needed for task 37.
+8. SerDes area next to LPDDR5X (Q-022): floorplan and synthesis (item 23). Needed for task 37.
 9. Real quotes from 2–3 Korean DSPs (Semifive, Gaonchips, ADTechnology): not yet requested.
 
 ## Documents and business plan

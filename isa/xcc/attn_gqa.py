@@ -28,12 +28,17 @@ RING = 4                     # K / V chunk slots in tile SRAM
 AHEAD = 2                    # chunks loaded ahead
 
 
-def layout(G, d):
+BANK_SKEW = {"V0": 512, "K1": 1024, "V2": 512, "STAT1": 1024, "P00": 128, "P01": 64, "O01": 64, "O11": 64, "STINIT": 128}   # 0.3.5 (task 30): from tune_banks(); bytes before each buffer
+
+
+def layout(G, d, skew=None):
     A, off = {}, 0
+
+    sk = BANK_SKEW if skew is None else skew
 
     def take(nm, nb):
         nonlocal off
-        off = (off + 255) // 256 * 256
+        off = (off + 255) // 256 * 256 + sk.get(nm, 0)
         A[nm] = off
         off += nb
     for r in range(RING):
@@ -64,10 +69,10 @@ def lp_layout(T, ctx, d, G, kvh=2):
     return L
 
 
-def gen_gqa(T, ctx, d, G, kv, items, L):
+def gen_gqa(T, ctx, d, G, kv, items, L, skew=None):
     """items: work items (query block i, head pair hp) of K/V head kv, in order."""
     assert d % 64 == 0 and d // 64 <= 4 and G % 2 == 0 and ctx % BLK == 0
-    A = layout(G, d)
+    A = layout(G, d, skew)
     nb, cc = d // 64, ctx // BLK
     g = Gen()
     TD = {0: dict(ldw=0, mm=1, st=2, stat=3), 1: dict(ldw=4, mm=5, st=6, stat=7)}
@@ -210,14 +215,14 @@ def assign(T, ctx, tiles, G=8, kvh=2):
     return out
 
 
-def run_gqa(T=512, ctx=0, d=256, G=8, tiles=24, kvh=2, seed=3, timing=None, check=True):
+def run_gqa(T=512, ctx=0, d=256, G=8, tiles=24, kvh=2, seed=3, timing=None, check=True, skew=None):
     import xcrysim as X
     from xcrysim import fp
     rng = np.random.default_rng(seed)
     L = lp_layout(T, ctx, d, G, kvh)
     work = assign(T, ctx, tiles, G, kvh)
-    progs = [X.assemble(gen_gqa(T, ctx, d, G, kv, qb, L)[0]) if qb else X.assemble("    wfi\n") for kv, qb in work]
-    A = layout(G, d)
+    progs = [X.assemble(gen_gqa(T, ctx, d, G, kv, qb, L, skew)[0]) if qb else X.assemble("    wfi\n") for kv, qb in work]
+    A = layout(G, d, skew)
     chip = X.Chip(progs, dram_bytes=L["_bytes"], ntiles=tiles, timing=timing)
 
     def put(addr, arr, dt, tile=0):
@@ -245,6 +250,17 @@ def run_gqa(T=512, ctx=0, d=256, G=8, tiles=24, kvh=2, seed=3, timing=None, chec
     dma = sum(tl.stats["dma_bytes"] for tl in chip.tiles)
     busy = [tl.stats["mx_busy"] for tl in chip.tiles]
     return dict(T=T, ctx=ctx, cycles=cyc, err=err, dma_bytes=dma, mx_busy=busy, chip=chip, sram=A["_end"])
+
+
+def tune_banks(T=256, ctx=256, d=256, G=4, tiles=2, timing=None):
+    """0.3.5 (task 30): bank pass for GQA prefill with streamed K/V (conflict cycles summed over tiles)."""
+    from banks import tune_skew
+    names = [k for k in layout(G, d) if not k.startswith("_")]
+
+    def score(sk):
+        r = run_gqa(T, ctx, d, G, tiles, timing=timing, check=False, skew=sk)
+        return sum(tl.stats["bank_conflict"] for tl in r["chip"].tiles), r["cycles"]
+    return tune_skew(names, score)
 
 
 if __name__ == "__main__":

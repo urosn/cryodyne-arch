@@ -279,15 +279,24 @@ def gen_prefill_basic(T):
 MX1_BIAS = 1.0      # merge weight of the MX1 stream (tuned in tests/benchmarks)
 F_L, R_L, DONE0, DONE1, F_T, R_T, F_ED, R_ED, F_S, R_S, S_WN, S_E, S_AQK, S_P, S_X = range(1, 16)
 S_TX = S_P            # 0.3.4: S_P is free (P and X share S_X); with share it marks [Tb | Tbg] stored
+# 0.3.5 (task 29): credits for the shared-inverse receive slots. Wn and E alternate strictly in the MX0 stream
+# (signal Wn, wait Wn, signal E, wait E), so they share one semaphore; that frees sem12, which the A-format
+# w field can reach, for the credits the partner returns. S_RXF (s only) marks a partner chunk consumed here.
+S_E = S_WN
+S_CR = 12
+S_RXF = 16
+RX_SLOTS = 8
 # 0.3.4 (task 27): bank skews from tune_banks(256) (bytes before each buffer); layout() uses them by default
 BANK_SKEW = {"I": 128, "V": 512, "g": 64, "Ln0": 1024, "Aqk0": 512, "Tb0": 64, "Ln1": 64, "Tb1": 192, "Ed0": 64, "Sbuf0": 1024, "P8_0": 1024, "P16_0": 64, "P32_0": 64, "X_0": 192, "Sbuf1": 512, "P2_1": 192, "Wn": 512, "E": 1024, "CSgb1": 512, "STgb2": 512, "STd2": 1024, "STg3": 192}
+
+BANK_SKEW_HALF = {"Q": 1024, "V": 64, "g": 64, "L0": 64, "L1": 64, "Ln1": 512, "Aqk1": 1024, "L2": 192, "Ln2": 64, "Aqk2": 512, "Tb2": 1024, "L3": 128, "Ln3": 64, "Aqk3": 512, "Tb3": 1024, "RX4": 512, "CSi0": 512, "STs2": 128, "I": 128}   # 0.3.5 (task 30): half head (dv = 64) with share, from tune_banks_half(256)
 
 
 def layout(T, dv=D, share=False, skew=None):
     """dv: state rows (value dim) on this tile; 0.3.3 splits a head over two tiles with dv = 64 each.
     skew (0.3.4, task 27): extra bytes (multiples of 64, one SRAM bank each) before a buffer, from tune_banks."""
     A, off = {}, 0
-    skew = BANK_SKEW if skew is None else skew
+    skew = (BANK_SKEW if dv == D else BANK_SKEW_HALF) if skew is None else skew
 
     def take(name, nbytes, align=256):
         nonlocal off
@@ -314,6 +323,7 @@ def layout(T, dv=D, share=False, skew=None):
     if share:                                   # 0.3.4: received inverses [Tb | Tbg] of every chunk, 8 slots
         for p in range(8):
             take(f"RX{p}", 2 * C * C * 2)
+        take("CRD", 64)                         # 0.3.5 (task 29): target of the 64-byte credit message
     take("G", C * 4)
     for p in range(4):
         for nm in ("STg", "STgb", "STd"):
@@ -512,6 +522,8 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
                 st(1, tx, *cc(f"Tbg{q}"), s=F_T)
             else:                                # 0.3.4: [Tb | Tbg] to both tiles; F_T is raised on each
                 st(1, tx, *cc(f"Tbg{q}"), s=S_TX)
+                if c >= RX_SLOTS:                # 0.3.5 (task 29): the partner has freed slot RX[c % 8]
+                    e(f"SEM.WAIT sem{S_CR}"); wt[S_CR] += 1
                 op(f"NOC.MCAST {D_(6, A[f'RX{c % 8}'], 2 * C, C, C * 2)}, {D_(5, A[f'Tb{q}'], 2 * C, C, C * 2)}", F_T, S_TX)   # MX1-stream registers
         cfg(1)
 
@@ -527,7 +539,7 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
         ldw(0, Kc, C, C, D * 2)
         mm(0, 6, *TBG(c), z=True)                               # W_0 = Tbg K_0
         ldw(0, Kc + 128, C, C, D * 2)
-        mm(0, 7, *TBG(c), z=True, s=R_T)
+        mm(0, 7, *TBG(c), z=True, s=R_T if own(c) else S_RXF)
         cfg(0, neg=True)
         st(0, 6, A["Wn"], C, C, D * 2)
         st(0, 7, A["Wn"] + 128, C, C, D * 2, s=S_WN)
@@ -555,6 +567,9 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
         r0 = c * C
         for i in range(NB):
             st(0, 4 + i, A["O"] + r0 * dv * 4 + i * 256, C, C, dv * 4, FP32, s=DONE0 if i == NB - 1 else None)
+        if not own(c):                           # 0.3.5 (task 29): slot RX[c % 8] was read long ago (the E chain followed): tell the partner
+            e(f"SEM.WAIT sem{S_RXF}"); wt[S_RXF] += 1
+            e(f"NOC.SEND {D_(3, A['CRD'] + share['peer_base'], 1, 32, 64)}, {D_(2, A['CRD'], 1, 32, 64)}, s={S_CR}")
 
     def state(c):                                # MX1: S = gam_C S + E_d^T K
         use(1)
@@ -616,10 +631,12 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
     e(f"li a6, {A['cst']}")
     e("flw f10, 0(a6)")
     e("flw f11, 4(a6)")
-    for r, k in ((R_L, 4), (R_T, 4), (R_ED, 2), (R_S, 2)):
-        for _ in range(k):
+    for r, k in ((R_L, 4), (R_T, 4 if share is None else 2), (R_ED, 2), (R_S, 2)) + (((S_CR, RX_SLOTS // 2),) if share is not None else ()):
+        for _ in range(k):                       # 0.3.5: with share only own chunks use Tb[c % 4], so 2 credits
             e(f"SEM.SIGNAL sem{r}")
         sig[r] += k
+    if share is not None:                        # 0.3.5 (task 29): every own chunk comes back as one credit
+        sig[S_CR] += sum(1 for c in range(n) if own(c))
     if io is not None:
         io_load(0)
         dma(A["S0"], io["S0"], dv, D, D * 2, D * 2, BF16, s=SEM_S0)
@@ -826,7 +843,12 @@ def tune_prefill(T=512, iters=4, seed=5, timing=None, shift=0.0, skew=None):
     return best
 
 
-def run_split(T=512, seed=5, timing=None, prios=(None, None), share=False):
+def _peer_base(t):
+    from xcrysim.machine import REMOTE_BASE, REMOTE_STRIDE
+    return REMOTE_BASE + t * REMOTE_STRIDE
+
+
+def run_split(T=512, seed=5, timing=None, prios=(None, None), share=False, skew=None):
     """0.3.3 (task 17): one head on two tiles, each with half of the value dimension (dv = 64): the state
     rows are independent. Both tiles compute K K^T and the inverse (duplicated); U, E, O and the state halve."""
     import xcrysim as X
@@ -840,7 +862,7 @@ def run_split(T=512, seed=5, timing=None, prios=(None, None), share=False):
     beta = rng.uniform(0.1, 0.9, T).astype(np.float32)
     progs, As = [], []
     for h in (0, 1):
-        src, A = gen_prefill(T, prios[h], dv=64, share=dict(h=h, mask=0b11) if share else None)
+        src, A = gen_prefill(T, prios[h], dv=64, skew=skew, share=dict(h=h, mask=0b11, peer_base=_peer_base(1 - h)) if share else None)
         progs.append(X.assemble(src)); As.append(A)
     chip = X.Chip(progs, timing=timing, trace=True)
     for h, A in enumerate(As):
@@ -892,3 +914,16 @@ def tune_banks(T=256, seed=5, timing=None, cands=(0, 64, 128, 192, 256, 512, 102
                 if sc < best:
                     best, sk = sc, trial
     return sk, first, best
+
+
+def tune_banks_half(T=256, seed=5, timing=None, share=True):
+    """0.3.5 (task 30): bank pass for the half head (dv = 64) with the shared inverse."""
+    from banks import tune_skew
+    fixed = {k: BANK_SKEW[k] for k in ("I", "cst") if k in BANK_SKEW}   # I and cst sit at the same place in
+    names = [k for k in layout(T, 64, share) if not k.startswith("_") and k not in ("I", "cst")]   # both layouts
+
+    def score(sk):
+        r = run_split(T, seed, timing, share=share, skew=dict(sk, **fixed))
+        return sum(tl.stats["bank_conflict"] for tl in r["chip"].tiles[:2]), r["cycles"]
+    sk, a, b = tune_skew(names, score)
+    return dict(sk, **fixed), a, b

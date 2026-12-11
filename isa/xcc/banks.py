@@ -78,7 +78,7 @@ def assign(buffers, groups, pad=True):
 def attention_example(d=256, T=512):
     """Concurrent streams of one attention chunk step on both arrays (attn_prefill layout)."""
     from attn_prefill import layout
-    A = layout(T, d)
+    A = layout(T, d, skew={})                  # 0.3.2 example: the layout before the 0.3.5 bank pass
     rb = 128                                   # 64 BF16 per row
     bufs = {
         "K0": dict(base=A["K"], rows=64, row_bytes=rb, stride=d * 2),          # MX0.LDW K_j^T
@@ -91,3 +91,19 @@ def attention_example(d=256, T=512):
     }
     groups = [["K0", "Q0", "K1", "Q1"], ["V0", "P1", "O0", "Q0"]]
     return assign(bufs, groups)
+
+
+def tune_skew(names, score, cands=(0, 64, 128, 192, 256, 512, 1024), rounds=1):
+    """0.3.5 (task 30): the bank pass of gdn_prefill.tune_banks for any kernel. score(skew) returns a
+    tuple to minimise, e.g. (bank-conflict cycles from xcry_hpm7, cycles). For every buffer in turn keep the
+    skew (bytes before it) that scores best. Returns (skew, score before, score after)."""
+    best, sk = score({}), {}
+    first = best
+    for _ in range(rounds):
+        for nm in names:
+            for c in cands[1:]:
+                trial = dict(sk, **{nm: c})
+                sc = score(trial)
+                if sc < best:
+                    best, sk = sc, trial
+    return sk, first, best

@@ -13,7 +13,7 @@ import re
 
 import numpy as np
 
-from gdn_prefill import gen_prefill, reference, C, D, BF16, FP32
+from gdn_prefill import gen_prefill, reference, C, D, BF16, FP32, _peer_base
 
 DRAM = 0x80_0000_0000
 HIDDEN, NV, NK = 2048, 32, 16
@@ -60,12 +60,15 @@ def item_io(it, T):
     return io, 64
 
 
-def gen_tile(T, hs, prio=None, prio_half=None, masks=None):
+def gen_tile(T, hs, prio=None, prio_half=None, masks=None, tile=0):
     """masks (0.3.4): head -> NOC.MCAST mask of the two tiles of a split head; given, the halves share the inverse."""
     parts, A, As = [], None, []
     for i, it in enumerate(hs):
         io, dv = item_io(it, T)
-        sh = dict(h=it[1], mask=masks[it[0]]) if (masks and dv != D) else None
+        sh = None
+        if masks and dv != D:                    # 0.3.5 (task 29): the partner tile receives the slot credits
+            peer = [t for t in range(32) if masks[it[0]] >> t & 1 and t != tile % 32][0]
+            sh = dict(h=it[1], mask=masks[it[0]], peer_base=_peer_base(tile // 32 * 32 + peer))
         src, A = gen_prefill(T, prio=prio if dv == D else prio_half, io=io, dv=dv, share=sh)
         As.append(A)
         for lab in set(re.findall(r"^(\w+):", src, re.M)):      # labels are per head
@@ -104,8 +107,8 @@ def run_layer(T=512, heads=NV, tiles=24, seed=7, timing=None, check=True, prio=N
                 if isinstance(it, tuple):
                     masks[it[0]] = masks.get(it[0], 0) | 1 << (t % 32)
     progs, As = [], []
-    for hs in per:
-        src, A_ = gen_tile(T, hs, prio, prio_half, masks)
+    for t, hs in enumerate(per):
+        src, A_ = gen_tile(T, hs, prio, prio_half, masks, t)
         As.append(A_)
         progs.append(X.assemble(src))
     chip = X.Chip(progs, dram_bytes=heads * (4 << 20), ntiles=tiles, timing=timing, trace=prio is None and heads == 1)

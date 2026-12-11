@@ -1,7 +1,7 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.3.4"
+version: "0.3.5"
 date: "2026-12-11"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
@@ -60,11 +60,11 @@ instructions:
   - {name: MX.CFG, opcode: custom-0, funct3: [2, 3], format: A, op: 0, operands: "x(rs1), f(rs2)", unit: MX,
      pseudo: "P(w); epilog = {act = x[1:0] (0 none, 1 SiLU, 2 GELU, 3 ReLU), bias = x[2] ? td[x[5:3]] : 0, scale = x[6] ? f[rs2] : 1.0, rowop = x[8:7] (0 none, 1 OSM online softmax, 2 NORM divide by l, 3 ROWSCALE by stat[r].col2), stat = td[x[11:9]], colscale = x[12] ? td[x[15:13]] (1 x N FP32, per output channel) : 1, mask = x[17:16] (0.3.1: 0 none, 1 keep col <= row, 2 keep col < row; masked = 0, or -inf with OSM), resid = x[18] (0.3.3, D-010: MX.ST stores the rounding remainder Y - cvt(Y, td_dst.dt) instead of Y)}; V(s)   # values captured at issue"}
   - {name: MX.LDW, opcode: custom-0, funct3: [2, 3], format: A, op: 1, operands: "td_w(rs1)", unit: MX,
-     pseudo: "P(w); senka = dekvant(td_w) dopunjeno nulama do 64x64; V(s)   # radi uporedo sa MX.MM"}
+     pseudo: "P(w); senka = dekvant(td_w) dopunjeno nulama do 64x64 (MXFP4 / NVFP4: do 128x64, dve tezine po celiji); V(s)   # radi uporedo sa MX.MM; 0.3.5 (task 28): an FP4 block of 128 x 64 loads in the same 64 cycles"}
   - {name: MX.SWAP, opcode: custom-0, funct3: [2, 3], format: A, op: 2, operands: "", unit: MX,
      pseudo: "P(w); ceka da se zavrse MX.LDW i MX.MM pre njega; aktivne, senka = senka, aktivne; V(s)"}
   - {name: MX.MM, opcode: custom-0, funct3: [2, 3], format: A, op: 3, operands: "acc(rs2), td_a(rs1)", unit: MX,
-     pseudo: "P(w); A = dekvant(td_a) (M x K, M <= 256, K <= 64); acc[rs2][0:M, :] += A @ aktivne[0:K, :] u FP32; V(s)   # 0.3.1: acc0..acc7 = accumulator n & 1 from row 64 * (n >> 1); BF16/FP16 operands: 0.3.2 (D-010) the cell is FP8 only; the simulator charges such an MX.MM as the three FP8 passes hi*hi + hi*lo + lo*hi"}
+     pseudo: "P(w); A = dekvant(td_a) (M x K, M <= 256, K <= 64; 0.3.5: K <= 128 when td_a and the active weights are both FP4); acc[rs2][0:M, :] += A @ aktivne[0:K, :] u FP32; V(s)   # 0.3.1: acc0..acc7 = accumulator n & 1 from row 64 * (n >> 1); BF16/FP16 operands: 0.3.2 (D-010) the cell is FP8 only; the simulator charges such an MX.MM as the three FP8 passes hi*hi + hi*lo + lo*hi; 0.3.5 (task 28, D-011): FP4 x FP4 does two MACs per cell per cycle, so K = 128 costs the same M + 127 cycles"}
   - {name: MX.ZERO, opcode: custom-0, funct3: [2, 3], format: A, op: 4, operands: "acc(rs2)", unit: MX,
      pseudo: "P(w); acc[rs2] = 0; V(s)"}
   - {name: MX.ST, opcode: custom-0, funct3: [2, 3], format: A, op: 5, operands: "td_dst(rs1), acc(rs2)", unit: MX,
@@ -160,6 +160,7 @@ timing:
   core_cpi: 1
   issue_queue_depth: 8
   mx_ldw_cycles: 64            # 64 reda tezina
+  mx_fp4_x2: true             # 0.3.5 (task 28, D-011): FP4 x FP4 at twice the FP8 rate (K <= 128 per MX.MM, 128 x 64 FP4 weight block)
   mx_16bit_ldw_loads: 2        # 0.3.3 (D-010): a BF16 / FP16 weight block loads as FP8 hi and lo
   bank_model: true             # 0.3.3: charge SRAM bank conflicts (32 banks, 64-byte interleave); counter xcry_hpm7
   mx_mm_cycles: "M + 127"      # M redova kroz niz 64x64 (provereno modelom step4)
