@@ -1,0 +1,129 @@
+// Xcry 0.3.2 RTL: one MX unit = N x N weight-stationary array (xcry_pe), input skew, BF16 edge
+// converter (two passes, rows interleaved hi / lo), column-maximum logic for weights, row tags along
+// the bottom edge, int -> FP32 conversion, two accumulators of 256 x N FP32 addressed in 64-row tiles
+// (acc0..acc7 = accumulator n & 1, first row 64 (n >> 1)), MMZ, and the drain port (MX.ST, FP32 rows).
+// Timing: the result of activation row m, column j is written at cycle m + N + j + 1 after row m enters,
+// so an M-row MX.MM ends M + 2N - 1 cycles after it starts (xcrysim: "M + 127" for N = 64).
+module xcry_mx #(parameter N = 64, parameter BF16 = 1, parameter PSUM = 46) (
+  input clk, input rst, input mode_bf16,
+  // MX.LDW: one weight row per cycle, last row (k = N-1) first; w_first marks the first row
+  input w_valid, input w_first, input [N*16-1:0] w_row, input w_swap,
+  // MX.MM / MX.MMZ: one activation row per cycle (BF16: one row every two cycles)
+  input a_valid, input [N*16-1:0] a_row, input [7:0] a_rowidx, input a_acc, input [7:0] a_off, input a_z,
+  output a_ready,
+  // MX.ST (drain port): one accumulator row per cycle
+  input st_valid, input st_acc, input [7:0] st_row, output reg [N*32-1:0] st_data, output reg st_out_valid
+);
+  localparam AW = 10;
+  // ---------------- weights: shadow chain + column maximum exponent (BF16)
+  wire [15:0] wch [0:N][0:N-1];
+  reg [7:0] emax_sh [0:N-1], emax_act [0:N-1];
+  genvar k, j;
+  generate for (j = 0; j < N; j = j + 1) begin : wtop
+    assign wch[0][j] = w_row[j*16 +: 16];
+    always @(posedge clk) begin
+      if (w_valid) emax_sh[j] <= (w_first || w_row[j*16+7 +: 8] > emax_sh[j]) ? w_row[j*16+7 +: 8] : emax_sh[j];
+      if (w_swap) emax_act[j] <= emax_sh[j];
+    end
+  end endgenerate
+
+  // ---------------- BF16 edge converter: row -> (hi, lo) chunks relative to the row maximum
+  reg pend;                                  // second (lo) pass of the buffered row is pending
+  reg [N*16-1:0] rowbuf; reg [7:0] rb_idx, rb_off; reg rb_acc;
+  assign a_ready = !pend;
+  reg [7:0] emax_a; integer q;
+  always @* begin
+    emax_a = 8'd0;
+    for (q = 0; q < N; q = q + 1)
+      if (a_row[q*16+7 +: 8] > emax_a) emax_a = a_row[q*16+7 +: 8];
+  end
+  reg [7:0] emax_buf;
+  reg [AW*N-1:0] lane;                       // converted row entering the skew
+  reg lane_v, lane_lo, lane_z, lane_acc; reg [7:0] lane_idx, lane_off, lane_emax;
+  integer c; reg [7:0] ee; reg [8:0] dd; reg [7:0] mm;
+  always @(posedge clk) begin
+    if (rst) begin pend <= 0; lane_v <= 0; end
+    else if (mode_bf16 && pend) begin        // lo pass of the buffered row
+      for (c = 0; c < N; c = c + 1) begin
+        ee = rowbuf[c*16+7 +: 8]; dd = {1'b0, emax_buf} - {1'b0, ee}; mm = {1'b1, rowbuf[c*16 +: 7]};
+        lane[c*AW +: AW] <= (ee == 0 || dd > 11) ? {AW{1'b0}} : {1'b0, rowbuf[c*16+15], dd[3:0], mm[3:0]};
+      end
+      lane_v <= 1; lane_lo <= 1; lane_z <= 0; lane_idx <= rb_idx; lane_acc <= rb_acc; lane_off <= rb_off;
+      lane_emax <= emax_buf; pend <= 0;
+    end else if (a_valid) begin
+      if (mode_bf16) begin                   // hi pass now, keep the row for the lo pass
+        for (c = 0; c < N; c = c + 1) begin
+          ee = a_row[c*16+7 +: 8]; dd = {1'b0, emax_a} - {1'b0, ee}; mm = {1'b1, a_row[c*16 +: 7]};
+          lane[c*AW +: AW] <= (ee == 0 || dd > 11) ? {AW{1'b0}} : {1'b1, a_row[c*16+15], dd[3:0], mm[7:4]};
+        end
+        rowbuf <= a_row; emax_buf <= emax_a; rb_idx <= a_rowidx; rb_acc <= a_acc; rb_off <= a_off; pend <= 1;
+        lane_emax <= emax_a;
+      end else begin
+        for (c = 0; c < N; c = c + 1) lane[c*AW +: AW] <= {2'b0, a_row[c*16 +: 8]};
+        lane_emax <= 0;
+      end
+      lane_v <= 1; lane_lo <= 0; lane_z <= a_z; lane_idx <= a_rowidx; lane_acc <= a_acc; lane_off <= a_off;
+    end else lane_v <= 0;
+  end
+
+  // ---------------- input skew: row k of the array sees element k delayed by k cycles
+  wire [AW-1:0] ain [0:N-1];
+  generate for (k = 0; k < N; k = k + 1) begin : skew
+    if (k == 0) begin : d0
+      assign ain[0] = lane_v ? lane[0 +: AW] : {AW{1'b0}};
+    end else begin : dk
+      reg [AW-1:0] sr [0:k-1]; integer t;
+      always @(posedge clk) begin
+        sr[0] <= lane_v ? lane[k*AW +: AW] : {AW{1'b0}};
+        for (t = 1; t < k; t = t + 1) sr[t] <= sr[t-1];
+      end
+      assign ain[k] = sr[k-1];
+    end
+  end endgenerate
+
+  // ---------------- the array
+  wire [AW-1:0] ah [0:N-1][0:N];
+  wire signed [PSUM-1:0] pv [0:N][0:N-1];
+  generate for (k = 0; k < N; k = k + 1) begin : row
+    assign ah[k][0] = ain[k];
+    for (j = 0; j < N; j = j + 1) begin : col
+      if (k == 0) begin : top
+        assign pv[0][j] = {PSUM{1'b0}};
+      end
+      xcry_pe #(.BF16(BF16), .PSUM(PSUM), .AW(AW)) pe (.clk(clk), .a_in(ah[k][j]), .a_out(ah[k][j+1]),
+        .p_in(pv[k][j]), .p_out(pv[k+1][j]), .w_load(w_valid), .w_in(wch[k][j]), .w_chain(wch[k+1][j]),
+        .w_swap(w_swap), .col_emax(emax_sh[j]), .mode_bf16(mode_bf16));
+    end
+  end endgenerate
+
+  // ---------------- row tags: (N-1)-cycle delay at column 0, then one column per cycle along the bottom
+  localparam TW = 1 + 1 + 1 + 1 + 8 + 8 + 8;   // valid, lo, z, acc, row, off, emax_a
+  wire [TW-1:0] tag_in = {lane_v, lane_lo, lane_z, lane_acc, lane_idx, lane_off, lane_emax};
+  reg [TW-1:0] tdel [0:N-1];
+  reg [TW-1:0] tcol [0:N-1];
+  integer t2;
+  always @(posedge clk) begin
+    tdel[0] <= tag_in;
+    for (t2 = 1; t2 < N; t2 = t2 + 1) tdel[t2] <= tdel[t2-1];
+    tcol[0] <= tdel[N-2];
+    for (t2 = 1; t2 < N; t2 = t2 + 1) tcol[t2] <= tcol[t2-1];
+  end
+
+  // ---------------- accumulators and drain port
+  generate for (j = 0; j < N; j = j + 1) begin : accu
+    reg [31:0] mem [0:511];
+    wire [TW-1:0] tg = tcol[j];
+    wire tv = tg[TW-1], tlo = tg[TW-2], tz = tg[TW-3], tacc = tg[TW-4];
+    wire [7:0] trow = tg[23:16], toff = tg[15:8], tem = tg[7:0];
+    wire signed [10:0] x = mode_bf16 ? ($signed({3'b0, tem}) + $signed({3'b0, emax_act[j]}) - 11'sd290) : -11'sd18;
+    wire [31:0] f, sum;
+    wire [8:0] addr = {tacc, 8'd0} + toff + trow;
+    xcry_int2fp #(.W(PSUM)) cv (.v(pv[N][j]), .x(x), .f(f));
+    xcry_fadd ad (.a((tz && !tlo) ? 32'd0 : mem[addr]), .b(f), .y(sum));
+    always @(posedge clk) begin
+      if (tv) mem[addr] <= sum;
+      if (st_valid) st_data[j*32 +: 32] <= mem[{st_acc, 8'd0} + st_row];
+    end
+  end endgenerate
+  always @(posedge clk) st_out_valid <= st_valid;
+endmodule

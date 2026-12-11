@@ -5,7 +5,7 @@ Sintaksa:
   oznaka:                  labela
   # komentar
   DMA.2D td2, td1, s=1, w=3    asinhrona instrukcija: s = semafor koji javlja, w = semafor koji ceka
-  SEM.WAIT sem3            semafori se pisu kao sem0..sem15 (sem0 je nulti semafor)
+  SEM.WAIT sem3            semafori se pisu kao sem0..sem31 (0.3.2; w= samo sem0..sem15)
   TD.SET td0, a0, rows     polja deskriptora po imenu (base, basehi, rows, cols, stride, dt, layout, scaleoff)
 
 Xcry instrukcije se pretvaraju u 32-bitne reci po isa/xcry.yaml (provera kodiranja).
@@ -162,6 +162,10 @@ def _one(mn, ops, consts, labels, ln, raw):
         a = dict(rd=_reg(ops[0], "f", 32), val=_fimm(ops[1], consts))
     elif m in ("nop", "wfi"):
         a = {}
+    elif m == "csrw":       # 0.3.2: csrw csr, rs1
+        a = dict(csr=_csr(ops[0]), rs1=_xreg(ops[1]))
+    elif m == "csrr":       # 0.3.2: csrr rd, csr
+        a = dict(rd=_xreg(ops[0]), csr=_csr(ops[1]))
     else:
         raise AsmError(f"nepoznata instrukcija '{mn}'")
     return Instr(op=m, args=a, line=ln, text=raw)
@@ -208,8 +212,8 @@ def _xcry(d, ops, consts, ln, raw):
         args[kind] = v
     if d.fmt == "A":
         fields["w"], fields["s"] = kw.get("w", 0), kw.get("s", 0)
-        if not (0 <= fields["w"] < 16 and 0 <= fields["s"] < 16):
-            raise AsmError("semafori su 0..15")
+        if not (0 <= fields["w"] < 16 and 0 <= fields["s"] < 32):
+            raise AsmError("0.3.2: w is sem0..sem15 (4-bit field), s is sem0..sem31")
         args["w"], args["s"] = fields["w"], fields["s"]
     elif kw:
         raise AsmError(f"{d.name} je sinhrona i nema s=/w=")
@@ -217,5 +221,15 @@ def _xcry(d, ops, consts, ln, raw):
     return Instr(op=d.name, args=dict(args, _f=fields), line=ln, text=raw, xcry=True, word=word, idef=d)
 
 
+def _csr(t):
+    t = t.strip()
+    if t in YAML["csr"]:
+        return t
+    for k, v in YAML["csr"].items():
+        if str(v.get("addr")) == t or hex(v.get("addr", -1)) == t.lower():
+            return k
+    raise AsmError(f"nepoznat CSR '{t}'")
+
+
 def _sem(t):
-    return _reg(t.strip(), "sem", 16)
+    return _reg(t.strip(), "sem", 32)      # 0.3.2: 32 semaphores per tile
