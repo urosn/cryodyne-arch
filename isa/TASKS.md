@@ -123,7 +123,7 @@ Co-simulation of every unit against xcrysim: rtl/cosim_units.py, results in rtl/
 | 32 | FP4 activation accuracy: needs a GPU run of Qwen3-Next with NVFP4 activations (outside this container) | ~2 h + GPU |
 | 31 | Compiler, 31a–31i: agent prototype; product 4–6 people, 9–12 months | ~13.5 h |
 | 20 | RTL, 20i–20m left (20a–20h done): agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~11 h + outside |
-| 50–64 | RTL stage 1 findings: spec text, xcrysim models, two design studies (49, 53) | ~7 h |
+| 50–64 | RTL stage 1 findings: spec text, xcrysim models, two design studies (51, 55) | ~7 h |
 | 12 | Serbian translation of the spec | ~2 h |
 | 10 | Business plan: Duo memory size and agent count (EN, SR, RU) | ~1 h |
 | 26, 7, 8, 9, 11 | Need outside input or a product decision | — |
