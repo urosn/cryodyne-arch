@@ -14,7 +14,7 @@ Run with `rtl/cosim_units.py` (see rtl/README.md). Cycles: xcrysim end of the la
 | MXFP4 K128 M64 (D-011, D-013) | 449 | 742 | 0 | 0 |
 | MXFP4 K128 M200, 2 blocks, SiLU | 857 | 1,512 | 14,521 | 6.8e-8 |
 
-RTL is slower on FP32 output (4 lines per row, task 48) and on MXFP4 loads (transpose buffer, task 49).
+RTL is slower on FP32 output (4 lines per row, task 50) and on MXFP4 loads (transpose buffer, task 51).
 
 ## 20f NoC (xcry_noc.v, Icarus)
 | Scenario | RTL cyc | xcrysim mesh cyc |
@@ -35,14 +35,14 @@ All tile SRAM and LPDDR5X bytes equal to xcrysim in every case.
 | NOC.SEND 5 -> 17 + local copy on a semaphore; NOC.MCAST 2 -> {2, 3, 8, 9} | 110 | 116 |
 | GATHER 4 pages -> tile 10; SCATTER tile 11 -> 3 pages | 91 | 56 |
 | MXFP4 + scales LPDDR5X -> tile 20; layout T BF16 tile 20 -> 21 | 144 | 142 |
-| 24 tiles read 16 KB each from LPDDR5X | 358 | 658 (task 53) |
+| 24 tiles read 16 KB each from LPDDR5X | 358 | 658 (task 55) |
 
 ## 20g VPU (xcry_vpu.v, Icarus)
 One program with every V* instruction (60 instructions). Bit-exact: VADD / VSUB / VMUL / VFMA (.F), VMAX, VMIN,
 compares, VSEL, VQRES, VREDMAX, VREDSUM (numpy pairwise order), VREDARGMAX, VSETVL, VBCAST, VTOPK, VLD of FP32 / BF16 /
 FP16 / FP8 E4M3 / E5M2 / INT8 and layout T, VST of FP32 / BF16 / FP8 (strided, layout T, vl = 13), VQUANT.NV4.
-Approximations: VEXP 1.5e-5, VSILU 1.4e-5, VRSQRT and VRCP 1.2e-7 (1 ulp), VGELU absolute 1.7e-6 (task 57).
-Cycles: xcrysim 101, RTL 219 (task 58).
+Approximations: VEXP 1.5e-5, VSILU 1.4e-5, VRSQRT and VRCP 1.2e-7 (1 ulp), VGELU absolute 1.7e-6 (task 59).
+Cycles: xcrysim 101, RTL 219 (task 60).
 
 ## 20h STU.GDN, W = 128 (xcry_stu.v, Icarus)
 | Case | xcrysim cyc | RTL cyc | S max rel. | O max rel. |
