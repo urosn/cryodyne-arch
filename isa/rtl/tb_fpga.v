@@ -3,7 +3,7 @@
 // Same inputs as tb_chip (prog.hex, init.hex, dump.hex, +RUN); tiles 0, 1, 6, 7.
 `timescale 1ns/1ps
 module tb_fpga;
-  parameter NMAX = 16384, DSIZE = 524288, DEPTH = 256; parameter [63:0] MXM = 64'h003;
+  parameter NMAX = 16384, DSIZE = 524288, DEPTH = 256, LAT = 24; parameter [63:0] MXM = 64'h003;
   reg clk = 0, rst_n = 0;
   always #1 clk = ~clk;
   reg [11:0] awaddr; reg awvalid = 0; wire awready; reg [31:0] wdata; reg wvalid = 0; wire wready;
@@ -22,40 +22,47 @@ module tb_fpga;
     .m_bready(m_bready), .m_araddr(m_araddr), .m_arlen(m_arlen), .m_arsize(m_arsize), .m_arburst(m_arburst),
     .m_arvalid(m_arvalid), .m_arready(m_arready), .m_rdata(m_rdata), .m_rresp(16'd0), .m_rlast(m_rlast),
     .m_rvalid(m_rvalid), .m_rready(m_rready));
-  // ---------------- behavioural AXI memory, 8 ports, one transaction per port at a time
+  // ---------------- behavioural AXI memory, 8 ports. Task 72: each port takes up to 16 writes and 16 reads in
+  // flight and answers them in order after LAT cycles (HBM-like latency), so the bridge's outstanding window counts.
   reg [7:0] MEM [0:DSIZE-1];
-  reg [63:0] wa [0:7], ra [0:7]; reg [7:0] rl [0:7], rb [0:7]; reg [1:0] ws [0:7], rs [0:7];
-  integer p, y;
+  reg [63:0] awq [0:127], arq [0:127]; reg [7:0] arl [0:127]; reg [31:0] art [0:127], bt [0:127];
+  reg [7:0] awh [0:7], awt [0:7], arh [0:7], art_ [0:7], bh [0:7], btl [0:7], wbt [0:7], rbt [0:7];
+  reg [31:0] cyc; integer p, y;
   always @(posedge clk) begin
+    cyc <= rst_n ? cyc + 1 : 0;
     for (p = 0; p < 8; p = p + 1) begin
-      if (!rst_n) begin ws[p] = 0; rs[p] = 0; m_awready[p] <= 0; m_wready[p] <= 0; m_bvalid[p] <= 0; m_arready[p] <= 0; m_rvalid[p] <= 0; end
-      else begin
-        // write channel
-        m_awready[p] <= 0;
-        case (ws[p])
-          0: if (m_awvalid[p]) begin m_awready[p] <= 1; wa[p] = m_awaddr[p*64 +: 64]; ws[p] = 1; m_wready[p] <= 1; end
-          1: if (m_wvalid[p] && m_wready[p]) begin
-               for (y = 0; y < 64; y = y + 1) if (m_wstrb[p*64 + y]) MEM[wa[p] + y] = m_wdata[p*512 + y*8 +: 8];
-               wa[p] = wa[p] + 64;
-               if (m_wlast[p]) begin m_wready[p] <= 0; m_bvalid[p] <= 1; ws[p] = 2; end
-             end
-          2: if (m_bready[p] && m_bvalid[p]) begin m_bvalid[p] <= 0; ws[p] = 0; end
-        endcase
-        // read channel
-        m_arready[p] <= 0;
-        case (rs[p])
-          0: if (m_arvalid[p]) begin m_arready[p] <= 1; ra[p] = m_araddr[p*64 +: 64]; rl[p] = m_arlen[p*8 +: 8]; rb[p] = 0; rs[p] = 1; end
-          1: begin
-               if (m_rvalid[p] && m_rready[p]) begin
-                 if (m_rlast[p]) begin m_rvalid[p] <= 0; rs[p] = 0; end
-                 else begin ra[p] = ra[p] + 64; rb[p] = rb[p] + 1; end
-               end
-               if (rs[p] == 1) begin
-                 m_rvalid[p] <= 1; m_rlast[p] <= rb[p] == rl[p];
-                 for (y = 0; y < 64; y = y + 1) m_rdata[p*512 + y*8 +: 8] <= MEM[ra[p] + y];
-               end
-             end
-        endcase
+      if (!rst_n) begin
+        awh[p] = 0; awt[p] = 0; arh[p] = 0; art_[p] = 0; bh[p] = 0; btl[p] = 0; wbt[p] = 0; rbt[p] = 0;
+        m_awready[p] <= 0; m_wready[p] <= 0; m_bvalid[p] <= 0; m_arready[p] <= 0; m_rvalid[p] <= 0; m_rlast[p] <= 0;
+      end else begin
+        // AW: queue the burst address
+        if (m_awvalid[p] && m_awready[p]) begin awq[p*16 + awt[p] % 16] = m_awaddr[p*64 +: 64]; awt[p] = awt[p] + 1; end
+        m_awready[p] <= !(m_awvalid[p] && m_awready[p]) && awt[p] - awh[p] < 15;
+        // W: beats of the oldest queued burst; on the last one its B response is due LAT cycles later
+        if (m_wvalid[p] && m_wready[p]) begin
+          for (y = 0; y < 64; y = y + 1)
+            if (m_wstrb[p*64 + y]) MEM[awq[p*16 + awh[p] % 16] + wbt[p] * 64 + y] = m_wdata[p*512 + y*8 +: 8];
+          wbt[p] = wbt[p] + 1;
+          if (m_wlast[p]) begin bt[p*16 + btl[p] % 16] = cyc + LAT; btl[p] = btl[p] + 1; awh[p] = awh[p] + 1; wbt[p] = 0; end
+        end
+        m_wready[p] <= 1'b1;
+        // B in order
+        if (m_bvalid[p] && m_bready[p]) bh[p] = bh[p] + 1;
+        m_bvalid[p] <= bh[p] != btl[p] && bt[p*16 + bh[p] % 16] <= cyc;
+        // AR: queue address, length and due time
+        if (m_arvalid[p] && m_arready[p]) begin
+          arq[p*16 + art_[p] % 16] = m_araddr[p*64 +: 64]; arl[p*16 + art_[p] % 16] = m_arlen[p*8 +: 8];
+          art[p*16 + art_[p] % 16] = cyc + LAT; art_[p] = art_[p] + 1;
+        end
+        m_arready[p] <= !(m_arvalid[p] && m_arready[p]) && art_[p] - arh[p] < 15;
+        // R: beats of the oldest due read, in order
+        if (m_rvalid[p] && m_rready[p]) begin
+          if (m_rlast[p]) begin arh[p] = arh[p] + 1; rbt[p] = 0; end else rbt[p] = rbt[p] + 1;
+        end
+        if (arh[p] != art_[p] && art[p*16 + arh[p] % 16] <= cyc) begin
+          m_rvalid[p] <= 1'b1; m_rlast[p] <= rbt[p] == arl[p*16 + arh[p] % 16];
+          for (y = 0; y < 64; y = y + 1) m_rdata[p*512 + y*8 +: 8] <= MEM[arq[p*16 + arh[p] % 16] + rbt[p] * 64 + y];
+        end else m_rvalid[p] <= 1'b0;
       end
     end
   end

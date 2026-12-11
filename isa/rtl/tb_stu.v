@@ -18,7 +18,7 @@ module tb_stu;
     .wdata(wdata), .wbe(wbe), .gnt(gnt), .rvalid(rvalid), .rdata(rdata), .hpm7(hpm7));
   reg ov; reg [6*128-1:0] otd; reg [3:0] ow; reg [4:0] os;
   wire ordy, want, dv, tv, busy; wire [3:0] wsem; wire [4:0] ds; wire [7:0] tc; wire [63:0] bc;
-  xcry_stu u (.clk(clk), .rst(rst), .ord_valid(ov), .ord_ready(ordy), .ord_td(otd), .ord_w(ow), .ord_s(os),
+  xcry_stu u (.clk(clk), .rst(rst), .ord_valid(ov), .ord_ready(ordy), .ord_td(otd), .ord_w(ow), .ord_s(os), .ord_op(3'd0), .ord_f(32'd0),
     .sw_want(want), .sw_sem(wsem), .sw_grant(1'b1), .done_v(dv), .done_s(ds), .trap_v(tv), .trap_code(tc),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_wdata(m_wdata), .m_wbe(m_wbe), .m_gnt(gnt[1:0]),
     .m_rvalid(rvalid[1:0]), .m_rdata(rdata[1023:0]), .busy(busy), .busy_cycles(bc));

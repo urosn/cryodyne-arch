@@ -68,6 +68,23 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
     end
     assign qei[e*FR +: FR] = 0; assign qeiv[e] = 0; assign keor[e] = 1'b1;
   end endgenerate
+  // ---------------- task 68: SEM.SIGNAL.R and BAR sideband. Remote signals are registered once and seen by all
+  // tiles (each adds those aimed at it). Barrier: tile g is released when every tile of its mask waits at BAR
+  // with the same mask; all members get bar_go in the same cycle (registered), so the barrier is reusable.
+  wire [NT-1:0] srv, brq; wire [NT*5-1:0] srt, srs; wire [NT*32-1:0] bmk;
+  reg [NT-1:0] rsv; reg [NT*5-1:0] rst_, rss; reg [NT-1:0] bgo; reg [NT-1:0] bok;
+  integer bi, bj;
+  always @* begin
+    bok = 0;
+    for (bi = 0; bi < NT; bi = bi + 1) begin
+      bok[bi] = brq[bi];
+      for (bj = 0; bj < NT; bj = bj + 1)
+        if (bmk[bi*32 + bj] && !(brq[bj] && bmk[bj*32 +: 32] == bmk[bi*32 +: 32])) bok[bi] = 1'b0;
+    end
+  end
+  always @(posedge clk)
+    if (rst) begin rsv <= 0; bgo <= 0; end
+    else begin rsv <= srv & run; rst_ <= srt; rss <= srs; bgo <= bok & ~bgo; end
   // ---------------- tiles
   wire [NT-1:0] hg, hr; wire [NT*512-1:0] hd;
   reg rd_pend; reg [4:0] rd_tile;
@@ -89,6 +106,7 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
       assign dti[g*FD +: FD] = 0; assign dtiv[g] = 0; assign dtor[g] = 1'b1; assign qti[g*FR +: FR] = 0;
       assign qtiv[g] = 0; assign qtor[g] = 1'b1; assign kti[g*FA +: FA] = 0; assign ktiv[g] = 0; assign ktor[g] = 1'b1;
       assign halted[g] = 1'b1; assign busy[g] = 1'b0; assign trap[g] = 1'b0;
+      assign srv[g] = 1'b0; assign srt[g*5 +: 5] = 0; assign srs[g*5 +: 5] = 0; assign brq[g] = 1'b0; assign bmk[g*32 +: 32] = 0;
     end else begin : on
     wire tv; wire [7:0] tc; wire [31:0] pc;
     xcry_tile #(.TILE(g), .NT(NT), .NMX(FM ? NMX : 0), .VPU(F), .STU(F), .DEPTH(DEPTH)) t (.clk(clk), .rst(rst),
@@ -98,7 +116,9 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
       .d_out(dti[g*FD +: FD]), .d_out_v(dtiv[g]), .d_out_r(dtir[g]), .d_in(dto[g*FD +: FD]), .d_in_v(dtov[g]),
       .d_in_r(dtor[g]), .q_out(qti[g*FR +: FR]), .q_out_v(qtiv[g]), .q_out_r(qtir[g]), .q_in(qto[g*FR +: FR]),
       .q_in_v(qtov[g]), .q_in_r(qtor[g]), .k_out(kti[g*FA +: FA]), .k_out_v(ktiv[g]), .k_out_r(ktir[g]),
-      .k_in(kto[g*FA +: FA]), .k_in_v(ktov[g]), .k_in_r(ktor[g]), .cyc(cyc), .halted(halted[g]), .busy(busy[g]),
+      .k_in(kto[g*FA +: FA]), .k_in_v(ktov[g]), .k_in_r(ktor[g]), .cyc(cyc), .sr_v(srv[g]), .sr_t(srt[g*5 +: 5]),
+      .sr_s(srs[g*5 +: 5]), .rs_v(rsv), .rs_t(rst_), .rs_s(rss), .bar_req(brq[g]), .bar_mask(bmk[g*32 +: 32]),
+      .bar_go(bgo[g]), .halted(halted[g]), .busy(busy[g]),
       .trap_v(tv), .trap_code(tc), .pc(pc));
     reg tr; always @(posedge clk) if (rst || !run[g]) tr <= 0; else if (tv) tr <= 1'b1;
     assign trap[g] = tr;

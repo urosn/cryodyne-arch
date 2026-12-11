@@ -2,7 +2,8 @@
 // interface, 32 semaphores and the banked SRAM.
 // Parameters NMX (0, 1, 2 MX units), VPU, STU (0 / 1) build reduced tiles for simulation and the FPGA (20l).
 // SRAM ports: MX0 0..2, MX1 3..5, DMA 6..8, NIF 9..15 (4 write, 3 read), VPU 16..17, STU 18..19, core 20,
-// host 21 (chip controller / PCIe: loads and dumps). Absent units leave their ports idle.
+// host 21 (chip controller / PCIe: loads and dumps), MX0 / MX1 second drain write port 22 / 23 (D-017: 128 B a
+// cycle). Absent units leave their ports idle.
 // Semaphores (8-bit counters, sem0 = always free): a unit's queue head waiting on w takes one when it starts;
 // grants in a fixed order per cycle (MX0 main, MX0 drain, MX1 main, MX1 drain, DMA, STU, core).
 module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 1, parameter VPU = 1, parameter STU = 1,
@@ -16,9 +17,12 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   output [124+NT:0] q_out, output q_out_v, input q_out_r, input [124+NT:0] q_in, input q_in_v, output q_in_r,
   output [8+NT:0] k_out, output k_out_v, input k_out_r, input [8+NT:0] k_in, input k_in_v, output k_in_r,
   input [63:0] cyc,
+  // task 68: SEM.SIGNAL.R out (sr_*) and in (every tile's, rs_*), barrier
+  output sr_v, output [4:0] sr_t, output [4:0] sr_s, input [NT-1:0] rs_v, input [NT*5-1:0] rs_t, input [NT*5-1:0] rs_s,
+  output bar_req, output [31:0] bar_mask, input bar_go,
   output halted, output busy, output trap_v, output [7:0] trap_code, output [31:0] pc
 );
-  localparam P = 22, LW = 512;
+  localparam P = 24, LW = 512;
   // ---------------- SRAM
   wire [P-1:0] req, we, gnt, rv; wire [P*32-1:0] addr; wire [P*LW-1:0] wdata, rdata; wire [P*64-1:0] wbe;
   wire [63:0] hpm7;
@@ -45,7 +49,8 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
     .v_wx(v_wx), .v_wf(v_wf), .v_res(v_res), .v_trap(v_trap), .o_valid(o_valid), .o_unit(o_unit), .o_op(o_op),
     .o_acc(o_acc), .o_w(o_w), .o_s(o_s), .o_x(o_x), .o_f(o_f), .o_td(o_td), .o_mc(o_mc), .o_ready(o_ready),
     .sw_req(c_sw_req), .sw_sem(c_sw_sem), .sw_grant(c_sw_grant), .sg_v(c_sg_v), .sg_s(c_sg_s),
-    .units_idle(units_idle), .cyc(cyc), .hpm7(hpm7), .mxbusy(mxbusy0), .dmabytes(dmab), .hpm3(mxbusy1),
+    .units_idle(units_idle), .stu_idle(!sbusy), .sr_v(sr_v), .sr_t(sr_t), .sr_s(sr_s), .bar_req(bar_req),
+    .bar_mask(bar_mask), .bar_go(bar_go), .cyc(cyc), .hpm7(hpm7), .mxbusy(mxbusy0), .dmabytes(dmab), .hpm3(mxbusy1),
     .hpm4(stub), .hpm5(vpub), .halted(halted), .trap_v(c_trap), .trap_code(c_tc), .pc(pc));
   // ---------------- semaphores
   reg [7:0] sem [0:31];
@@ -78,6 +83,7 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
     if (sdv) add_[sds] = add_[sds] + 1;
     if (nsv) add_[nss] = add_[nss] + 1;
     if (c_sg_v) add_[c_sg_s] = add_[c_sg_s] + 1;
+    for (a = 0; a < NT; a = a + 1) if (rs_v[a] && rs_t[a*5 +: 5] == TILE) add_[rs_s[a*5 +: 5]] = add_[rs_s[a*5 +: 5]] + 1;
     add_[0] = 0;
   end
   integer z;
@@ -90,22 +96,26 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   genvar g;
   generate for (g = 0; g < 2; g = g + 1) begin : mx
     if (g < NMX) begin : on
-      wire [2:0] mr, mw; wire [95:0] ma; wire [1535:0] md; wire [191:0] mb; wire [63:0] bc;
+      wire [3:0] mr, mw; wire [127:0] ma; wire [2047:0] md; wire [255:0] mb; wire [63:0] bc;
       wire [1:0] w_; wire [7:0] s_; wire [4:0] dv; wire [24:0] dsx; wire tv; wire [7:0] tc; wire by;
       xcry_mxu #(.N(64)) u (.clk(clk), .rst(c_rst), .ord_valid(o_valid && o_unit == g), .ord_ready(mx_ready[g]),
         .ord_op(o_op), .ord_acc(o_acc), .ord_td(o_td[127:0]), .ord_x(o_x), .ord_f(o_f), .ord_tdb(o_td[255:128]),
         .ord_tdc(o_td[383:256]), .ord_tdd(o_td[511:384]), .ord_w(o_w), .ord_s(o_s), .sw_want(w_), .sw_sem(s_),
         .sw_grant(g == 0 ? mg0 : mg1), .done_v(dv), .done_s(dsx), .trap_v(tv), .trap_code(tc), .m_req(mr),
-        .m_we(mw), .m_addr(ma), .m_wdata(md), .m_wbe(mb), .m_gnt(gnt[g*3 +: 3]), .m_rvalid(rv[g*3 +: 3]),
-        .m_rdata(rdata[g*3*LW +: 3*LW]), .busy(by), .st_busy_cycles(bc));
-      assign req[g*3 +: 3] = mr; assign we[g*3 +: 3] = mw; assign addr[g*96 +: 96] = ma;
-      assign wdata[g*3*LW +: 3*LW] = md; assign wbe[g*192 +: 192] = mb;
+        .m_we(mw), .m_addr(ma), .m_wdata(md), .m_wbe(mb), .m_gnt({gnt[22 + g], gnt[g*3 +: 3]}),
+        .m_rvalid({rv[22 + g], rv[g*3 +: 3]}), .m_rdata({rdata[(22 + g)*LW +: LW], rdata[g*3*LW +: 3*LW]}), .busy(by), .st_busy_cycles(bc));
+      assign req[g*3 +: 3] = mr[2:0]; assign we[g*3 +: 3] = mw[2:0]; assign addr[g*96 +: 96] = ma[95:0];
+      assign wdata[g*3*LW +: 3*LW] = md[1535:0]; assign wbe[g*192 +: 192] = mb[191:0];
+      assign req[22 + g] = mr[3]; assign we[22 + g] = mw[3]; assign addr[(22 + g)*32 +: 32] = ma[127:96];
+      assign wdata[(22 + g)*LW +: LW] = md[2047:1536]; assign wbe[(22 + g)*64 +: 64] = mb[255:192];
       assign mxbusy[g] = by; assign mx_trap[g] = tv; assign mx_tc[g*8 +: 8] = tc;
       if (g == 0) begin : s0 assign mw0 = w_; assign ms0 = s_; assign mdv0 = dv; assign mds0 = dsx; assign mxbusy0 = bc; end
       else begin : s1 assign mw1 = w_; assign ms1 = s_; assign mdv1 = dv; assign mds1 = dsx; assign mxbusy1 = bc; end
     end else begin : off
       assign req[g*3 +: 3] = 0; assign we[g*3 +: 3] = 0; assign addr[g*96 +: 96] = 0;
       assign wdata[g*3*LW +: 3*LW] = 0; assign wbe[g*192 +: 192] = 0;
+      assign req[22 + g] = 0; assign we[22 + g] = 0; assign addr[(22 + g)*32 +: 32] = 0;
+      assign wdata[(22 + g)*LW +: LW] = 0; assign wbe[(22 + g)*64 +: 64] = 0;
       assign mxbusy[g] = 0; assign mx_trap[g] = 0; assign mx_tc[g*8 +: 8] = 0; assign mx_ready[g] = 1'b0;
       if (g == 0) begin : s0 assign mw0 = 0; assign ms0 = 0; assign mdv0 = 0; assign mds0 = 0; assign mxbusy0 = 0; end
       else begin : s1 assign mw1 = 0; assign ms1 = 0; assign mdv1 = 0; assign mds1 = 0; assign mxbusy1 = 0; end
@@ -154,6 +164,7 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   generate if (STU) begin : stu
     wire [1:0] sr, swe; wire [63:0] sa; wire [1023:0] sd; wire [127:0] sb;
     xcry_stu u (.clk(clk), .rst(c_rst), .ord_valid(o_valid && o_unit == 3), .ord_ready(o_ready[3]), .ord_td(o_td),
+      .ord_op(o_op), .ord_f(o_f),
       .ord_w(o_w), .ord_s(o_s), .sw_want(sw), .sw_sem(ss), .sw_grant(sg), .done_v(sdv), .done_s(sds), .trap_v(stv),
       .trap_code(stc), .m_req(sr), .m_we(swe), .m_addr(sa), .m_wdata(sd), .m_wbe(sb), .m_gnt(gnt[19:18]),
       .m_rvalid(rv[19:18]), .m_rdata(rdata[18*LW +: 2*LW]), .busy(sbusy), .busy_cycles(stub));

@@ -9,7 +9,7 @@ module tb_drain;
   wire out_valid; wire [N*32-1:0] out_row; wire [127:0] stat_out;
   xcry_drain #(.N(N)) u (.clk(clk), .in_valid(in_valid), .in_row(in_row), .in_r(in_r), .scale(scale),
     .bias_en(bias_en), .bias(bias), .cs_en(cs_en), .colscale(colscale), .mask(mask), .rowop(rowop), .act(act),
-    .resid(resid), .odt(odt), .stat_in(stat_in), .out_valid(out_valid), .out_row(out_row), .stat_out(stat_out));
+    .resid(resid), .odt(odt), .stat_in(stat_in), .out_valid(out_valid), .out_row(out_row), .stat_out(stat_out), .out_r());
   reg [31:0] Y [0:256*N-1]; reg [31:0] B [0:N-1]; reg [31:0] C [0:N-1]; reg [31:0] S [0:4*256-1];
   integer M, i, j, f, g, t;
   initial begin
@@ -31,6 +31,7 @@ module tb_drain;
       for (j = 0; j < N; j = j + 1) in_row[j*32 +: 32] = Y[i*N + j];
       stat_in = {S[4*i+3], S[4*i+2], S[4*i+1], S[4*i]};
       @(negedge clk); in_valid = 0;
+      while (!out_valid) @(negedge clk);
       for (j = 0; j < N; j = j + 1) $fwrite(f, "%08x\n", out_row[j*32 +: 32]);
       $fwrite(g, "%08x\n%08x\n%08x\n%08x\n", stat_out[31:0], stat_out[63:32], stat_out[95:64], stat_out[127:96]);
     end

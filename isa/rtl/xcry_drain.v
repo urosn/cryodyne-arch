@@ -285,29 +285,41 @@ module xcry_cvt (input [31:0] x, input [1:0] dt, output reg [31:0] q, output reg
   end
 endmodule
 
-module xcry_drain #(parameter N = 64) (
+// D-016 (task 75): exp and 1/x sit in SH shared lanes (default N / 2 = 32). A slow row (online softmax, NORM, SiLU or
+// GELU) takes N / SH cycles: the input row is held and the shared lanes work through one group of SH columns per
+// cycle; the other rows take one cycle in the basic lanes (scale, bias, colscale, ROWSCALE, ReLU, resid, convert).
+// The caller sends a slow row only every N / SH cycles; out_r returns the row index with the result.
+module xcry_drain #(parameter N = 64, parameter SH = N / 2) (
   input clk,
   input in_valid, input [N*32-1:0] in_row, input [7:0] in_r,
   input [31:0] scale, input bias_en, input [N*32-1:0] bias, input cs_en, input [N*32-1:0] colscale,
   input [1:0] mask, input [1:0] rowop, input [1:0] act, input resid, input [1:0] odt,
   input [127:0] stat_in,                                         // {x, a, l, m} (m in bits 31:0)
-  output reg out_valid, output reg [N*32-1:0] out_row, output reg [127:0] stat_out
+  output reg out_valid, output reg [N*32-1:0] out_row, output reg [127:0] stat_out, output reg [7:0] out_r
 );
-  wire [31:0] m_old = stat_in[31:0], l_old = stat_in[63:32], a_old = stat_in[95:64];
+  localparam H = N / SH;
+  wire slow = rowop == 2'd1 || rowop == 2'd2 || act == 2'd1 || act == 2'd2;
+  reg [7:0] ph = 0;                                              // group of columns in the shared lanes
+  reg [N*32-1:0] h_row; reg [7:0] h_r; reg [127:0] h_stat;       // slow row held for groups 1 .. H - 1
+  wire [N*32-1:0] row_i = ph != 0 ? h_row : in_row;
+  wire [7:0] r_i = ph != 0 ? h_r : in_r;
+  wire [127:0] st_i = ph != 0 ? h_stat : stat_in;
+  wire act_v = in_valid || ph != 0;
+  wire [31:0] m_old = st_i[31:0], l_old = st_i[63:32], a_old = st_i[95:64];
   wire [31:0] v3 [0:N-1];
   wire keep [0:N-1];
-  genvar j;
-  // ---- scale, bias, colscale, mask
+  genvar j, k;
+  // ---- scale, bias, colscale, mask (basic lanes)
   generate for (j = 0; j < N; j = j + 1) begin : pre
     wire [31:0] v1, v2b, v3c;
-    xcry_fmul_rn ms (.a(in_row[j*32 +: 32]), .b(scale), .y(v1));
+    xcry_fmul_rn ms (.a(row_i[j*32 +: 32]), .b(scale), .y(v1));
     xcry_fadd_rn ab (.a(v1), .b(bias[j*32 +: 32]), .y(v2b));
     wire [31:0] v2 = bias_en ? v2b : v1;
     xcry_fmul_rn mc (.a(v2), .b(colscale[j*32 +: 32]), .y(v3c));
     assign v3[j] = cs_en ? v3c : v2;
-    assign keep[j] = (mask == 2'd0) || (mask == 2'd1 ? (j <= in_r) : (j < in_r));
+    assign keep[j] = (mask == 2'd0) || (mask == 2'd1 ? (j <= r_i) : (j < r_i));
   end endgenerate
-  // ---- row maximum over kept lanes (online softmax)
+  // ---- row maximum over kept lanes (online softmax), row exp / 1/x
   reg [31:0] rmax; integer q;
   always @* begin
     rmax = 32'hFF800000;
@@ -321,18 +333,23 @@ module xcry_drain #(parameter N = 64) (
   wire [31:0] al = (m_old == 32'hFF800000) ? 32'd0 : al_e;
   wire [31:0] rl;
   xcry_recip rr (.x(l_old), .y(rl));
-  // ---- per lane: rowop, act, resid, convert
-  wire [31:0] p [0:N-1];
-  wire [31:0] o [0:N-1];
-  generate for (j = 0; j < N; j = j + 1) begin : post
+  // ---- shared lanes: column ph * SH + k of a slow row
+  wire [31:0] ps [0:SH-1];                                       // P (online softmax)
+  wire [31:0] v6s [0:SH-1];
+  generate for (k = 0; k < SH; k = k + 1) begin : shr
+    reg [31:0] x; reg kp; integer g;
+    always @* begin
+      x = v3[k]; kp = keep[k];
+      for (g = 1; g < H; g = g + 1) if (ph == g) begin x = v3[g*SH + k]; kp = keep[g*SH + k]; end
+    end
     wire [31:0] dx, ex, yn, yr;
-    xcry_fadd_rn sb (.a(v3[j]), .b(nm), .y(dx));
+    xcry_fadd_rn sb (.a(x), .b(nm), .y(dx));
     xcry_exp e1 (.x(dx), .y(ex));
-    assign p[j] = keep[j] ? ex : 32'd0;
-    wire [31:0] v4 = keep[j] ? v3[j] : 32'd0;
+    assign ps[k] = kp ? ex : 32'd0;
+    wire [31:0] v4 = kp ? x : 32'd0;
     xcry_fmul_rn mn (.a(v4), .b(rl), .y(yn));
     xcry_fmul_rn mr (.a(v4), .b(a_old), .y(yr));
-    wire [31:0] v5 = rowop == 2'd1 ? p[j] : rowop == 2'd2 ? yn : rowop == 2'd3 ? yr : v4;
+    wire [31:0] v5 = rowop == 2'd1 ? ps[k] : rowop == 2'd2 ? yn : rowop == 2'd3 ? yr : v4;
     // act: SiLU x / (1 + e^-x); GELU (tanh form) = x / (1 + e^-u), u = 1.5957691 (x + 0.044715 x^3)
     wire [31:0] x2, x3, c3, s3, u, nu, eu, den, rd, ya;
     xcry_fmul_rn g1 (.a(v5), .b(v5), .y(x2));
@@ -346,7 +363,21 @@ module xcry_drain #(parameter N = 64) (
     xcry_recip g7 (.x(den), .y(rd));
     xcry_fmul_rn g8 (.a(v5), .b(rd), .y(ya));
     wire big = !nu[31] && nu[30:0] >= 31'h42B00000;              // 0.3.7: e^-u overflows FP32 past 88: result 0
-    wire [31:0] v6 = act == 2'd3 ? (v5[31] ? 32'd0 : v5) : act == 2'd0 ? v5 : (big ? {v5[31], 31'd0} : ya);   // 0.3.7: -0 for x << 0, as xcrysim
+    assign v6s[k] = act == 2'd3 ? (v5[31] ? 32'd0 : v5) : act == 2'd0 ? v5 : (big ? {v5[31], 31'd0} : ya);   // -0 for x << 0, as xcrysim
+  end endgenerate
+  // ---- basic lanes: ROWSCALE, ReLU, resid, convert; slow rows take the shared result of their column
+  reg [31:0] sv6 [0:N-1]; reg [31:0] sp [0:N-1];                 // shared results of the earlier groups
+  wire [31:0] p [0:N-1];
+  wire [31:0] o [0:N-1];
+  generate for (j = 0; j < N; j = j + 1) begin : post
+    wire [31:0] v4 = keep[j] ? v3[j] : 32'd0;
+    wire [31:0] yr;
+    xcry_fmul_rn mr (.a(v4), .b(a_old), .y(yr));
+    wire [31:0] v5 = rowop == 2'd3 ? yr : v4;
+    wire [31:0] v6b = act == 2'd3 ? (v5[31] ? 32'd0 : v5) : v5;
+    wire cur = ph == j / SH;
+    assign p[j] = cur ? ps[j % SH] : sp[j];
+    wire [31:0] v6 = slow ? (cur ? v6s[j % SH] : sv6[j]) : v6b;
     wire [31:0] hq, hv, lo, oq, ov;
     xcry_cvt ch (.x(v6), .dt(odt), .q(hq), .v(hv));
     xcry_fadd_rn rs (.a(v6), .b({~hv[31], hv[30:0]}), .y(lo));
@@ -366,10 +397,17 @@ module xcry_drain #(parameter N = 64) (
   xcry_fadd_rn al2 (.a(la), .b(tr[0]), .y(l_new));
   integer c;
   always @(posedge clk) begin
-    out_valid <= in_valid;
-    if (in_valid) begin
-      for (c = 0; c < N; c = c + 1) out_row[c*32 +: 32] <= o[c];
-      stat_out <= rowop == 2'd1 ? {32'd0, al, l_new, m_new} : stat_in;
+    out_valid <= 1'b0;
+    if (act_v) begin
+      if (slow && ph != H - 1) begin                             // keep this group's shared results, next group
+        for (c = 0; c < N; c = c + 1) if (c / SH == ph) begin sv6[c] <= v6s[c % SH]; sp[c] <= ps[c % SH]; end
+        if (ph == 0) begin h_row <= in_row; h_r <= in_r; h_stat <= stat_in; end
+        ph <= ph + 1;
+      end else begin
+        out_valid <= 1'b1; out_r <= r_i; ph <= 0;
+        for (c = 0; c < N; c = c + 1) out_row[c*32 +: 32] <= o[c];
+        stat_out <= rowop == 2'd1 ? {32'd0, al, l_new, m_new} : st_i;
+      end
     end
   end
 endmodule

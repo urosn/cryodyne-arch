@@ -25,8 +25,9 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
   output reg [4:0] done_v, output reg [24:0] done_s,
   output reg trap_v, output reg [7:0] trap_code,
   // SRAM ports: 0 = A (activations), 1 = W (weights), 2 = D (drain); line address, reads return next cycle
-  output reg [2:0] m_req, output reg [2:0] m_we, output reg [95:0] m_addr, output reg [1535:0] m_wdata,
-  output reg [191:0] m_wbe, input [2:0] m_gnt, input [2:0] m_rvalid, input [1535:0] m_rdata,
+  // ports: 0 A (MM rows), 1 W (LDW), 2 D (drain prefetch, output, stat), 3 E (second output line, D-017: 128 B a cycle)
+  output reg [3:0] m_req, output reg [3:0] m_we, output reg [127:0] m_addr, output reg [2047:0] m_wdata,
+  output reg [255:0] m_wbe, input [3:0] m_gnt, input [3:0] m_rvalid, input [2047:0] m_rdata,
   output busy,
   output [63:0] st_busy_cycles
 );
@@ -140,11 +141,17 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
   // the drain takes the accumulator row in the cycle the port returns it (st_ov), with its row index and stat
   wire e_in = st_ov; wire [7:0] e_r = dr_e1[7:0];
   wire [127:0] e_stat_in = dr_stb >> (((dr_sbase & 63) + dr_e1 * 16) * 8);
-  wire dro_v; wire [N*32-1:0] dro_row; wire [127:0] dro_stat;
-  xcry_drain #(.N(N)) dr (.clk(clk), .in_valid(e_in), .in_row(st_data), .in_r(e_r), .scale(e_scale),
+  wire dro_v; wire [N*32-1:0] dro_row; wire [127:0] dro_stat; wire [7:0] dro_r;
+  // D-016 (task 75): a slow row (OSM, NORM, SiLU, GELU) takes 2 drain cycles (32 shared exp / 1/x lanes)
+  wire e_slow = e_rowop == 2'd1 || e_rowop == 2'd2 || e_act == 2'd1 || e_act == 2'd2;
+  reg dr_gap;
+  // task 57: MX.ZERO in one cycle: a clear bit per accumulator row (acc * 256 + row). The next MX.MM row on a
+  // cleared row is fed with the overwrite flag (as MMZ) and clears the bit; MX.ST reads a cleared row as 0.
+  reg [511:0] zb; reg stz, stz_d;
+  xcry_drain #(.N(N)) dr (.clk(clk), .in_valid(e_in), .in_row(stz_d ? {(N*32){1'b0}} : st_data), .in_r(e_r), .scale(e_scale),
     .bias_en(e_bias), .bias(e_brow), .cs_en(e_cs), .colscale(e_crow), .mask(e_mask), .rowop(e_rowop),
     .act(e_act), .resid(e_resid), .odt(e_odt), .stat_in(e_stat_in), .out_valid(dro_v), .out_row(dro_row),
-    .stat_out(dro_stat));
+    .stat_out(dro_stat), .out_r(dro_r));
 
   // ================= LD engine (MX.LDW)
   reg [127:0] ld_td; reg [4:0] ld_s; reg ld_f4, ld_t8; reg [1:0] ld_ph; reg [7:0] ld_k, ld_kr; reg [5:0] ld_sh;
@@ -196,6 +203,7 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
   wire [15:0] dr_nb = dr_C * dr_eb;           // output bytes per row
   wire [39:0] dr_wa = f_base(dr_td) + fq_r[0] * f_str(dr_td);
   wire [8:0] dr_wl = (dr_wa[5:0] + dr_nb + 63) / 64;   // lines of the head row
+  wire dr_e2nd = m_req[3] && m_gnt[3];                  // second line written this cycle (D-017)
   // ZR engine
   reg [8:0] zr_r; reg [4:0] zr_s; reg zr_a;
 
@@ -212,7 +220,7 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
 
   // ================= SRAM requests
   always @* begin
-    m_req = 3'b0; m_we = 3'b0; m_addr = 96'd0; m_wdata = 1536'd0; m_wbe = 192'd0;
+    m_req = 4'b0; m_we = 4'b0; m_addr = 128'd0; m_wdata = 2048'd0; m_wbe = 256'd0;
     // port A: MM rows / FP4 scales
     if (fd_busy) begin
       if (fd_ph == 1'b0 && fd_nr < fd_ns) begin m_req[0] = 1'b1; m_addr[31:0] = (fd_sa >> 6) + fd_nr; end
@@ -232,6 +240,10 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
         3'd3: if (!dr_rs && fq_n != 0) begin
           m_req[2] = 1'b1; m_we[2] = 1'b1; m_addr[95:64] = (dr_wa >> 6) + dr_li;
           m_wdata[1535:1024] = wr_ext[dr_li*512 +: 512]; m_wbe[191:128] = wr_msk[dr_li*64 +: 64];
+          if (dr_li + 1 < dr_wl) begin                  // D-017: the next line of the row on port E
+            m_req[3] = 1'b1; m_we[3] = 1'b1; m_addr[127:96] = (dr_wa >> 6) + dr_li + 1;
+            m_wdata[2047:1536] = wr_ext[(dr_li + 1)*512 +: 512]; m_wbe[255:192] = wr_msk[(dr_li + 1)*64 +: 64];
+          end
         end
         3'd4: if (dr_i < dr_n) begin
           m_req[2] = 1'b1; m_we[2] = 1'b1; m_addr[95:64] = (dr_sbase >> 6) + dr_i;
@@ -252,8 +264,9 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
   always @(posedge clk) begin
     done_v <= 5'b0; trap_v <= 1'b0;
     a_valid <= 1'b0; w_valid <= 1'b0; x_swap <= 1'b0; r_valid <= 1'b0; st_valid <= 1'b0;
+    stz_d <= stz;
     if (rst) begin
-      mq_n <= 0; dq_n <= 0; seq <= 0; ld_busy <= 0; fd_busy <= 0; dr_busy <= 0; zr_busy <= 0; pd_v <= 0;
+      mq_n <= 0; dq_n <= 0; seq <= 0; ld_busy <= 0; fd_busy <= 0; dr_busy <= 0; zr_busy <= 0; pd_v <= 0; zb <= 0;
       shadow_dt <= DT_FP8; active_dt <= DT_FP8; c_x <= 0; c_f <= 32'h3F800000; stc <= 0;
     end else begin
       if (dr_busy) stc <= stc + 1;
@@ -316,8 +329,9 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
               end
             end else begin trap_v <= 1'b1; trap_code <= T_SHAPE; end
           end
-          OP_ZERO: begin
-            zr_busy <= 1'b1; zr_r <= {mq_acc[0][2:1], 6'd0}; zr_a <= mq_acc[0][0]; zr_s <= mq_s[0]; zr_sp <= mq_sp[0];
+          OP_ZERO: begin                                       // task 57: one cycle
+            for (c = 0; c < 256; c = c + 1) if (c >= {mq_acc[0][2:1], 6'd0}) zb[{mq_acc[0][0], 8'd0} + c] <= 1'b1;
+            done_v[2] <= mq_s[0] != 0; done_s[14:10] <= mq_s[0];
           end
           default: ;
         endcase
@@ -334,7 +348,7 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
             dr_tb <= c_tb; dr_tdd <= c_td; dr_tc <= (hd_op == OP_RS) ? hd_td : c_tc;
             e_scale <= c_x[6] ? c_f : 32'h3F800000; e_bias <= c_x[2]; e_cs <= c_x[12]; e_mask <= c_x[17:16];
             e_rowop <= c_x[8:7]; e_act <= c_x[1:0]; e_resid <= c_x[18];
-            dr_r <= 0; dr_inf <= 0; dr_w <= 0; fq_n <= 0; dr_li <= 0; dr_i <= 0; dr_rc <= 0;
+            dr_r <= 0; dr_inf <= 0; dr_w <= 0; fq_n <= 0; dr_li <= 0; dr_i <= 0; dr_rc <= 0; dr_gap <= 1'b0;
             if (hd_op == OP_ST && !((f_dt(hd_td) == DT_FP32 || f_dt(hd_td) == DT_BF16 || f_dt(hd_td) == DT_FP8) &&
                 !hd_td[100] && f_cols(hd_td) <= N && f_rows(hd_td) + {dq_acc[0][2:1], 6'd0} <= 256 &&
                 !(c_x[8:7] == 2'd1 && f_cols(hd_td) != N) &&
@@ -413,7 +427,8 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
           end
           if (m_rvalid[0]) begin
             lnw = m_rdata[511:0] >> (sh_q * 8);
-            a_valid <= 1'b1; a_idx <= m_q; a_off <= {fd_acc[2:1], 6'd0}; a_acc <= fd_acc[0]; a_z <= fd_z;
+            a_valid <= 1'b1; a_idx <= m_q; a_off <= {fd_acc[2:1], 6'd0}; a_acc <= fd_acc[0];
+            a_z <= fd_z || zb[{fd_acc[0], 8'd0} + {fd_acc[2:1], 6'd0} + m_q]; zb[{fd_acc[0], 8'd0} + {fd_acc[2:1], 6'd0} + m_q] <= 1'b0;
             x_mode <= fd_f4;
             for (c = 0; c < N; c = c + 1) a_row[c*16 +: 16] <= {8'd0, c < fd_rb ? lnw[c*8 +: 8] : 8'd0};
             for (g = 0; g < N / 16; g = g + 1)
@@ -474,21 +489,24 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
               end else begin dr_busy <= 1'b0; done_v[3] <= dr_s != 0; done_s[19:15] <= dr_s; end
             end else begin
               // producer: accumulator row -> drain (2 stages), at most 4 rows in flight or queued
-              if (dr_r < dr_M && fq_n + dr_inf < 4) begin
+              dr_gap <= 1'b0;
+              if (dr_r < dr_M && fq_n + dr_inf < 4 && !dr_gap) begin
                 st_valid <= 1'b1; st_acc <= dr_acc[0]; st_row <= {dr_acc[2:1], 6'd0} + dr_r;
-                dr_r <= dr_r + 1; dr_e0 <= dr_r;
+                dr_r <= dr_r + 1; dr_e0 <= dr_r; dr_gap <= e_slow;
+                stz <= zb[{dr_acc[0], 8'd0} + {dr_acc[2:1], 6'd0} + dr_r];
               end
               dr_e1 <= dr_e0; dr_e2 <= dr_e1;
               // consumer: write the lines of the head row
+              // (D-017: lines dr_li and dr_li + 1 on ports D and E; E alone granted rewrites its line next cycle)
               if (fq_n != 0 && m_gnt[2]) begin
-                if (dr_li + 1 == dr_wl) begin
+                if (dr_li + 1 + dr_e2nd >= dr_wl) begin
                   dr_li <= 0; dr_w <= dr_w + 1;
                   for (q = 0; q < 3; q = q + 1) begin fq_d[q] <= fq_d[q+1]; fq_r[q] <= fq_r[q+1]; end
-                end else dr_li <= dr_li + 1;
+                end else dr_li <= dr_li + 1 + dr_e2nd;
               end
               begin : fifo_upd
                 reg pop, pushr; reg [2:0] nn;
-                pop = fq_n != 0 && m_gnt[2] && dr_li + 1 == dr_wl;
+                pop = fq_n != 0 && m_gnt[2] && dr_li + 1 + dr_e2nd >= dr_wl;
                 pushr = dro_v;
                 nn = fq_n - pop;
                 if (pushr) begin
@@ -498,12 +516,12 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
                       2'd1: fq_d[nn][c*16 +: 16] <= dro_row[c*32 +: 16];
                       default: fq_d[nn][c*8 +: 8] <= dro_row[c*32 +: 8];
                     endcase
-                  fq_r[nn] <= dr_e2;
+                  fq_r[nn] <= dro_r;
                   if (e_rowop == 2'd1)
-                    dr_stb[((dr_sbase & 63) + dr_e2 * 16) * 8 +: 128] <= dro_stat;
+                    dr_stb[((dr_sbase & 63) + dro_r * 16) * 8 +: 128] <= dro_stat;
                 end
                 fq_n <= fq_n - pop + pushr;
-                dr_inf <= dr_inf + (dr_r < dr_M && fq_n + dr_inf < 4) - pushr;
+                dr_inf <= dr_inf + (dr_r < dr_M && fq_n + dr_inf < 4 && !dr_gap) - pushr;
               end
               if (dr_w == dr_M) begin
                 if (e_rowop == 2'd1) begin dr_ph <= 3'd4; dr_i <= 0; dr_n <= ((dr_sbase & 63) + dr_M * 16 + 63) / 64; end
