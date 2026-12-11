@@ -1,4 +1,4 @@
-# K1 / Xcry: remaining tasks after 0.3.3 (11 December 2026)
+# K1 / Xcry: remaining tasks after 0.3.4 (11 December 2026)
 
 ## Done in 0.3.1
 - Decisions 1–3 recorded: STU W = 128, partitions with DMA windows, CVA6 controller.
@@ -25,11 +25,14 @@
 
 ## New from 0.3.3 (11 December 2026)
 22. **D-010 costs agents:** with the recurrent prefill factor measured at 3 passes (10.3 instead of 8.3) the D-48 Duo serves 136 agents at 8k instead of 144 (64k: 72, tools: 320, unchanged). Recover with task 24 or by sharing the inverse (task 23).
-23. Split GDN head, share the inverse: on two tiles each tile now repeats K K^T and the inverse, so a head is only 26 % faster and the layer 6 % (95,039 vs 101,440 cycles at 512 tokens). Compute the inverse for alternate chunks on each tile and exchange Tb / Tbg over the NoC.
-24. Area model: step2 uses 96.6 µm² per PE (FP8 + FP4 x2); the FP8 cell of D-010 synthesises to 75.2 µm², about −36 mm² per die. Update PHYS in step2/revd_22nm.py and the cost per agent (decision: which PE the model assumes).
-25. Fused prefill cap (swarm_sim pf_batch_tokens): 2,048 tokens per pass gives 152 agents at 8k but 264 instead of 320 with tools. Scheduler policy to choose per workload.
+23. **Done 0.3.4:** layer −15 % (83,062 vs 97,738 cycles at 512 tokens; CHANGES_v0.3.4.md). Was: Split GDN head, share the inverse: on two tiles each tile now repeats K K^T and the inverse, so a head is only 26 % faster and the layer 6 % (95,039 vs 101,440 cycles at 512 tokens). Compute the inverse for alternate chunks on each tile and exchange Tb / Tbg over the NoC.
+24. **DECIDED (D-011):** keep the FP8 + FP4 x2 PE (96.6 µm²) in the area model. Was: Area model: step2 uses 96.6 µm² per PE (FP8 + FP4 x2); the FP8 cell of D-010 synthesises to 75.2 µm², about −36 mm² per die. Update PHYS in step2/revd_22nm.py and the cost per agent (decision: which PE the model assumes).
+25. **Advice given (not decided):** cap by workload, none by default. Fused prefill cap (swarm_sim pf_batch_tokens): 2,048 tokens per pass gives 152 agents at 8k but 264 instead of 320 with tools. Scheduler policy to choose per workload.
 26. Accumulator storage needs a memory compiler quote (two-port, 2,048-bit wide, 64 deep): 19–36 mm² per die is a range, not a number.
-27. Bank pass for the GDN prefill: 6,508 conflict cycles (+6 %) at 512 tokens; apply xcc/banks.py to gdn_prefill layouts.
+27. **Done 0.3.4:** BANK_SKEW, conflicts −52 %, head −3.4 %. Was: Bank pass for the GDN prefill: 6,508 conflict cycles (+6 %) at 512 tokens; apply xcc/banks.py to gdn_prefill layouts.
+28. FP4 at double rate in the ISA (follows D-011): the area model keeps a cell that multiplies FP4 twice as fast, but ISA 0.3.x says FP4 runs at the FP8 rate and the agent model uses k1_fp4x2 = False. Specify FP4 x FP4 at 2x (MX.MM with both operands FP4), simulate it, and rerun the agents with k1_fp4x2 = True.
+29. Credit semaphore for the shared-inverse receive slots (task 23): safe in simulation by construction; RTL needs an explicit free signal from the partner.
+30. Bank pass for the other kernels: attention prefill (1,252 conflict cycles), GQA and the split half head use the unskewed or untuned layouts.
 
 ## Need outside input (Uroš / partners)
 7. SerDes IP for Samsung 14 nm: quote from the design service partner (item 22).

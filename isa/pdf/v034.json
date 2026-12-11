@@ -1,0 +1,34 @@
+{
+ "512": {
+  "head_no_skew": 44540,
+  "conf_no_skew": 4342,
+  "head_skew": 43048,
+  "conf_skew": 2093,
+  "half_dup": 35845,
+  "half_share": 31682,
+  "err_share": 0.00448232072530734,
+  "head_streamed": 48869,
+  "layer": 97738,
+  "layer_err": 0.006581321868404905,
+  "layer_split": 91319,
+  "layer_split_err": 0.006581321868404905,
+  "layer_share": 83062,
+  "layer_share_err": 0.006581321868404905
+ },
+ "1024": {
+  "head_no_skew": 85071,
+  "conf_no_skew": 9006,
+  "head_skew": 82379,
+  "conf_skew": 4266,
+  "half_dup": 69111,
+  "half_share": 60739,
+  "err_share": 0.002684782439672117,
+  "head_streamed": 89839,
+  "layer": 179678,
+  "layer_err": 0.0060483814842036375,
+  "layer_split": 172227,
+  "layer_split_err": 0.0060483814842036375,
+  "layer_share": 158510,
+  "layer_share_err": 0.0060483814842036375
+ }
+}

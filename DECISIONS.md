@@ -122,6 +122,15 @@ oko 46 mm² po čipu na 22 nm (sinteza, ASAP7).
 ISA treba režim MX.ST „residual“ (upis fp8(Y·s − fp8(Y·s))) i podelu BF16 ulaza na VPU-u: stavka za 0.3.3.
 Odlučio Uroš na predlog (opcija C).
 
+**D-011 · 11. dec 2026 · PE sa FP4 2× ostaje u modelu površine (96,6 µm²)**
+Model površine (`step2/revd_22nm.py`, `pe_um2_asap7 = 96.6`) i dalje računa ćeliju FP8 sa dvostrukom brzinom za
+FP4 (sinteza iz step3), a ne samo FP8 ćeliju iz D-010 (75,2 µm², oko 36 mm² manje po čipu).
+*Zašto:* težine sve češće dolaze u FP4 (NVFP4, MXFP4), a FP4 prepolovljava saobraćaj prema memoriji; ćelija koja FP4
+množi dvostruko brže čuva tu mogućnost.
+*Posledice:* procena čipa D-48 ostaje 384,5 mm² bez akumulatora (centralno ~415 mm² sa akumulatorima i portovima).
+ISA 0.3.x i model agenata još pretpostavljaju FP4 brzinom FP8 (`k1_fp4x2 = False`): to je stavka 28 u `isa/TASKS.md`.
+Odlučio Uroš (stavka 24).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
