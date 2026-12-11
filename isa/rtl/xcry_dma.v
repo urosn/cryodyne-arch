@@ -68,6 +68,7 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8) (
   reg [1:0] ph;                              // 0 table, 1 rows, 2 scales, 3 wait for acks
   reg [8:0] nblk, k; reg [15:0] r; reg [15:0] off; reg [31:0] tab [0:255];
   reg [8:0] tl;                              // table lines read
+  wire [8:0] tlines = ({5'd0, TB[5:0]} + nblk * 4 + 63) >> 6;   // 20i: the table may start inside a line
   reg [47:0] total, acked;
   // block shape: src (2D, GATHER, SEND, MCAST) or dst (SCATTER)
   wire [127:0] B = (op == OP_SC) ? D : S;
@@ -121,7 +122,7 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8) (
   integer ci, cj, ck;
   always @* begin
     m_req = 3'b0; m_addr = 96'd0;
-    if (run && ph == 2'd0 && tl * 16 < nblk) begin m_req[0] = 1'b1; m_addr[31:0] = (f_base(TB) >> 6) + tl; end
+    if (run && ph == 2'd0 && tl < tlines) begin m_req[0] = 1'b1; m_addr[31:0] = (f_base(TB) >> 6) + tl; end
     for (ci = 0; ci < 3; ci = ci + 1)
       for (cj = 0; cj < 2; cj = cj + 1)
         if (!m_req[ci] && pv[pt ^ cj] && pneed[pt ^ cj][ci] && !pg[pt ^ cj][ci]) begin
@@ -170,8 +171,9 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8) (
       // ---------- table (U32 offsets, 16 per line)
       if (run && ph == 2'd0) begin
         if (m_gnt[0]) tl <= tl + 1;
-        if (m_rvalid[0]) for (i = 0; i < 16; i = i + 1) tab[(tl - 1) * 16 + i] <= m_rdata[i*32 +: 32];
-        if (tl * 16 >= nblk && !m_rvalid[0] && !m_gnt[0]) ph <= 2'd1;
+        if (m_rvalid[0]) for (i = 0; i < 16; i = i + 1)
+          if ((tl - 1) * 16 + i >= TB[5:2] && (tl - 1) * 16 + i - TB[5:2] < 256) tab[(tl - 1) * 16 + i - TB[5:2]] <= m_rdata[i*32 +: 32];
+        if (tl >= tlines && !m_rvalid[0] && !m_gnt[0]) ph <= 2'd1;
       end
       // ---------- chunks
       if (take) begin

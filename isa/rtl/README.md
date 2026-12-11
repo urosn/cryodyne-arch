@@ -1,4 +1,4 @@
-# Xcry RTL (0.3.2–0.3.7): MX array and unit, drain epilogue, tile SRAM, DMA, NoC, VPU
+# Xcry RTL (0.3.2–0.3.8): MX array and unit, drain epilogue, tile SRAM, DMA, NoC, VPU, STU, tile core, chip, FPGA build
 
 | File | Content |
 | --- | --- |
@@ -13,7 +13,11 @@
 | `xcry_dma.v`, `xcry_nif.v`, `xcry_mc_stub.v`, `tb_dma.v` | 0.3.7 (20e): DMA engine (2D, GATHER, SCATTER, NOC.SEND, NOC.MCAST, FP4 scale tables), tile network interface (data / request / acknowledgement meshes), behavioural LPDDR5X controller stub; 24-tile testbench |
 | `xcry_vpu.v`, `tb_vpu.v` | 0.3.7 (20g): VPU, 64 lanes FP32, 32 registers, every V* instruction of 0.3.6 |
 | `xcry_stu.v`, `tb_stu.v` | 0.3.7 (20h): STU.GDN, W = 128 lanes, 3 cycles per state row, state kept in the unit |
-| `cosim_units.py` | co-simulation of the units against xcrysim: `mxu` (8 cases), `noc` (7 scenarios), `dma` (5 cases, 24 tiles), `vpu` (60 instructions), `stu` (3 cases); results in `results/cosim_units_stage1.md` |
+| `cosim_units.py` | co-simulation of the units against xcrysim: `mxu` (8 cases), `noc` (7 scenarios), `dma` (5 cases, 24 tiles), `vpu` (60 instructions), `stu` (3 cases); stage 2: `chip` (6 programs on the chip top), `fpga` (3 programs on the 4-tile FPGA top through AXI); results in `results/cosim_units_stage1.md`, `results/cosim_units_stage2.md` |
+| `xcry_core.v`, `xcry_tile.v`, `xcry_enc.py` | stage 2 (20i): tile core (multi-cycle RV32IM + F subset, Xcry decoder, TDs, CSRs, semaphore wait / signal, FENCE.ACC), tile with MX0, DMA, NIF, VPU, STU on 22 SRAM ports and 32 semaphores; machine-code encoder for RV + Xcry (xcrysim assembler output) |
+| `xcry_chip.v`, `tb_chip.v` | stage 2 (20j): chip top, 6 x 4 tiles on three meshes, 8 LPDDR5X controller ports (stub or exposed), host bus (CVA6 / PCIe side); `FULL`, `MXM`, `PRESENT` choose which tiles carry units |
+| `xcry_fpga_top.v`, `xcry_mc_axi.v`, `tb_fpga.v`, `fpga/` | stage 2 (20l): 4-tile V80 build (tiles 0, 1, 6, 7; MX0 on 0 and 1), controller port → AXI4 master bridge, AXI4-Lite host registers; `fpga/build.tcl`, `v80_bd.tcl`, `xcry_v80.xdc`, `xcry_v80_wrap.v` (from `gen_wrap.py`) — not run in Vivado, see TASKS 71–73 |
+| `lint_cdc.py` | stage 2 (20m): Verilator lint, clock-domain check, Yosys latch check; results in `results/lint_cdc_20m.md` |
 | `cosim.py` | runs the testbenches (Icarus Verilog) and the same sequences on xcrysim: check (FP8 / BF16), check_fp4, check_fp4k, check_drain, run_rtl_sram vs ref_sram |
 | `synth_area.py` | Yosys + ASAP7 area of the PE variants, accumulator port and STU lane; results in `results/area_asap7.csv` |
 
@@ -23,4 +27,7 @@
     XCRY_SIM=verilator python3 cosim_units.py dma   # ~10 min build
     python3 cosim_units.py vpu                      # Icarus, seconds
     python3 cosim_units.py stu                      # Icarus, ~1.5 min
+    python3 cosim_units.py chip                     # Icarus, ~10 min (6 programs, xcrysim with 24 tiles)
+    python3 cosim_units.py fpga                     # Icarus, 4-tile FPGA top with AXI memory, slow (~1 h)
+    python3 lint_cdc.py                             # Verilator lint + clocks + Yosys, a few minutes
     python3 synth_area.py results/area_asap7.csv

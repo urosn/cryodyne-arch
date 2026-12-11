@@ -164,6 +164,7 @@ endmodule
 module xcry_fdiv_rn (input [31:0] a, input [31:0] b, output reg [31:0] y);
   reg [49:0] num; reg [26:0] q; reg [23:0] rm, m; reg g, st; reg signed [10:0] e;
   always @* begin
+    num = 0; q = 0; rm = 0; m = 0; g = 0; st = 0; e = 0;   // temporaries: no latch (20m lint)
     if (a[30:23] == 0) y = {a[31] ^ b[31], 31'd0};
     else if (b[30:23] == 0) y = {a[31] ^ b[31], 8'hFF, 23'd0};
     else begin
@@ -190,7 +191,7 @@ module xcry_ldcvt (input [3:0] dt, input [31:0] raw, output [31:0] y);
   endfunction
   // FP32 value of an element from its bytes
   function [31:0] ld_cvt(input [3:0] dt, input [31:0] raw);
-    reg [7:0] b8; reg [15:0] h; integer s;
+    reg [7:0] b8; reg [15:0] h; integer s, k;
     begin
       case (dt)
         4'd0: ld_cvt = raw;
@@ -198,7 +199,7 @@ module xcry_ldcvt (input [3:0] dt, input [31:0] raw, output [31:0] y);
         4'd2: begin h = raw[15:0];                                  // FP16 (subnormals exact)
           if (h[14:10] == 0) begin
             if (h[9:0] == 0) ld_cvt = {h[15], 31'd0};
-            else begin s = 0; while (!(h[9:0] << s & 10'h200) && s < 10) s = s + 1;
+            else begin s = 0; for (k = 0; k < 10; k = k + 1) if (h[k]) s = 9 - k;   // leading one (bounded loop, 20m)
               ld_cvt = {h[15], 8'd112 - s[7:0], (h[9:0] << (s + 1)) & 10'h3FF, 13'd0}; end
           end else if (h[14:10] == 31) ld_cvt = {h[15], 8'hFF, h[9:0], 13'd0};
           else ld_cvt = {h[15], {3'd0, h[14:10]} + 8'd112, h[9:0], 13'd0};
@@ -218,8 +219,8 @@ module xcry_ldcvt (input [3:0] dt, input [31:0] raw, output [31:0] y);
           s = $signed(b8);
           if (s == 0) ld_cvt = 0;
           else begin : i8
-            reg [7:0] mg; integer p;
-            mg = b8[7] ? -b8 : b8; p = 7; while (!mg[p]) p = p - 1;
+            reg [7:0] mg; integer p, k;
+            mg = b8[7] ? -b8 : b8; p = 0; for (k = 0; k < 8; k = k + 1) if (mg[k]) p = k;
             ld_cvt = {b8[7], 8'd127 + p[7:0], sh23(mg, 23 - p)};
           end
         end
@@ -355,7 +356,7 @@ module xcry_vpu #(parameter L = 64) (
   endfunction
   // FP32 value of an element from its bytes
   function [31:0] ld_cvt(input [3:0] dt, input [31:0] raw);
-    reg [7:0] b8; reg [15:0] h; integer s;
+    reg [7:0] b8; reg [15:0] h; integer s, k;
     begin
       case (dt)
         4'd0: ld_cvt = raw;
@@ -363,7 +364,7 @@ module xcry_vpu #(parameter L = 64) (
         4'd2: begin h = raw[15:0];                                  // FP16 (subnormals exact)
           if (h[14:10] == 0) begin
             if (h[9:0] == 0) ld_cvt = {h[15], 31'd0};
-            else begin s = 0; while (!(h[9:0] << s & 10'h200) && s < 10) s = s + 1;
+            else begin s = 0; for (k = 0; k < 10; k = k + 1) if (h[k]) s = 9 - k;   // leading one (bounded loop, 20m)
               ld_cvt = {h[15], 8'd112 - s[7:0], (h[9:0] << (s + 1)) & 10'h3FF, 13'd0}; end
           end else if (h[14:10] == 31) ld_cvt = {h[15], 8'hFF, h[9:0], 13'd0};
           else ld_cvt = {h[15], {3'd0, h[14:10]} + 8'd112, h[9:0], 13'd0};
@@ -383,8 +384,8 @@ module xcry_vpu #(parameter L = 64) (
           s = $signed(b8);
           if (s == 0) ld_cvt = 0;
           else begin : i8
-            reg [7:0] mg; integer p;
-            mg = b8[7] ? -b8 : b8; p = 7; while (!mg[p]) p = p - 1;
+            reg [7:0] mg; integer p, k;
+            mg = b8[7] ? -b8 : b8; p = 0; for (k = 0; k < 8; k = k + 1) if (mg[k]) p = k;
             ld_cvt = {b8[7], 8'd127 + p[7:0], sh23(mg, 23 - p)};
           end
         end
@@ -439,9 +440,9 @@ module xcry_vpu #(parameter L = 64) (
       if (!tu[tj] && (tu[tbest] || flt(tv[tbest], tv[tj]) || (tv[tj] == tv[tbest] && ti[tj] < ti[tbest]))) tbest = tj;
   end
   function [31:0] i2f(input [31:0] v);        // exact for v < 2^24
-    integer p; begin
+    integer p, k; begin
       if (v == 0) i2f = 0;
-      else begin p = 31; while (!v[p]) p = p - 1; i2f = {1'b0, 8'd127 + p[7:0], sh23(v, 23 - p)}; end
+      else begin p = 0; for (k = 0; k < 32; k = k + 1) if (v[k]) p = k; i2f = {1'b0, 8'd127 + p[7:0], sh23(v, 23 - p)}; end
     end
   endfunction
   function [31:0] f2i(input [31:0] f);
@@ -504,6 +505,12 @@ module xcry_vpu #(parameter L = 64) (
     else clr = (m_rvalid[0] ? lmask[0] : 64'd0) | (m_rvalid[1] ? lmask[1] : 64'd0);
   end
   wire [3:0] dt = D[99:96];
+  reg [L*32-1:0] ldrow; integer lp;               // VLD: lanes returned this cycle merged into V[rd]
+  always @* begin
+    ldrow = V[rd];
+    for (lp = 0; lp < L; lp = lp + 1)
+      if (clr[lp]) ldrow[lp*32 +: 32] = ld_cvt(dt, m_rdata[(lmask[0][lp] && m_rvalid[0] ? 0 : 512) + ea[lp][5:0] * 8 +: 32]);
+  end
   always @(posedge clk) begin
     done <= 1'b0; wx <= 1'b0; wf <= 1'b0; trap_v <= 1'b0;
     if (rst) begin st <= S_IDLE; vl <= 7'd64; busy_cycles <= 0; for (i = 0; i < 32; i = i + 1) V[i] <= 0; end
@@ -539,9 +546,11 @@ module xcry_vpu #(parameter L = 64) (
               if (rd > 30) begin trap_v <= 1'b1; trap_code <= 8'h05; end
               else begin
                 st <= S_TOPK; done <= 1'b0; tk <= 0;
-                for (i = 0; i < 80; i = i + 1) begin
-                  if (i < 16) begin tv[i] <= V[rd][i*32 +: 32]; ti[i] <= f2i(V[rd+1][i*32 +: 32]); tu[i] <= 1'b0; end
-                  else begin tv[i] <= V[rs1][(i-16)*32 +: 32]; ti[i] <= x2 + i - 16; tu[i] <= (i - 16) >= vl; end
+                for (i = 0; i < 16; i = i + 1) begin
+                  tv[i] <= V[rd][i*32 +: 32]; ti[i] <= f2i(V[rd+1][i*32 +: 32]); tu[i] <= 1'b0;
+                end
+                for (i = 16; i < 80; i = i + 1) begin
+                  tv[i] <= V[rs1][(i-16)*32 +: 32]; ti[i] <= x2 + i - 16; tu[i] <= (i - 16) >= vl;
                 end
               end
             end
@@ -552,8 +561,7 @@ module xcry_vpu #(parameter L = 64) (
           if (m_gnt[0]) oline[0] <= L1;
           if (m_gnt[1]) oline[1] <= L2;
           if (!is_st) begin
-            for (p = 0; p < L; p = p + 1)
-              if (clr[p]) V[rd][p*32 +: 32] <= ld_cvt(dt, m_rdata[(lmask[0][p] && m_rvalid[0] ? 0 : 512) + ea[p][5:0] * 8 +: 32]);
+            V[rd] <= ldrow;
             infl <= (infl & ~clr) | (m_gnt[0] ? m1 : 64'd0) | (m_gnt[1] ? m2 : 64'd0);
           end
           pend <= pend & ~clr;

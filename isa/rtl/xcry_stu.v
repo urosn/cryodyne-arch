@@ -17,6 +17,7 @@
 module xcry_tofp16 (input [31:0] x, output reg [15:0] h);
   reg signed [9:0] e; reg [10:0] m; reg up; reg [23:0] a; integer sh; reg [23:0] rm;
   always @* begin
+    e = 0; m = 0; up = 0; a = 0; sh = 0; rm = 0;   // temporaries: no latch (20m lint)
     e = $signed({2'b0, x[30:23]}) - 10'sd127;
     if (x[30:0] > 31'h477FE000) h = {x[31], 15'h7BFF};                 // |x| > 65504: clip
     else if (x[30:23] == 0) h = {x[31], 15'd0};
