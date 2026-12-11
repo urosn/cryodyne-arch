@@ -1,6 +1,7 @@
 block,top,params,cells,um2_asap7,seq_um2,um2_22nm
 PE FP8 (0.3),xcry_pe,"{'BF16': 0, 'PSUM': 44, 'AW': 8}",737,75.13074,,643.9777714285715
 PE FP8 + BF16 in 2 passes (0.3.1),xcry_pe,"{'BF16': 1, 'PSUM': 46, 'AW': 10}",1045,101.87046,,873.1753714285715
-"PE FP8 + MXFP4 x2 with block scales (0.3.6, D-010 / D-011)",xcry_pe,"{'BF16': 0, 'PSUM': 46, 'AW': 12, 'FP4X2': 1}",1615,144.79398,,1241.091257142857
+"PE FP8 + MXFP4 x2 with block scales (0.3.6, D-010 / D-011)",xcry_pe,"{'BF16': 0, 'PSUM': 46, 'AW': 12, 'FP4X2': 1}",1583,139.99716,,1199.9756571428572
+"PE FP8 + MXFP4 x2, weight scale blocks along K (proposal)",xcry_pe,"{'BF16': 0, 'PSUM': 46, 'AW': 12, 'FP4X2': 2}",1002,96.82578,,829.9352571428572
 "Accumulator port, one column (int->FP32, add)",xcry_acc_col,{'W': 46},2750,199.87722,,1713.2333142857144
 "STU lane (FP32 multiply-add, registered)",xcry_stu_lane,{},4431,417.4983,,3578.556857142857
