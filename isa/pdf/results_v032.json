@@ -1,0 +1,259 @@
+{
+ "pf": {
+  "512": {
+   "base": 44923,
+   "tuned": 41567,
+   "err_o": 0.00448232072530734,
+   "err_s": 0.0028676765146781694,
+   "mx_busy": [
+    33792,
+    29760
+   ]
+  },
+  "1024": {
+   "base": 86361,
+   "tuned": 79255,
+   "err_o": 0.002684782439672117,
+   "err_s": 0.0040427202706855925,
+   "mx_busy": [
+    67584,
+    58688
+   ]
+  }
+ },
+ "layer": {
+  "512": {
+   "head": 47110,
+   "layer": 94220,
+   "err": 0.006581321868404905,
+   "dma": 24248320
+  },
+  "1024": {
+   "head": 86056,
+   "layer": 172112,
+   "err": 0.0060483814842036375,
+   "dma": 45350912
+  }
+ },
+ "attn": {
+  "512x128": {
+   "cycles": 18967,
+   "err": 0.0007193611082095587,
+   "busy": [
+    18432,
+    18432
+   ]
+  },
+  "512x256": {
+   "cycles": 40651,
+   "err": 0.0007330162828705234,
+   "busy": [
+    36864,
+    36864
+   ]
+  }
+ },
+ "qwen": {
+  "rows": [
+   {
+    "layer": "GDN",
+    "part": "in_proj_qkvz + ba (2048 -> 12288 + 64), FP8",
+    "cycles": 67972,
+    "how": "simulated (256-token blocks)"
+   },
+   {
+    "layer": "GDN",
+    "part": "chunked recurrence, 32 heads (LPDDR5X streamed)",
+    "cycles": 94220,
+    "how": "simulated, err 0.66 %"
+   },
+   {
+    "layer": "GDN",
+    "part": "out_proj (4096 -> 2048), FP8",
+    "cycles": 22454,
+    "how": "simulated on 8 tiles, scaled to 24"
+   },
+   {
+    "layer": "GDN",
+    "part": "conv1d (k = 4) + gated RMSNorm on the VPU",
+    "cycles": 19114,
+    "how": "estimate: ops / (24 x 64 lanes)"
+   },
+   {
+    "layer": "ATT",
+    "part": "q (+gate), k, v projections (2048 -> 9216), FP8",
+    "cycles": 50715,
+    "how": "scaled from in_proj"
+   },
+   {
+    "layer": "ATT",
+    "part": "causal attention, 16 heads of 256",
+    "cycles": 40651,
+    "how": "simulated per head, err 0.07 %"
+   },
+   {
+    "layer": "ATT",
+    "part": "o_proj (4096 -> 2048), FP8",
+    "cycles": 22454,
+    "how": "simulated on 8 tiles, scaled to 24"
+   },
+   {
+    "layer": "MoE",
+    "part": "512 routed experts, ~10 tokens each, 22 per tile",
+    "cycles": 1534632,
+    "how": "simulated per expert (weights from LPDDR5X)"
+   },
+   {
+    "layer": "MoE",
+    "part": "shared expert",
+    "cycles": 8461,
+    "how": "simulated on 1 tile, split over 24"
+   },
+   {
+    "layer": "MoE",
+    "part": "router (2048 -> 512) + top-10",
+    "cycles": 3072,
+    "how": "estimate"
+   }
+  ],
+  "summary": {
+   "gdn_layer": 1749925,
+   "att_layer": 1659985,
+   "model_cycles": 82917120,
+   "model_ms": 92.13013333333333,
+   "tok_per_s": 5557.356550734034,
+   "moe_share": 0.8950614782568425
+  }
+ },
+ "noc": [
+  {
+   "name": "ideal (0.3.1 simulator)",
+   "one": 48.83457526080477,
+   "all24": 1172.0298062593145
+  },
+  {
+   "name": "mesh, 64 B/cycle links and ports (0.3.1 spec)",
+   "one": 113.18825561312607,
+   "all24": 501.07167887862374
+  },
+  {
+   "name": "mesh, 128 B/cycle links, 192 B/cycle ports",
+   "one": 202.89783281733747,
+   "all24": 981.2002495321273
+  },
+  {
+   "name": "mesh, 192 B/cycle links and ports (D-009)",
+   "one": 275.3613445378151,
+   "all24": 1153.126099706745
+  }
+ ],
+ "banks": {
+  "before": 276,
+  "after": 80
+ },
+ "mlir": {
+  "cycles": 14853,
+  "err": 0.0017626755004899104
+ },
+ "precision": {
+  "FP32 (reference)": [
+   7.338562134808468e-08,
+   6.504109804978344e-08
+  ],
+  "A. BF16 in both arrays (0.3.1)": [
+   0.005454390669870764,
+   0.004411803772802922
+  ],
+  "B. BF16 only in MX1 (MX0 work in FP8)": [
+   0.09904837072792662,
+   0.047349908648801446
+  ],
+  "B'. BF16 only in MX1, U/W/E/O moved to MX1": [
+   0.047252369529234096,
+   0.004968532547204351
+  ],
+  "C. FP8 only, BF16 as FP8 hi/lo (3 passes)": [
+   0.0029858684149572435,
+   0.003229138210642634
+  ],
+  "C'. as C, lo parts with the hi scale": [
+   0.003076430393985738,
+   0.002732168917726562
+  ],
+  "D. as C, inversion chain in plain FP8": [
+   0.0070631650784798205,
+   0.004042284422983985
+  ],
+  "FP8 everywhere": [
+   0.09776357903058507,
+   0.08743240949522205
+  ]
+ },
+ "cosim": [
+  {
+   "M": 64,
+   "bf16": false,
+   "rtl_vs_sim": 0.0,
+   "rtl_vs_exact": 0.0,
+   "sim_vs_exact": 0.0,
+   "rtl_latency": 192,
+   "sim_mm_cycles": 191
+  },
+  {
+   "M": 200,
+   "bf16": false,
+   "rtl_vs_sim": 0.0,
+   "rtl_vs_exact": 0.0,
+   "sim_vs_exact": 0.0,
+   "rtl_latency": 328,
+   "sim_mm_cycles": 327
+  },
+  {
+   "M": 64,
+   "bf16": true,
+   "rtl_vs_sim": 7.662270218133926e-05,
+   "rtl_vs_exact": 7.662558304841034e-05,
+   "sim_vs_exact": 1.001301800172726e-07,
+   "rtl_latency": 256,
+   "sim_mm_cycles": 319
+  }
+ ],
+ "area": [
+  {
+   "block": "PE FP8 (0.3)",
+   "top": "xcry_pe",
+   "params": "{'BF16': 0, 'PSUM': 44, 'AW': 8}",
+   "cells": "737",
+   "um2_asap7": "75.24738",
+   "seq_um2": "",
+   "um2_22nm": "644.9775428571429"
+  },
+  {
+   "block": "PE FP8 + BF16 in 2 passes (0.3.1)",
+   "top": "xcry_pe",
+   "params": "{'BF16': 1, 'PSUM': 46, 'AW': 10}",
+   "cells": "1053",
+   "um2_asap7": "102.38076",
+   "seq_um2": "",
+   "um2_22nm": "877.5493714285714"
+  },
+  {
+   "block": "Accumulator port, one column (int->FP32, add)",
+   "top": "xcry_acc_col",
+   "params": "{'W': 46}",
+   "cells": "2750",
+   "um2_asap7": "199.87722",
+   "seq_um2": "",
+   "um2_22nm": "1713.2333142857144"
+  },
+  {
+   "block": "STU lane (FP32 multiply-add, registered)",
+   "top": "xcry_stu_lane",
+   "params": "{}",
+   "cells": "4431",
+   "um2_asap7": "417.4983",
+   "seq_um2": "",
+   "um2_22nm": "3578.556857142857"
+  }
+ ]
+}

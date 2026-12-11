@@ -172,7 +172,7 @@ timing:
   vpu_transcendental_cycles: 4
   stu_elems_per_cycle: 64     # v0.2 synchronous STU instructions
   stu_macs_per_cycle: 128      # 0.3.1 STU.GDN width W = 128 MAC lanes per tile (decided 2026-12-11)
-  mx_16bit_passes: 2           # 0.3.1: BF16/FP16 operands run at half the FP8 rate (two passes)
+  mx_16bit_passes: 3           # 0.3.2 (D-010): no BF16 in the cell; 16-bit operands are split into FP8 hi/lo, 3 passes (hi*hi, hi*lo, lo*hi)
   stu_latency: 16
   vpu_lanes: 64                # 0.3: was 16
   vpu_sram_bytes_per_cycle: 128

@@ -14,14 +14,14 @@
 
 ## New from 0.3.2 (decisions and follow-ups)
 13. NoC width: DECIDED 11 Dec 2026 (D-009), links and controller ports 192 B/cycle. Open: router and wire area in the area model; rerun the agent model with the mesh model.
-14. **BF16 in the array (decision).** +46 mm² on 22 nm. Options: all arrays (as 0.3.1), only MX1, or FP8 hi/lo splitting in software (4 passes, no area).
+14. **BF16 in the array: DECIDED (D-010).** No BF16 in the cell; 16-bit operands as FP8 hi/lo in 3 passes (mx_16bit_passes: 3). Follow-up for 0.3.3: MX.ST residual mode and BF16 split on the VPU in the ISA, simulator and compiler.
 15. **Accumulator storage in the area model**: 6 MB per chip (2 × 256 × 64 FP32 per array), ~10–20 mm², not counted yet.
 16. Prefill batching across agents: MoE weights (1.6 GB per layer) dominate a 512-token prefill (90 % of 91 ms). Model the batch size in swarm_sim.
 17. Split a GDN head over two tiles (rows of the state are independent): ~−30 % layer time on 24 tiles.
 18. Attention: GQA with 8 query heads per K/V load (M = 512 rows per weight load), K/V streamed from LPDDR5X, longer contexts than SRAM holds.
 19. Bank conflicts in the simulator timing (counter xcry_hpm7), not only in the compiler's cost model.
 20. RTL: drain epilogue (OSM, NORM, scale), DMA and SRAM, then FPGA synthesis on the Alveo V80.
-21. Spec PDF 0.3.2 (sections 5, 7.4, 8, 10, 14 and the new results).
+21. **Done:** spec PDF 0.3.2 (isa/pdf/build_v032.py, appendix B; results in isa/pdf/results_v032.json).
 
 ## Need outside input (Uroš / partners)
 7. SerDes IP for Samsung 14 nm: quote from the design service partner (item 22).

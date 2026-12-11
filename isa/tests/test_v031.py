@@ -90,7 +90,7 @@ def test_chunked_gdn_prefill_matches_recurrence():
     """Two chunks of 64 tokens, WY form on the arrays, against the float64 token-by-token recurrence."""
     r = run_prefill(128)
     assert r["err_o"] < 1e-2 and r["err_s"] < 1e-2
-    assert r["per_token"] < 100
+    assert r["per_token"] < 120   # 0.3.2 (D-010): 16-bit operands take 3 FP8 passes (was 2)
 
 
 def test_chunked_gdn_prefill_basic_schedule():
