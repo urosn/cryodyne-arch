@@ -18,7 +18,7 @@ import swarm_sim as s
 NS = list(range(8, 321, 8)) + list(range(352, 1025, 32))
 BASE = dict(kv_bits=8, share=True, mtp_draft=3, mtp_accept=2.5, prefetch=0.5, fuse=True, measured=True,
             k1_attn_eff=0.80, gpu_attn_eff=0.60, k1_fp4x2=True, gpu_fp4x2=True,  # 0.3.5 (task 28): ISA now has FP4 x FP4 at 2x, same assumption as the GPU
-            k1_rec_pf=8.75,  # ISA 0.3.1 measured 8.3; 0.3.3 with D-010 (3 FP8 passes) 10.3; 0.3.5 (task 22): 10.3 x 83,062 / 97,738 (0.3.4 layer, split + shared inverse) = 8.75
+            k1_rec_pf=11.9, k1_rec_pf_fit=(10.16, 906),  # 0.3.6 (task 35): measured per prefill length, streamed head (11.9 at 512 tokens); 0.3.5 used 8.75, a latency ratio, not throughput
             pf_policy="adaptive")   # 0.3.5 (D-012): prefill cap only for long turns or a slow decode step
 # ISA 0.3 (ispravka): K1 niz mnozi FP4 istom brzinom kao FP8 (ISA 0.2, odeljak 3); GPU (Blackwell) ima FP4 2x.
 DEVS = ["K1-22 Duo 128 GB", "K1-16 Duo 256 GB", "K1-16C Duo 256 GB", "K1-16C-640 Duo 256 GB", "RTX PRO 6000 96 GB", "Mac M5 Ultra 256 GB"]

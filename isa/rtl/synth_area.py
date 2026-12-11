@@ -56,6 +56,8 @@ def area(top, files, params=None):
 VARIANTS = [
     ("PE FP8 (0.3)", "xcry_pe", ["xcry_pe.v"], dict(BF16=0, PSUM=44, AW=8)),
     ("PE FP8 + BF16 in 2 passes (0.3.1)", "xcry_pe", ["xcry_pe.v"], dict(BF16=1, PSUM=46, AW=10)),
+    ("PE FP8 + MXFP4 x2 with block scales (0.3.6, D-010 / D-011)", "xcry_pe", ["xcry_pe.v"], dict(BF16=0, PSUM=46, AW=12, FP4X2=1)),
+    ("PE FP8 + MXFP4 x2, weight scale blocks along K (proposal)", "xcry_pe", ["xcry_pe.v"], dict(BF16=0, PSUM=46, AW=12, FP4X2=2)),
     ("Accumulator port, one column (int->FP32, add)", "xcry_acc_col", ["fp32.v"], dict(W=46)),
     ("STU lane (FP32 multiply-add, registered)", "xcry_stu_lane", ["fp32.v"], {}),
 ]

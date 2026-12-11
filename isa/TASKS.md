@@ -1,4 +1,4 @@
-# K1 / Xcry: remaining tasks after 0.3.4 (11 December 2026)
+# K1 / Xcry: remaining tasks after 0.3.6 (11 December 2026)
 
 ## Done in 0.3.1
 - Decisions 1–3 recorded: STU W = 128, partitions with DMA windows, CVA6 controller.
@@ -23,10 +23,10 @@
 20. **RTL of the tile and chip.** Exists today: PE (xcry_pe.v), 64x64 array (xcry_mx.v), FP32 helper, router (xcry_router.v), co-simulation with xcrysim (cosim.py). Each subtask has three columns: (1) agent work on a prototype that passes co-simulation against xcrysim, (2) what needs Vivado and the Alveo V80, (3) product-level verification by a team (person-weeks, rough industry norm: verification 2–3x the design work).
     | Sub | Work | (1) Agent, prototype | (2) Vivado + V80 | (3) Product, person-weeks |
     |---|---|---|---|---|
-    | 20a | Drain epilogue in MX: scale, colscale, bias, act, OSM, NORM, mask, resid | ~3 h | — | ~8 |
+    | 20a | **Done 0.3.6 (prototype):** rtl/xcry_drain.v. Drain epilogue in MX: scale, colscale, bias, act, OSM, NORM, mask, resid | ~3 h | — | ~8 |
     | 20b | MX control: LDW / SWAP double buffer, MMZ, acc0–7, pipelined MM, drain port | ~2 h | — | ~5 |
-    | 20c | PE per D-010 / D-011: FP8 cell, FP4 x2, hi/lo passes | ~1.5 h | — | ~4 |
-    | 20d | SRAM: 32 banks, 64-byte interleave, arbitration, conflict counter hpm7 | ~2 h | map onto URAM / BRAM, ~2 days | ~6 (foundry memory compiler through the DSP) |
+    | 20c | **Done 0.3.6 (prototype):** xcry_pe.v FP4X2. PE per D-010 / D-011: FP8 cell, FP4 x2, hi/lo passes | ~1.5 h | — | ~4 |
+    | 20d | **Done 0.3.6 (prototype):** rtl/xcry_sram.v. SRAM: 32 banks, 64-byte interleave, arbitration, conflict counter hpm7 | ~2 h | map onto URAM / BRAM, ~2 days | ~6 (foundry memory compiler through the DSP) |
     | 20e | DMA engine: descriptors, 8 windows, GATHER / SCATTER, FP4 scale tables | ~3 h | — | ~8 |
     | 20f | NoC: 6x4 mesh from the router, multicast, credits, 192 B/cycle | ~2 h | — | ~6 |
     | 20g | VPU: 64 lanes, transcendentals, VQUANT, VQRES | ~4 h | — | ~10 |
@@ -40,7 +40,7 @@
 21. **Done:** spec PDF 0.3.2 (isa/pdf/build_v032.py, appendix B; results in isa/pdf/results_v032.json).
 
 ## New from 0.3.3 (11 December 2026)
-22. **Done 0.3.5:** recurrent prefill factor 8.75 = 10.3 x 83,062 / 97,738 (0.3.4 layer with split + shared inverse); D-48 Duo 160 / 72 / 320 at FP8 (above the 144 before D-010), 208 / 88 / 384 with FP4 x2. Was: D-010 costs agents: with the recurrent prefill factor measured at 3 passes (10.3 instead of 8.3) the D-48 Duo serves 136 agents at 8k instead of 144 (64k: 72, tools: 320, unchanged). Recover with task 24 or by sharing the inverse (task 23).
+22. **Corrected 0.3.6 (task 35):** 8.75 was a latency ratio, not throughput; the measured factor is 11.9 at 512 tokens. **Done 0.3.5:** recurrent prefill factor 8.75 = 10.3 x 83,062 / 97,738 (0.3.4 layer with split + shared inverse); D-48 Duo 160 / 72 / 320 at FP8 (above the 144 before D-010), 208 / 88 / 384 with FP4 x2. Was: D-010 costs agents: with the recurrent prefill factor measured at 3 passes (10.3 instead of 8.3) the D-48 Duo serves 136 agents at 8k instead of 144 (64k: 72, tools: 320, unchanged). Recover with task 24 or by sharing the inverse (task 23).
 23. **Done 0.3.4:** layer −15 % (83,062 vs 97,738 cycles at 512 tokens; CHANGES_v0.3.4.md). Was: Split GDN head, share the inverse: on two tiles each tile now repeats K K^T and the inverse, so a head is only 26 % faster and the layer 6 % (95,039 vs 101,440 cycles at 512 tokens). Compute the inverse for alternate chunks on each tile and exchange Tb / Tbg over the NoC.
 24. **DECIDED (D-011):** keep the FP8 + FP4 x2 PE (96.6 µm²) in the area model. Was: Area model: step2 uses 96.6 µm² per PE (FP8 + FP4 x2); the FP8 cell of D-010 synthesises to 75.2 µm², about −36 mm² per die. Update PHYS in step2/revd_22nm.py and the cost per agent (decision: which PE the model assumes).
 25. **Done 0.3.5 (D-012):** adaptive cap: 2,048 tokens only when a round prefill is long or the last step was slow; best of both fixed policies (D-48 Duo 152 / 72 / 320 at factor 10.3). Was: Advice given (not decided): cap by workload, none by default. Fused prefill cap (swarm_sim pf_batch_tokens): 2,048 tokens per pass gives 152 agents at 8k but 264 instead of 320 with tools. Scheduler policy to choose per workload.
@@ -62,10 +62,10 @@
     Total about 13.5 h of agent work. That is a prototype that compiles one Qwen3-Next layer from PyTorch to xcrysim. A product compiler (many models, dynamic shapes, robustness, performance, PyTorch plugin and runtime) needs a team of 4–6 for 9–12 months; the prototype shortens that, it does not replace it.
 
 ## New from 0.3.5 (11 December 2026)
-32. **FP4 activations need an accuracy check.** BASE now has k1_fp4x2 = True (same assumption as the GPU). It holds only if Qwen3-Next GEMM activations quantise to NVFP4 / MXFP4 without a real quality loss. Measure perplexity and agent task scores with FP4 activations; without them the D-48 Duo is 160 / 72 / 320 instead of 208 / 88 / 384.
+32. **FP4 activations need an accuracy check.** BASE now has k1_fp4x2 = True (same assumption as the GPU). It holds only if Qwen3-Next GEMM activations quantise to NVFP4 / MXFP4 without a real quality loss. Measure perplexity and agent task scores with FP4 activations; without them the D-48 Duo is 152 / 72 / 320 instead of 200–208 / 88 / 384 (0.3.6, measured recurrent factor).
 33. **Mixed FP4 weights x FP8 activations (W4A8) runs at the FP8 rate.** It is the common inference format. A cell that does FP4 x FP8 at 2x would cost area; decide only after task 32.
-34. **GQA bank conflicts remain about 9 % of cycles** (133,780 of 1.456 M at 512 tokens, 2,048 context) after the skew pass. The K/V ring needs row-stride padding (banks.assign has it), not only skews.
-35. **The recurrent prefill factor 8.75 is scaled, not measured.** Measure it directly from the agent prefill shape (many short rounds), with split heads and the shared inverse, to replace the ratio.
+34. **Done 0.3.6:** row padding PAD = 64 bytes on K/V, Q and O rows, skews retuned; conflict cycles 158,136 → 101,160 (−36 % against no skew, −24 % against the 0.3.5 skew), cycles −1.3 %. About 7 % of cycles are still conflicts, spread over many unit pairs (task 40). Was: **GQA bank conflicts remain about 9 % of cycles** (133,780 of 1.456 M at 512 tokens, 2,048 context) after the skew pass. The K/V ring needs row-stride padding (banks.assign has it), not only skews.
+35. **Done 0.3.6:** measured on a streamed head as throughput (8 heads on 4 tiles): 13.7 / 11.9 / 11.0 at 256 / 512 / 1,024 tokens, fit 10.16 + 906 / T in swarm_sim (k1_rec_pf_fit). 8.75 was a latency ratio: split + shared inverse shortens one layer but costs more tile-cycles per head (63k vs 43k), so it does not help when agents fill the chip. Was: **The recurrent prefill factor 8.75 is scaled, not measured.** Measure it directly from the agent prefill shape (many short rounds), with split heads and the shared inverse, to replace the ratio.
 36. **Done:** spec PDF 0.3.5 in English (isa/pdf/build_v035.py) and in Serbian (build_v035_sr.py, task 12, decided by Uroš 11 December 2026).
 
 37. **C2C interconnect between chips (Duo, Quad).** Same three columns as 20 and 31: (1) agent prototype, (2) tools and hardware, (3) product, person-weeks. A test chip needs one C2C port; Duo and Quad need the three x8 32G ports of the interconnect report.
@@ -76,17 +76,29 @@
     | 37c | SerDes PHY: bought IP, not designed here. Quote and area are outside items 7 and 8. | — | — | integration is in 37a / 20j |
     Total: (1) about 4 h; (2) about 2 months of a board engineer plus a V80 pair; (3) about 22 person-weeks after the PHY is chosen.
 
+## New from 0.3.6 (11 December 2026)
+38. **FP4 weight scale blocks should run along K. DECISION.** The 0.3.5 memory layout puts the FP4 block scales of a weight block along N (rows of 64 outputs), so the two weights of a cell have two scales. The RTL cell with that layout synthesises to 140.0 µm² (ASAP7), +45 % over the 96.6 µm² of the area model (D-011), about +73 mm² per D-48 die at 22 nm (196,608 PEs). With scale blocks along K (the OCP MX convention, weights stored N x K as in PyTorch), both weights of a cell share one scale and the cell is 96.8 µm², as the model assumes. Change: FP4 weights in N x K layout (MX.LDW with the transposed layout for FP4), xcrysim and xcc to follow. Recommended.
+39. **NVFP4 at 2x in the cell.** The RTL does MXFP4 (power-of-two E8M0 scales, a shift). NVFP4 scales are E4M3, so the cell would multiply scale mantissas as well: more area, not synthesised. VQUANT.NV4 writes NVFP4 activations, so either add VQUANT.MX4 and run MXFP4 at 2x, or synthesise the NVFP4 cell and decide. Depends on task 32 (accuracy) and 38.
+40. **The xcrysim bank model is off in both directions.** Against the cycle model of rtl/xcry_sram.v (round robin per bank, bit-exact with cosim.ref_sram): two streams in lockstep on the same bank sequence cost 1 stall cycle in RTL (the second stream shifts by one cycle and stays clear), xcrysim charges 64; four ports on different strides cost 15 cycles in RTL, xcrysim 6. The bank tuning of tasks 27, 30 and 34 used the xcrysim model, so its gains are estimates. Replace _bank_stall with the per-cycle arbitration of the RTL, then retune BANK_SKEW and PAD (~1.5 h).
+41. **hpm7 definition.** The RTL counts stalled port-cycles (two streams on one bank: 127); xcrysim counts extra cycles of the later order (64). The spec should say which; port-cycles show which unit waits.
+42. **GQA kernel layout overflows SRAM at T = 2,048 prefill tokens on one tile** (address 0x300300), so the factor of task 35 is measured up to 1,024 and extrapolated with the fit. Stream Q / O rows for long prefills.
+43. **Drain epilogue pipeline.** rtl/xcry_drain.v is one combinational row with one register: about 30 FP32 operations deep for GELU or softmax. The product needs a pipeline of ~10–20 stages (xcrysim mx_drain_latency) and a shared exp / reciprocal unit; the area of 64 lanes is not synthesised yet (~1.5 h).
+44. **Agent search stopped at the first failure (fixed in 0.3.6).** swarm_sim.max_ok took the largest passing count, so past the memory limit, where few agents finish, a p95 dip could pass (D-64 Quad 64k showed 704 instead of 280). Now the first failure ends each criterion.
+
 ## Time estimates for the open items (11 December 2026)
 | Item | Work | Estimate |
 |---|---|---|
 | 22, 25, 28, 29, 30 | done in 0.3.5 | — |
 | 37 | C2C, 37a–37c: agent prototype; board ~2 months; product ~22 person-weeks | ~4 h + outside |
-| 34 | GQA stride padding | ~0.5 h |
-| 35 | Measure the recurrent prefill factor directly | ~0.5 h |
+| 34, 35, 20a, 20c, 20d, 44 | done in 0.3.6 | — |
+| 38 | FP4 weights with scale blocks along K: decision, then xcrysim, xcc, test | ~1.5 h |
+| 39 | NVFP4 cell: synthesis, or VQUANT.MX4 | ~1 h |
+| 40, 41 | Cycle bank model in xcrysim, retune skews and padding; hpm7 definition | ~1.5 h |
+| 42 | GQA long prefill layout | ~1 h |
+| 43 | Drain pipeline and area | ~1.5 h |
 | 32 | FP4 activation accuracy: needs a GPU run of Qwen3-Next with NVFP4 activations (outside this container) | ~2 h + GPU |
-| — | Rerun the variant table (step2/revd_22nm.py) with D-010, D-012, FP4 x2 | ~0.3 h |
 | 31 | Compiler, 31a–31i: agent prototype; product 4–6 people, 9–12 months | ~13.5 h |
-| 20 | RTL, 20a–20m: agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~30.5 h + outside |
+| 20 | RTL, 20b, 20e–20m left (20a, 20c, 20d done): agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~24 h + outside |
 | 12 | Serbian translation of the spec | ~2 h |
 | 10 | Business plan: Duo memory size and agent count (EN, SR, RU) | ~1 h |
 | 26, 7, 8, 9, 11 | Need outside input or a product decision | — |
