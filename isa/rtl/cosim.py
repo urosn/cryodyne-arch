@@ -1,7 +1,8 @@
 """Co-simulation of the MX RTL (xcry_mx.v, Icarus Verilog) against xcrysim, Xcry 0.3.2 / 0.3.6.
 
 0.3.6 (task 20c): check_fp4() runs MXFP4 x MXFP4 at twice the FP8 rate (D-011, mx_fp4_x2): a 128 x 64 weight
-block and M x 128 activations in one MX.MMZ, on the D-010 cell (BF16=0, FP4X2=1).
+block (stored N x K, scale blocks along K, D-013) and M x 128 activations in one MX.MMZ, on the D-010 cell
+(BF16=0, FP4X2=2). check_fp4n() keeps the 0.3.5 layout variant (FP4X2=1) against the exact product.
 
 run_rtl() builds and runs the testbench for N x N arrays; check_fp8() and check_bf16() run the same
 MX.LDW / MX.SWAP / MX.MMZ / MX.ST sequence on xcrysim (N = 64) and compare values and the MX.MM
@@ -139,15 +140,16 @@ def run_sim_fp4(W, A):
     M = A.shape[0]
     dt = fp.MXFP4
     src = []
-    for td, base, rows, cols, stride, d_, so in ((0, 0x0, 128, 64, 32, dt, 0x4000), (1, 0x8000, M, 128, 64, dt, 0x8000),
-                                                 (2, 0x20000, M, 64, 256, fp.FP32, 0)):
-        for k, v in (("base", base), ("rows", rows), ("cols", cols), ("stride", stride), ("dt", d_)):
+    # 0.3.6 (D-013): weights stored N x K (layout T), scale blocks along K
+    for td, base, rows, cols, stride, d_, so, lay in ((0, 0x0, 128, 64, 64, dt, 0x4000, 1), (1, 0x8000, M, 128, 64, dt, 0x8000, 0),
+                                                      (2, 0x20000, M, 64, 256, fp.FP32, 0, 0)):
+        for k, v in (("base", base), ("rows", rows), ("cols", cols), ("stride", stride), ("dt", d_), ("layout", lay)):
             src += [f"li t0, {v}", f"TD.SET td{td}, t0, {k}"]
         if so:
             src += [f"li t0, {so}", f"TD.SET td{td}, t0, scaleoff"]
     src += ["MX0.LDW td0", "MX0.SWAP", "MX0.MMZ acc0, td1", "MX0.ST td2, acc0", "FENCE.ACC", "wfi"]
     ch = X.Chip([X.assemble("\n".join("    " + s for s in src) + "\n")], trace=True)
-    for base, x, stride, so in ((0x0, W, 32, 0x4000), (0x8000, A, 64, 0x8000)):
+    for base, x, stride, so in ((0x0, np.ascontiguousarray(W.T), 64, 0x4000), (0x8000, A, 64, 0x8000)):
         e, s = fp.pack_fp4(np.asarray(x, np.float32).reshape(-1), dt)
         rb = x.shape[1] // 2
         for r in range(x.shape[0]):
@@ -199,20 +201,21 @@ def run_rtl_fp4k(W, A, N=64):
     return raw.view(np.float32).reshape(M, N), lat, Wq
 
 
-def check_fp4k(M=64, seed=1, spread=0):
-    """FP4X2=2 against the exact product of the operands as quantized (xcrysim has no FP4 LDW with blocks along K)."""
+def check_fp4n(M=64, seed=1, spread=0):
+    """FP4X2 = 1 (0.3.5 layout, scale blocks along N, not chosen: D-013) against the exact product."""
     W, A = data_fp4(M, seed, spread=spread)
-    r, lat, Wq = run_rtl_fp4k(W, A)
-    ref = A.astype(np.float64) @ Wq.astype(np.float64)
-    return dict(M=M, fp4k=True, spread=spread, rtl_vs_exact=float(np.max(np.abs(r - ref)) / np.max(np.abs(ref))),
+    r, lat = run_rtl_fp4(W, A)
+    ref = A.astype(np.float64) @ W.astype(np.float64)
+    return dict(M=M, fp4n=True, spread=spread, rtl_vs_exact=float(np.max(np.abs(r - ref)) / np.max(np.abs(ref))),
                 rtl_latency=lat)
 
 
 def check_fp4(M=64, seed=1, spread=0):
+    """D-013 cell (FP4X2 = 2, scale blocks along K) against xcrysim with FP4 weights in layout T."""
     W, A = data_fp4(M, seed, spread=spread)
-    r, lat = run_rtl_fp4(W, A)
+    r, lat, Wq = run_rtl_fp4k(W, A)
     s, dur = run_sim_fp4(W, A)
-    ref = A.astype(np.float64) @ W.astype(np.float64)
+    ref = A.astype(np.float64) @ Wq.astype(np.float64)
     return dict(M=M, fp4=True, spread=spread, rtl_vs_sim=float(np.max(np.abs(r - s)) / np.max(np.abs(s))),
                 rtl_vs_exact=float(np.max(np.abs(r - ref)) / np.max(np.abs(ref))),
                 sim_vs_exact=float(np.max(np.abs(s - ref)) / np.max(np.abs(ref))),
@@ -224,7 +227,7 @@ if __name__ == "__main__":
         print(check(M, b))
     for M, sp in ((64, 0), (200, 4)):
         print(check_fp4(M, spread=sp))
-        print(check_fp4k(M, spread=sp))
+        print(check_fp4n(M, spread=sp))
 
 
 # ---------------- 0.3.6 (task 20a): drain epilogue (MX.ST with MX.CFG) against xcrysim

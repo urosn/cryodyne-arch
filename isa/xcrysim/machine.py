@@ -147,13 +147,15 @@ class Memory:
         if R == 0 or C == 0:
             return np.zeros((R, C), np.float32)
         if fp.is_packed(d.dt):
-            if d.T:
-                raise SimError("FP4 ne podrzava raspored T")
-            rb = C // 2
-            e = b"".join(bytes(buf[off + r * d.stride: off + r * d.stride + rb]) for r in range(R))
+            # 0.3.6 (D-013): layout T stores the block transposed (C rows of R codes), so the scale blocks run
+            # along R; an FP4 weight block for MX.LDW is K x 64 stored as 64 rows of K (N x K, blocks along K)
+            outer, inner = (C, R) if d.T else (R, C)
+            rb = inner // 2
+            e = b"".join(bytes(buf[off + r * d.stride: off + r * d.stride + rb]) for r in range(outer))
             ns = R * C // fp.BLOCK[d.dt]
             s = bytes(buf[off + d.scaleoff: off + d.scaleoff + ns])
-            return fp.unpack_fp4(e, s, R * C, d.dt).reshape(R, C)
+            a = fp.unpack_fp4(e, s, R * C, d.dt).reshape(outer, inner)
+            return a.T.copy() if d.T else a
         eb = int(fp.elem_bytes(d.dt))
         outer, inner = (C, R) if d.T else (R, C)
         rows = [fp.from_bytes(buf[off + i * d.stride: off + i * d.stride + inner * eb], d.dt, inner) for i in range(outer)]
@@ -166,9 +168,10 @@ class Memory:
         if d.rows == 0 or d.cols == 0:
             return
         if fp.is_packed(d.dt):
-            e, s = fp.pack_fp4(arr.reshape(-1), d.dt)
-            rb = d.cols // 2
-            for r in range(d.rows):
+            st = arr.T if d.T else arr                  # 0.3.6 (D-013): T stores the transpose, blocks along rows
+            e, s = fp.pack_fp4(np.ascontiguousarray(st).reshape(-1), d.dt)
+            rb = st.shape[1] // 2
+            for r in range(st.shape[0]):
                 buf[off + r * d.stride: off + r * d.stride + rb] = e[r * rb:(r + 1) * rb]
             buf[off + d.scaleoff: off + d.scaleoff + len(s)] = s
             return
@@ -611,6 +614,9 @@ class Chip:
             d = S["rs1"]
             # 0.3.5 (task 28, D-011): an FP4 cell holds two weights, so an FP4 block may be 128 x 64
             kmax = 128 if (self.T.get("mx_fp4_x2", True) and fp.is_packed(d.dt)) else 64
+            # 0.3.6 (D-013): FP4 weight scale blocks run along K, so the block is stored N x K (layout T)
+            if fp.is_packed(d.dt) and self.T.get("mx_fp4_kblocks", True) and not d.T:
+                raise SimError(f"{o}: FP4 tezine idu u rasporedu T (N x K, blokovi skala duz K, D-013)")
             if d.rows > kmax or d.cols > 64:
                 raise SimError(f"{o}: blok tezina je najvise {kmax}x64, dobijeno {d.rows}x{d.cols}")
             W = np.zeros((128, 64), np.float32)

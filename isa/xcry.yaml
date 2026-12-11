@@ -160,6 +160,7 @@ timing:
   core_cpi: 1
   issue_queue_depth: 8
   mx_ldw_cycles: 64            # 64 reda tezina
+  mx_fp4_kblocks: true        # 0.3.6 (D-013): FP4 weights for MX.LDW in layout T (N x K), scale blocks along K
   mx_fp4_x2: true             # 0.3.5 (task 28, D-011): FP4 x FP4 at twice the FP8 rate (K <= 128 per MX.MM, 128 x 64 FP4 weight block)
   mx_16bit_ldw_loads: 2        # 0.3.3 (D-010): a BF16 / FP16 weight block loads as FP8 hi and lo
   bank_model: true             # 0.3.3: charge SRAM bank conflicts (32 banks, 64-byte interleave); counter xcry_hpm7
