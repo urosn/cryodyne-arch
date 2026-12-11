@@ -112,6 +112,16 @@ na 66 % iskorišćenja, a MoE i dekodiranje bi bili oko 2,3 puta sporiji (`isa/C
 *Posledice:* širi ruteri i žice; površinu treba proceniti sintezom i dodati u model površine.
 Odlučio Uroš na predlog.
 
+**D-010 · 11. dec 2026 · Bez BF16 u ćeliji sistoličkog niza; BF16/FP16 kao FP8 hi/lo u 3 prolaza**
+Ćelija oba niza računa samo FP8 (i FP4). Operandi BF16/FP16 dele se na FP8 hi i lo deo sa skalom po tenzoru, a
+proizvod se računa u 3 prolaza (hi·hi + hi·lo + lo·hi) sa FP32 akumulacijom (`mx_16bit_passes: 3`, ranije 2).
+*Zašto:* model preciznosti `isa/xcc/precision.py` (GDN prefill, 256 tokena): hi/lo daje 0,30 % greške izlaza
+prema 0,55 % za BF16 u svim nizovima i 9,9 % za BF16 samo u MX1; BF16 u ćeliji košta +36 % površine PE,
+oko 46 mm² po čipu na 22 nm (sinteza, ASAP7).
+*Posledice:* rekurentni prefill ~+35 % taktova po glavi, attention prefill ~+30 %, ceo prefill modela oko +2 %.
+ISA treba režim MX.ST „residual“ (upis fp8(Y·s − fp8(Y·s))) i podelu BF16 ulaza na VPU-u: stavka za 0.3.3.
+Odlučio Uroš na predlog (opcija C).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?

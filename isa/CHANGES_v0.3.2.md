@@ -144,3 +144,22 @@ Uroš took the recommendation. `xcry.yaml`: `noc_bytes_per_cycle` 64 → 192, `m
 64 → 192. With `noc_model: mesh` the chip now reaches 1,199 of 1,213 B/cycle from LPDDR5X. The ideal
 model also charges chip-link bandwidth and latency for transfers to another chip (it used the NoC rate).
 Recorded in `DECISIONS.md` as D-009. Router and wire area are not yet in the area model.
+
+## Decision D-010 (11 December 2026): no BF16 in the array cell
+
+Uroš chose option C. The cell stays FP8 (and FP4); BF16/FP16 operands are split into FP8 hi and lo
+parts with per-tensor scales and run in 3 passes (hi·hi + hi·lo + lo·hi). `xcry.yaml`:
+`mx_16bit_passes` 2 → 3. Precision model `xcc/precision.py` (GDN chunked prefill, 256 tokens):
+
+| Option | Output error | State error |
+|---|---|---|
+| A. BF16 in both arrays (0.3.1) | 0.55 % | 0.44 % |
+| B. BF16 only in MX1 | 9.9 % | 4.7 % |
+| **C. FP8 hi/lo, 3 passes (chosen)** | **0.30 %** | **0.32 %** |
+| FP8 with per-tensor scale only | 9.8 % | 8.7 % |
+
+Cost: recurrent prefill ~+35 % cycles per head (65 → 88 at 512 tokens, untuned), attention prefill
+~+30 %; whole-model prefill ~+2 % (MoE dominates). Saves ~46 mm² per chip on 22 nm. One test
+threshold in `tests/test_v031.py` moved from 100 to 120 cycles per token. Follow-up for 0.3.3: MX.ST
+residual mode, BF16 split on the VPU, and the second weight load (hi, lo) in the simulator timing.
+Recorded in `DECISIONS.md` as D-010.
