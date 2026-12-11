@@ -342,8 +342,8 @@ module xcry_drain #(parameter N = 64) (
     xcry_fadd_rn g6 (.a(32'h3F800000), .b(eu), .y(den));
     xcry_recip g7 (.x(den), .y(rd));
     xcry_fmul_rn g8 (.a(v5), .b(rd), .y(ya));
-    wire big = !nu[31] && nu[30:23] >= 8'd134;                   // e^-u overflows: result 0 (x very negative)
-    wire [31:0] v6 = act == 2'd3 ? (v5[31] ? 32'd0 : v5) : act == 2'd0 ? v5 : (big ? 32'd0 : ya);
+    wire big = !nu[31] && nu[30:0] >= 31'h42B00000;              // 0.3.7: e^-u overflows FP32 past 88: result 0
+    wire [31:0] v6 = act == 2'd3 ? (v5[31] ? 32'd0 : v5) : act == 2'd0 ? v5 : (big ? {v5[31], 31'd0} : ya);   // 0.3.7: -0 for x << 0, as xcrysim
     wire [31:0] hq, hv, lo, oq, ov;
     xcry_cvt ch (.x(v6), .dt(odt), .q(hq), .v(hv));
     xcry_fadd_rn rs (.a(v6), .b({~hv[31], hv[30:0]}), .y(lo));
