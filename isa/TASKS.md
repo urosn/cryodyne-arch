@@ -1,4 +1,4 @@
-# K1 / Xcry: remaining tasks after 0.3.7 (11 December 2026)
+# K1 / Xcry: remaining tasks after 0.3.8 (11 December 2026)
 
 ## Done in 0.3.1
 - Decisions 1–3 recorded: STU W = 128, partitions with DMA windows, CVA6 controller.
@@ -87,9 +87,14 @@
 
 ## New from 0.3.7 (11 December 2026)
 45. **DECIDED (D-015), done 0.3.7:** basic lane per column (BF16 multipliers) + exp / 1/x shared by 16 lanes per array; ~40 mm² per D-48 die, now in the area model (epi). Was: **Drain epilogue area. DECISION.** The epilogue of 0.3.x (scale, bias, colscale, row scale, convert, resid, plus online softmax, NORM, SiLU, GELU per lane) is ~141 mm² per D-48 die at 22 nm with every unit in all 3,072 lanes; the area model counts 41 mm² for all tile logic besides the arrays (tile_overhead 0.25). Options: (a) basic lane (scale, bias, colscale, row scale, convert, resid: ~30 mm²) plus exp / reciprocal shared by 16 lanes per array, 4 cycles per row only for softmax and activation rows (~28 mm²): ~58 mm²; (b) basic lane only, softmax and activations on the VPU (~30 mm², VPU load grows); (c) BF16-precision multipliers in the epilogue (outputs are FP8 / BF16), roughly half the multiplier area. Recommended: (a) with (c), then put the result in the area model.
-46. **xcc: NVFP4 → MXFP4 conversion pass (follows D-014).** Weights converted offline, activations through VQUANT.MX4; part of 31f (~0.5 h).
-48. **Epilogue timing of D-015 in xcrysim and RTL.** Rows with rowop 1/2 or act 1/2 take 4 cycles in the drain (16 shared lanes); xcrysim MX.ST still charges 1 per row. Add it, rerun attention and GDN, and give it to the RTL thread for 20a / 20b (~1 h).
-47. **Bank model residual.** The per-cycle model gives existing orders priority and charges an overtaken cycle to the new order; per-case error is still up to ±10 cycles on random streams. Good enough for tuning; the RTL of the tile (20b) will be the reference.
+46. **Done 0.3.8:** xcc/fp4.py (nv4_to_mx4, pack_weight for N x K). Weight error on a Gaussian tensor with outlier channels: NVFP4 9.9 %, MXFP4 from BF16 14.2 %, NVFP4 converted to MXFP4 15.8 % (task 65). Was: **xcc: NVFP4 → MXFP4 conversion pass (follows D-014).** Weights converted offline, activations through VQUANT.MX4; part of 31f (~0.5 h).
+48. **Done 0.3.8:** epi_shared_cycles in xcrysim. 4 cycles per slow row: attention prefill +17 %, GQA +16 %, GDN 0, GEMM with SiLU −4 % utilisation at K = 2,048 (−16 % at K = 256); agents D-48 Duo 192 / 80 / 384, D-64 Duo 256 / 112 / 544. 2 cycles: attention +5 %, D-48 unchanged. Lane count: task 66. Was: **Epilogue timing of D-015 in xcrysim and RTL.** Rows with rowop 1/2 or act 1/2 take 4 cycles in the drain (16 shared lanes); xcrysim MX.ST still charges 1 per row. Add it, rerun attention and GDN, and give it to the RTL thread for 20a / 20b (~1 h).
+47. **Done 0.3.8 (analysis):** on 300 random stream sets the per-cycle model is unbiased (2,058 vs 2,053 stall cycles, mean error +0.02), p95 |error| 9 cycles, max 46, correlation 0.84 with the RTL. Kept as is; the tile RTL (20b) replaces it as reference. Was: **Bank model residual.** The per-cycle model gives existing orders priority and charges an overtaken cycle to the new order; per-case error is still up to ±10 cycles on random streams. Good enough for tuning; the RTL of the tile (20b) will be the reference.
+
+## New from 0.3.8 (11 December 2026)
+65. **MXFP4 weights lose accuracy against NVFP4.** On a Gaussian weight tensor with outlier channels the relative error is 14.2 % for MXFP4 (from BF16) against 9.9 % for NVFP4; converting an NVFP4 checkpoint gives 15.8 %. Prefer BF16 checkpoints as the source. Task 32 must measure the model with MXFP4 weights and activations; if the loss is too large, revisit D-014 (an NVFP4 cell is +50–60 % PE area).
+66. **DECIDED (D-016), done 0.3.8:** 32 shared lanes, 2 cycles per slow row, ~67 mm² per D-48 die; k1_attn_eff 0.80 → 0.76. Was: **Shared exp / 1/x lanes per array (D-015). DECISION.** 16 lanes (4 cycles per slow row, ~40 mm²) or 32 lanes (2 cycles, ~67 mm² per D-48 die). See task 48 for the cost in time and agents.
+67. **Redo the 14 nm per-watt analysis (PR 8, step2/node14_levers.py) with the 0.3.7 / 0.3.8 numbers.** It fixes the recurrent factor at 10.3 (D-010, 0.3.3) and has no epilogue area; rerun with factor fit 10.07 + 966 / T, epi of D-016 and k1_attn_eff 0.76.
 
 ## New from the RTL prototype, stage 1 (20b, 20e–20h; 11 December 2026)
 Co-simulation of every unit against xcrysim: rtl/cosim_units.py, results in rtl/results/cosim_units_stage1.md. Numbers 50–64 follow the 0.3.7 list (45–48); 49 is left free.
@@ -118,8 +123,8 @@ Co-simulation of every unit against xcrysim: rtl/cosim_units.py, results in rtl/
 | 34, 35, 38, 20a, 20c, 20d, 44 | done in 0.3.6 | — |
 | 39–43 | done in 0.3.7 | — |
 | 45 | done (D-015) | — |
-| 48 | Epilogue timing of D-015 in xcrysim | ~1 h |
-| 46 | xcc NVFP4 → MXFP4 pass | ~0.5 h |
+| 46, 47, 48 | done in 0.3.8 | — |
+| 67 | 14 nm per-watt rerun with 0.3.8 numbers | ~1 h |
 | 32 | FP4 activation accuracy: needs a GPU run of Qwen3-Next with NVFP4 activations (outside this container) | ~2 h + GPU |
 | 31 | Compiler, 31a–31i: agent prototype; product 4–6 people, 9–12 months | ~13.5 h |
 | 20 | RTL, 20i–20m left (20a–20h done): agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~11 h + outside |

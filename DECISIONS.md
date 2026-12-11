@@ -171,6 +171,14 @@ BF16, bias i resid sa FP32 sabiračem, i konverziju u FP8 / BF16. exp i 1/x (onl
 Redovi sa softmax-om ili aktivacijom u epilogu traju 4 takta umesto 1 (xcrysim: stavka 48). RTL (20a/20b) prati.
 Odlučio Uroš na predlog (stavka 45).
 
+**D-016 · 11. dec 2026 · Epilog: 32 deljene exp / 1/x trake po nizu (2 takta po redu)**
+Dopuna D-015: exp i 1/x deli 32 od 64 traka, pa red sa online softmax-om, NORM-om, SiLU ili GELU traje 2 takta u
+pražnjenju (`epi_shared_cycles: 2`).
+*Zašto:* sa 16 traka (4 takta) attention prefill je sporiji 17 %, GQA 16 %, a D-48 Duo pada sa 200 / 88 / 384 na
+192 / 80 / 384 agenata (D-64 Duo 272 / 128 → 256 / 112). Sa 32 trake: +5 %, D-48 Duo ostaje 200 / 88 / 384.
+*Posledice:* epilog ~67 mm² po čipu D-48 (162.500 µm² ASAP7 po nizu); u modelu agenata efikasnost atencije
+K1 0,80 → 0,76 (merenje +5 %). Odlučio Uroš na predlog (stavka 66).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
