@@ -1,0 +1,60 @@
+14	instrukcija\n(46 u nacrtu 0.2)
+15	isa/xcry.yaml (verzija 0.3.5) u github.com/urosn/cryodyne-arch
+16	bit po bit isto
+17	9.3 Gated DeltaNet, 1 token (dekodiranje), W = 128
+18	9.3 Gated DeltaNet, 16 tokena, W = 128
+19	{gd[(16, 128)][0] / 16:.0f} takt./token (STU)
+20	{pfp['per_token']:.0f} takt./token (nizovi)
+21	bit po bit isto
+22	težine (OCP MX)
+23	32 × 32 bita
+24	32 × 32 bita
+25	32 × 2048 bita (64 × FP32)
+26	7 bita
+27	8 × 128 bita
+28	16 × 8 bita
+31	base (40 bita)
+33	bit 0 = T (element (r, c) na base + c·stride + r·size); bitovi 3:1 rezervisani
+34	0.3: [4:0] polje, [7:5] čip, [15:8] NTILES; samo za čitanje
+35	6.1 Deskriptori (sinhrono, 1 takt)
+36	td[rd].base += x[rs1] (40 bita)
+37	0.3, novo: acc[r, :] *= stat[r].alpha; M + 8 taktova
+38	svih 64 traka
+39	kao u 0.2
+41	0x01_0000_0000 + polje × 0x0100_0000
+42	0x02_0000_0000 + čip × 0x2000_0000 + polje × 0x0100_0000
+43	8 čipova × 32 polja
+44	0x90_0000_0000 + čip × 0x10_0000_0000
+45	kao NOC_ERR
+48	STU TF/čip
+49	kontekst 8k
+50	kontekst 64k
+53	… sa FP4 brzinom FP8
+54	ISA 0.2 STU, 64 trake (kako je nacrtano)
+55	ISA 0.2 STU, 128 traka
+56	ISA 0.2 STU, 256 traka
+57	{W * 24 * area_lane:.0f} mm² ({W * 24 * area_lane / 384 * 100:.1f} % od 384 mm²)
+58	ISA 0.2, 64 trake
+59	kontekst 8k
+60	nema
+61	nema
+62	bit po bit isto
+63	izmereno; testovi
+64	16 traka
+65	procena
+66	izmereno: prefill 112 → 66 taktova/token
+67	samo FP8; FP32 operandi
+68	<b>0.3.2: odeljak 8 sa Chip(traps=True); watchdog; Chip.recover / restart</b>
+69	0.3.1 (pločice, MMZ, protočno)
+73	{T_} tokena, d = {d}
+79	1 polje (B/takt)
+80	24 polja (B/takt)
+81	xcrysim MM (taktovi)
+82	bit po bit tačno
+83	3 prolaza, FP32 izlaz
+84	512 tokena
+85	1.024 tokena
+86	512 tokena
+87	GQA, kontekst 2.048, 2 polja (0.3.5)
+6	MX0 · težine
+10	MX0 · težine

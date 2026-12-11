@@ -1,0 +1,93 @@
+4	<b>{self.title}</b><br/>Odlučeno 11. decembra 2026: {self.default}
+14	MX0 · port za pražnjenje
+15	Primer 9.1, vreme i program nacrta 0.2: {n0(tot)} taktova
+16	Slika 6.
+17	Primer 9.1 u xcrysim-u, ista razmera. Crveno MX0.MM, crno MX0.ST. Nacrt 0.3: {n0(R['mm03']['cycles'])} taktova; upis se prazni dok sledeći blok računa.
+18	Primer 9.1, nacrt 0.3 (protočni niz, dva akumulatora): {n0(R['mm03']['cycles'])} taktova
+19	Slika 8.
+20	Primer 9.2, nacrt 0.3: {n0(R['at03']['cycles'])} taktova (nacrt 0.2: {n0(R['at02']['cycles'])}). Softmax radi u portu za pražnjenje; VPU miruje.
+21	Primer 9.2: korak attention-a pri dekodiranju sa spojenim online softmax-om
+22	Skup instrukcija, nacrt 0.3.5
+23	Nacrt 0.3.5
+24	Poverljivo
+27	Skup instrukcija familije čipova K1
+29	Nacrt 0.3.5 · model izvršavanja, kodiranje, memorijski model, izuzeci, veza sa domaćinom, više čipova, primeri, merenja, prvi RTL i FP4 dvostrukom brzinom FP8
+31	iskorišćenje niza, pr. 9.1\n(53 % u nacrtu 0.2)
+32	brži korak attention-a\npri dekodiranju, pr. 9.2
+33	propusnog opsega LPDDR5X stiže\ndo polja ({R32['noc'][1]['all24'] / 1213 * 100:.0f} % u 0.3.1), B.4
+34	Dokument
+35	Nacrt 0.3.5 · 11. decembar 2026 · zamenjuje nacrte od 0.3.4 do 0.3 od 10–11. decembra 2026 i nacrt 0.2 od 9. decembra 2026. Srpski prevod; izvorni tekst je engleski.
+36	Čip
+37	K1-22rD-48 (D-48): familija K1, 22 nm, revizija D, 48 sistoličkih nizova u 24 polja. Broj polja je sada parametar NTILES; varijanta na 14 nm ima 32 polja.
+38	Izvor istine
+39	Provera
+40	simulator xcrysim, 77 testova, 8 primera programa i generisani operatori (GEMM, prefill Gated DeltaNet-a po delovima i ceo sloj, prefill attention-a, MLIR spuštanje), sve upoređeno sa NumPy-jem; RTL MX niza kosimuliran prema xcrysim-u
+41	Status
+42	Predlog arhitekture. Brojevi taktova dolaze iz procenjenog vremenskog modela simulatora, ne iz RTL-a ni silicijuma. Površine su procene do sinteze.
+43	Sažetak
+44	Nacrt 0.3 zatvara praznine nađene u pregledu nacrta 0.2. Menja skup instrukcija tamo gde je simulator pokazao izgubljene performanse, specificira sve što RTL timu treba a što je nacrt 0.2 ostavio otvorenim, dodaje adresiranje između čipova i usklađuje model performansi sa ISA-om. Tri izbora koja menjaju cenu ili obim proizvoda odlučena su 11. decembra 2026. Nacrt 0.3.1 dodaje prefill rekurentnih slojeva po delovima, simuliran od početka do kraja, i četiri mala dodatka nizu koja su mu trebala.
+45	Primer (xcrysim)
+46	Nacrt 0.2
+47	Nacrt 0.3.1
+48	Promena
+49	Rezultat prema referenci
+50	9.1 množenje matrica 256×256 · 256×128
+51	bit po bit isto kao NumPy
+52	9.2 korak attention-a pri dekodiranju, kontekst 256
+53	bit po bit isto kao referenca istog postupka
+54	stanje posle FP16 2,5·10<super>−4</super>
+55	A. GDN prefill, 512 tokena, jedna glava
+56	GEMM 256×1024×2048 iz xcc-a, 1 polje, oba niza
+57	<b>Šta se promenilo, u po jednom redu.</b>
+58	<b>Protočni niz.</b> MX.MM oslobađa ulaz niza posle M taktova; uzastopni MX.MM više ne čekaju pražnjenje. MX.ST i novi MX.RSCALE koriste zaseban port akumulatora sa hardverskom blokadom po akumulatoru.
+59	<b>Softmax u epilogu niza.</b> MX.ST računa online softmax (maksimum reda, exp, zbir reda, faktor preskaliranja) dok prazni; MX.RSCALE preskalira izlazni akumulator. Attention pri dekodiranju više ne dodiruje VPU.
+60	<b>STU.GDN.</b> Jedna asinhrona instrukcija obrađuje T tokena Gated DeltaNet-a u jednom prolazu kroz redove stanja, čita i piše stanje jednom, sa 3 množenja-sabiranja po elementu i tokenu umesto 4 i dva prolaza za čitanje i upis.
+61	<b>VPU sa 64 trake</b>, sa poređenjem, izborom, arg-max-om i spajanjem top-16 za MoE rutere; VSETVL postavlja dužinu vektora.
+62	<b>Specificirano za RTL:</b> redosled memorije između polja i LPDDR-a, ponašanje pri trci, izuzeci, watchdog, NoC i memorijski kontroleri, semantika barijere, mapa registara BAR0, reset i pokretanje, memorija instrukcija, debug i brojači, pravila za NaN i subnormalne brojeve, skale po kanalu, prefill po delovima, parametar NTILES, scale_off i broj kod GATHER-a.
+63	<b>Više čipova:</b> 40-bitne adrese sada dosežu polja i LPDDR do 8 čipova; udaljeni semafori i slanja prelaze vezu između čipova.
+64	<b>Model usklađen sa ISA-om:</b> propusnost STU-a iz simulatora umesto TF/8, FP4 brzinom FP8, i varijante D-48 sada idu K1 putanjom modela. Duo sa STU širine 128 opslužuje {a031['8k']} agenata pri kontekstu 8k.
+65	<b>0.3.1: prefill po delovima na nizovima.</b> Akumulatori adresirani u pločicama od 64 reda, MX.MMZ (množi i prepiši), trougaona maska u epilogu i BF16 operandi upola brzine FP8. Sa njima prefill Gated DeltaNet-a radi na oba niza sa {pfp['per_token']:.0f} taktova po tokenu i glavi, {pfp['err_o'] * 100:.2f} % od tačne rekurencije.
+66	<b>0.3.2: izmereno i izgrađeno (dodatak B).</b> 32 semafora; izuzeci, watchdog, oporavak, DMA prozori i veze između čipova iz odeljaka 8 i 10 sada rade u simulatoru, sa modelom zagušenja NoC-a i LPDDR5X. Veze NoC-a i portovi kontrolera prošireni su na 192 bajta po taktu (odluka D-009). Ceo sloj Gated DeltaNet-a doveden iz LPDDR5X, prefill attention-a, ceo sloj Qwen3-Next, raspodela banaka i MLIR spuštanje; površine iz sinteze; RTL MX niza, bit po bit tačan prema simulatoru u FP8. Odluka D-010: ćelija niza ostaje FP8; BF16 i FP16 operandi idu kao FP8 visoki i niski deo u tri prolaza, tačnije od BF16 u ćeliji i bez njegove površine.
+67	<b>0.3.3–0.3.5 (dodatak C).</b> FP8 hi/lo putanja (VQRES, rezidualni režim MX.ST, drugo učitavanje težina); GDN glava podeljena na dva polja koja dele njenu inverziju preko NOC.MCAST, sa kreditima za prijemne slotove (sloj −15 %); raspored banaka za sve kernele; FP4 × FP4 dvostrukom brzinom FP8 (D-011) i prilagodljivo ograničenje prefill-a (D-012). D-48 Duo sada u modelu opslužuje 208 / 88 / 384 agenata (8k / 64k / alati), ako FP4 aktivacije zadrže tačnost.
+68	<b>Odluke</b> (odeljak 13, donete 11. decembra 2026): STU širine 128 MAC traka po polju; čip za više korisnika sa particijama i DMA prozorima po polju; poseban kontroler CVA6 upravlja čipom. Dve stavke čekaju spoljne podatke: SerDes IP na Samsung 14 nm i površina SerDes-a pored LPDDR5X. 0.3.2 dodaje D-009 (NoC 192 bajta po taktu) i D-010 (bez BF16 u ćeliji niza; 16-bitni operandi u tri FP8 prolaza, dodatak B.6). 0.3.4 dodaje D-011 (model površine zadržava ćeliju FP8 + FP4 × 2), a 0.3.5 D-012 (prilagodljivo ograničenje prefill-a), dodatak C.
+69	<b>Kako čitati.</b> Odeljci 1–6 opisuju mašinu i instrukcije, 7 memoriju, 8 izuzetke i oporavak, 9 vezu sa domaćinom i upravljanje čipom, 10 više čipova, 11 primere, 12 model performansi, 13 odluke, 14 kompajler, 15 dnevnik odluka, 16 simulator, 17 dnevnik promena; dodatak A prefill po delovima, B merenja nacrta 0.3.2, C nacrte 0.3.3 do 0.3.5. Svaka tvrdnja o brzini kaže da li je izmerena u simulatoru, izračunata modelom ili procenjena.
+70	Uvod
+71	Ovaj nacrt definiše programski model familije čipova K1: šta softver vidi i kojim instrukcijama upravlja svakim delom čipa. Referentni čip je K1-22rD-48 (skraćeno D-48): familija K1, 22 nm, revizija D, 48 sistoličkih nizova. Nacrt 0.3 broj polja čini parametrom, NTILES, tako da isti ISA pokriva čip od 24 polja na 22 nm i čip od 32 polja planiran za 14 nm. Svako polje ima dva sistolička niza 64×64; na 0,9 GHz čip od 24 polja daje oko 354 TFLOPS u FP8.
+72	ISA ima tri nivoa, svaki sa svojim čitaocem:
+73	<b>Red komandi domaćina.</b> Domaćin šalje opise posla preko PCIe 4.0 x16: pokretanja kernela, prenose, događaje. Koristi ga drajver.
+74	<b>ISA jezgra polja.</b> Svako polje ima malo RISC-V upravljačko jezgro (RV32IMAF + Zicsr) sa proširenjem Xcry, preko kog jezgro izdaje naloge jedinicama akceleratora. Koristi ga kompajler.
+75	<b>Mikroarhitekturne jedinice.</b> Sistolički nizovi (MXU), vektorska jedinica (VPU), jedinica stanja (STU) i DMA. Softver ih vidi samo kroz Xcry instrukcije i njihove statusne registre.
+76	Tri principa određuju sve ostalo:
+77	<b>Eksplicitna memorija.</b> Nema keša podataka; scratchpad SRAM koji softver raspoređuje. Nema promašaja keša, vreme je predvidljivo.
+78	<b>Asinhrono prepuštanje.</b> Jezgro izda nalog i ide dalje; čeka samo u eksplicitnoj tački sinhronizacije (obrazac jezgra PULP Snitch, planiranog kao osnova).
+79	<b>Determinističan tok.</b> Isti program nad istim podacima daje isti redosled operacija i isti rezultat, bit po bit.
+80	<b>Status.</b> Nacrt 0.3.5, proveren u simulatoru. isa/xcry.yaml je i dalje jedini izvor: asembler, simulator i referenca instrukcija generišu se iz njega. Osam primera programa (četiri iz nacrta 0.2 i njihove verzije 0.3), generisani operatori i 77 testova prolaze. Kodovi i kašnjenja su predlog; vremenski model je procena.
+81	<b>Kompatibilnost sa nacrtom 0.2.</b> Svaki program nacrta 0.2 i dalje se asemblira i radi. Dve stvari se razlikuju: VPU sada ima 64 trake i posle reseta dužinu vektora 64, pa program pisan za 16 traka počinje sa {mn('VSETVL')} (primeru 9.2 trebaju dve instrukcije više); polje deskriptora scale_off sada ima 24 bita, sa znakom. Vremenski model nacrta 0.2 može se izabrati u simulatoru (timing mx_pipelined: false) i daje svaki broj nacrta 0.2.
+82	Model izvršavanja
+83	D-48 je mreža od NTILES istih polja. Svako polje izvršava svoj program na svom RISC-V jezgru nad svojom memorijom, a polja razmenjuju podatke preko mreže na čipu (NoC). U nacrtu 0.3 nijedno polje nije posebno: komande domaćina čita kontroler čipa (odluka 3), a ne neko od polja.
+84	Slika 1.
+85	Čip i jedno polje. Jezgro samo izdaje naloge; jedinice računaju.
+86	Šta radi svaka jedinica:
+87	<b>Sistolički nizovi (MX0, MX1).</b> Dva niza 64×64, svaki 7,37 TFLOPS u FP8 na 0,9 GHz. Projekcije, FFN, MoE eksperti i attention. Svaki niz ima ulaznu stranu (težine, aktivacije) i stranu pražnjenja (port akumulatora sa epilogom).
+88	<b>Vektorska jedinica (VPU).</b> 64 FP32 trake u registrima od 2048 bita: norme, kvantizacija, rad po elementima, ruteri (top-k), maske. Softmax attention-a prešao je u epilog niza.
+89	<b>Jedinica stanja (STU).</b> Ažurira stanje rekurentnih slojeva. STU.GDN je asinhrona i dovodi stanje iz SRAM-a; sinhrone instrukcije nacrta 0.2 ostaju za Mamba-2.
+90	<b>DMA.</b> Prenosi pravougaone blokove između LPDDR5X, lokalnog SRAM-a, drugih polja i drugih čipova; sakuplja straničeni KV keš.
+91	<b>Kako teče jedan nalog.</b> Jezgro upiše deskriptor tenzora i izda DMA nalog koji na kraju javlja semafor, recimo sem1. Zatim izda MX nalog sa w=1, koji počinje tek kada je sem1 veći od nule. Jezgro ide dalje i čeka samo gde mu rezultat zaista treba (SEM.WAIT).
+92	Slika 2.
+93	Jedan nalog: DMA javlja sem1, MX0.MM ga čeka u svom redu, a jezgro ide dalje.
+94	<b>Redovi u nacrtu 0.3.</b> Svako polje ima pet redova koji rade po redosledu: DMA, STU, i za svaki niz red računanja (MX.LDW, MX.SWAP, MX.MM, MX.ZERO) i red pražnjenja (MX.CFG, MX.ST, MX.RSCALE). Nalozi u jednom redu počinju redom izdavanja. Između reda računanja i reda pražnjenja jednog niza, tabela stanja po akumulatoru čuva redosled programa: MX.ST ili MX.RSCALE na acc<i>a</i> čeka svaki raniji MX.MM na acc<i>a</i>, a MX.MM ili MX.ZERO na acc<i>a</i> čeka svaki raniji MX.ST ili MX.RSCALE na acc<i>a</i>. MX.MM posle MX.MM na istom akumulatoru teče bez čekanja. Ništa drugo osim semafora ne uređuje različite redove.
+95	Paralelizam ima tri nivoa: polja rade istovremeno; u polju se jedinice preklapaju; u nizu 4.096 ćelija množi u istom taktu. Kompajler deli model na polja; ISA mu daje alate da svaki nivo drži zauzetim.
+96	Tipovi podataka i aritmetika
+97	Nizovi množe FP8 i 4-bitne formate sa skalom po bloku i uvek sabiraju u FP32. VPU i STU računaju u FP32. Ostali formati se samo čitaju i pišu; VLD, VST, STU.GDN i MX epilog konvertuju usput. Svaki tip ima 4-bitni kod (polje dt deskriptora).
+98	Tip
+99	Bitovi
+100	Raspored
+101	Upotreba
+102	rekurentno stanje u SRAM-u i LPDDR-u
+103	težine i aktivacije u MXU, KV keš
+104	1-5-2, maks. 57.344, ima beskonačnost
+105	KV keš sa širim opsegom
+106	težine i KV keš
+107	stariji kvantizovani modeli, sa skalom po kanalu (niže)
+108	tabele pomeraja za GATHER i SCATTER
+109	Slika 3.

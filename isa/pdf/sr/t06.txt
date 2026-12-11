@@ -1,0 +1,90 @@
+740	Raspored 0.3.1
+741	Podešeno (0.3.2)
+742	Taktova po tokenu
+743	Greška izlaza
+744	Greška stanja
+745	MX1 invertuje dva dela odjednom u četiri slobodne pločice; tune_prefill preuređuje dva toka instrukcija na osnovu traga prethodnog pokretanja (spajanje vođeno profilom). Sa tri prolaza za 16-bitne operande MX0 ograničava raspored: cilj od 45 taktova po tokenu iz dodatka A nije dostignut.
+746	B.2 Ceo sloj Gated DeltaNet-a iz LPDDR5X
+747	Tokeni
+748	Jedna glava (taktovi)
+749	32 glave na 24 polja (taktovi)
+750	Po tokenu
+751	Najveća greška
+752	Ulazi dolaze iz LPDDR5X sa dva dela unapred; izlazi se upisuju dva dela iza. Semafori sem16–sem18 (novi u 0.3.2) nose DMA signale. Osam polja uzima po dve glave.
+753	B.3 Attention, ceo sloj Qwen3-Next, banke i MLIR
+754	Kauzalni prefill attention-a, jedna glava
+755	Taktovi
+756	Nizovi zauzeti
+757	Greška
+758	Sloj
+759	Deo (512 tokena)
+760	Taktovi
+761	Kako
+762	<b>Qwen3-Next (48 slojeva: 36 GDN, 12 attention), prefill od 512 tokena na jednom čipu:</b> {n0(q['model_cycles'])} taktova = {q['model_ms']:.0f} ms, {n0(int(q['tok_per_s']))} tokena u sekundi. MoE uzima {q['moe_share'] * 100:.0f} %: svaki ekspert vidi oko 10 tokena, pa se njegove težine (1,6 GB po sloju) čitaju jednom za malo posla. Poluga je grupisanje prefill-a više agenata (zadatak 16).
+763	<b>Banke.</b> Prolaz kompajlera isa/xcc/banks.py raspoređuje bafere u 32 banke SRAM-a od 80 KB (preplitanje na 64 bajta). Za primer attention-a smanjuje prebrojane sukobe banaka sa {n0(R['banks']['before'])} na {n0(R['banks']['after'])}. <b>MLIR.</b> isa/xcc/mlir_lower.py spušta linalg.matmul i operacije po elementima (MLIR Python veze iz IREE) na xcc; MLP blok radi za {n0(R['mlir']['cycles'])} taktova, {R['mlir']['err'] * 100:.2f} % od NumPy-ja.
+764	B.4 Propusni opseg NoC-a i LPDDR5X (odluka D-009)
+765	Model (svako polje čita 64 KiB iz LPDDR5X)
+766	Udeo od 1.213
+767	noc_model: mesh rezerviše svaku vezu XY putanje, port kontrolera i kontroler za trajanje prenosa. Sa vezama od 64 bajta iz 0.3.1, 24 polja dobijaju {nc[1]['all24'] / 1213 * 100:.0f} % LPDDR5X; D-009 širi veze i portove na 192 bajta po taktu i dobija {nc[3]['all24'] / 1213 * 100:.0f} %. Idealni model simulatora iz 0.3.1 uopšte nije imao zagušenje.
+768	B.5 Površine iz sinteze
+769	Blok
+770	Ćelije
+771	Yosys sa standardnim ćelijama ASAP7, preračunato na 22 nm odnosom površina (procena). BF16 u ćeliji dodaje {(pe16 / pe8 - 1) * 100:.0f} % jednom PE: {(pe16 - pe8) * 48 * 4096 / 1e6:.0f} mm² na 48 nizova 64 × 64. Još nije uračunato: memorija akumulatora (6 MB po čipu) i širi NoC iz D-009 (oboje u C.1).
+772	B.6 BF16 u nizu (odluka D-010)
+773	Operandi prefill-a po delovima (NumPy model, 256 tokena, skala po tenzoru)
+774	Greška izlaza
+775	Greška stanja
+776	<b>Odluka D-010 (11. decembar 2026).</b> Ćelija niza računa samo FP8 (i FP4). BF16 ili FP16 operand deli se na FP8 visoki deo i FP8 niski deo (ostatak zaokruživanja), svaki sa skalom po tenzoru; niz sabira hi·hi + hi·lo + lo·hi u FP32. To je tačnije od BF16 u ćeliji (opcija A) i štedi BF16 površinu iz B.5. Greška od 50 % koju je nacrt 0.3.1 navodio za FP8 važi samo bez skaliranja; sa skalom po tenzoru običan FP8 i dalje greši oko 10 %, pa rekurenciji treba podela.
+777	<b>Cena.</b> Simulator naplaćuje tri prolaza za 16-bitne operande (mx_16bit_passes: 3, bilo 2): rekurentni prefill traje oko 35 % više taktova po glavi, a prefill attention-a oko 30 % više, ali su oba mala prema MoE, pa je prefill celog modela oko 2 % sporiji. Rezidualni režim MX.ST, podela BF16 ulaza na VPU-u i drugo učitavanje težina urađeni su u 0.3.3 (dodatak C.1).
+778	B.7 RTL MX niza
+779	Slučaj
+780	RTL prema xcrysim-u
+781	RTL prema tačnom
+782	Kašnjenje RTL-a (taktovi)
+783	isa/rtl: PE (FP8 množenje, tačne celobrojne delimične sume), niz 64 × 64 sa dvostrukim baferom težina, port za pražnjenje i pločice akumulatora, u Verilog-u; cosim.py ga pokreće u Icarus Verilog-u i poredi sa xcrysim-om. U BF16 slučaju RTL radi dva prolaza (ćelija iz 0.3.1), a xcrysim tri (D-010). BF16 režim ostaje u RTL-u kao referenca za D-010 i biće zamenjen hi/lo nizom. Još nije u RTL-u: epilog pražnjenja (OSM, NORM, skala), DMA i SRAM (zadatak 20, razložen na 20a–20m).
+784	Nacrti 0.3.3 do 0.3.5
+785	Tri kratka nacrta usledila su posle 0.3.2 istog dana. Svaki je zatvorio stavke iz isa/TASKS.md; detalji i komande su u isa/CHANGES_v0.3.3.md, CHANGES_v0.3.4.md i CHANGES_v0.3.5.md. Svi brojevi ispod su pokretanja xcrysim-a ili modela agenata, kako kaže svaka tabela.
+786	C.1 FP8 hi/lo putanja i ostale stavke iz 0.3.3
+787	BF16 GEMM 256 × 64 × 64 na FP8 nizu (xcrysim)
+788	Greška, relativna prema maksimumu
+789	3 prolaza, izlaz upisan kao FP8 hi + lo
+790	3 prolaza, izlaz upisan kao BF16
+791	<b>VQRES vd, vs</b> daje v − fp8(v), FP8 niski deo, na VPU-u. <b>MX.CFG bit 18 (resid)</b> tera MX.ST da upiše ostatak zaokruživanja Y − cvt(Y) umesto Y, pa pražnjenje daje niski deo. BF16 ili FP16 blok težina učitava se kao dva FP8 bloka (mx_16bit_ldw_loads: 2).
+792	<b>Budžet čipa, D-48, 22 nm:</b> 379 mm² središnje (373–426) sa NoC ruterima (3,3–5,2 mm²) i memorijom akumulatora (19–36 mm², traži ponudu za memorijski kompajler). D-011 zadržava ćeliju FP8 + FP4 × 2 u modelu: oko 415 mm².
+793	<b>Grupisanje prefill-a:</b> 92,7 ms za jednog agenta, 16,2 ms po agentu od 16 agenata po prolazu (MoE težine se čitaju jednom).
+794	<b>GQA sa K/V iz LPDDR5X:</b> 512 novih tokena na 24 polja traje 1,09 ms pri kontekstu 8.192 i 4,25 ms pri 32.768.
+795	<b>Banke SRAM-a u simulatoru:</b> 32 banke, preplitanje na 64 bajta, sukobi se naplaćuju i broje u xcry_hpm7 (bank_model: true).
+796	C.2 GDN glava na dva polja sa deljenom inverzijom
+797	Taktovi
+798	Glava na jednom polju (u SRAM-u, podešeno)
+799	Pola glave, inverzija ponovljena (0.3.3)
+800	Pola glave, inverzija deljena (0.3.4)
+801	GDN sloj, 32 glave na 24 polja, bez podele
+802	Sloj, podeljene glave (0.3.3)
+803	Sloj, podeljene glave, deljena inverzija (0.3.4)
+804	Isto sa kreditima za slotove i rasporedom banaka (0.3.5)
+805	Redovi stanja jedne glave su nezavisni, pa dva polja uzimaju po pola dimenzije vrednosti (dv = 64). Inverzija (I + A)<super>−1</super> jednog dela zavisi samo od K i kapija, pa je svako polje računa za naizmenične delove i šalje [Tb | Tbg] multicast-om u prijemni slot RX[c mod 8] na oba polja (NOC.MCAST, maska u CSR xcry_mcast).
+806	<b>Krediti za slotove (0.3.5).</b> Prijemnik javlja sem16 kada pročita deo partnera, a kasnije u istom delu šalje NOC.SEND od 64 bajta čiji s podiže sem12 kod partnera. Pošiljalac počinje sa 4 kredita i čeka sem12 pre nego što pošalje deo c ≥ 8. sem12 se oslobodio jer se Wn i E strogo smenjuju u toku MX0 i sada dele jedan semafor; polje w formata A doseže samo sem0–sem15. Cena: +0,07 % na pola glave.
+807	C.3 Raspored banaka
+808	Taktovi sukoba pre → posle
+809	Taktovi pre → posle
+810	GDN prefill, jedna glava (0.3.4, BANK_SKEW)
+811	Prefill attention-a, d = 256 (0.3.5)
+812	Pola glave sa deljenom inverzijom (0.3.5)
+813	xcc/banks.tune_skew za svaki bafer redom zadržava pomeraj (0 do 1.024 bajta ispred njega) koji najviše smanjuje taktove sukoba iz xcry_hpm7, a zatim taktove. Podešeno na 256 tokena ({len(BK['half']['skew'])} pomerenih bafera kod pola glave), provereno na 512. Sukobi se preklapaju sa drugim poslom, pa se taktovi menjaju za manje od 0,5 %, osim u GDN prefill-u. GQA zadržava oko 9 % taktova sukoba; njegovom K/V prstenu treba dopuna koraka redova (zadatak 34).
+814	C.4 FP4 × FP4 dvostrukom brzinom FP8
+815	MX.LDW sa MXFP4 ili NVFP4 deskriptorom: blok težina do 128 × 64 (dve težine po ćeliji), 64 takta.
+816	MX.MM / MX.MMZ sa oba operanda u FP4: K ≤ 128 za M + 127 taktova, 2 × 4.096 MAC po taktu i nizu.
+817	FP4 težine sa FP8 aktivacijama (W4A8): K ≤ 64, brzina FP8 (zadatak 33).
+818	Testovi: rezultat prema NumPy-ju, broj MAC-ova, taktovi zauzetosti jednaki FP8 bloku sa K = 64, granice (test_v035.py).
+819	C.5 Model agenata i tabela varijanti
+820	Agenti, 8k / 64k / alati 512
+821	Faktor 10,3 (D-010), FP8, prilagodljivo ograničenje
+822	Faktor 8,75 (deljena inverzija), FP8
+823	Faktor 8,75, FP4 × 2 (osnova 0.3.5)
+824	<b>Prilagodljivo ograničenje prefill-a (D-012).</b> Spojeni prolaz prefill-a ograničava se na 2.048 tokena samo kada je prefill kruga dug ili je poslednji korak generisanja trajao duže od 50 ms; hladni start se ne računa. Zadržava dobitak fiksnog ograničenja pri 8k (152 umesto 136 agenata pri faktoru 10,3) bez njegovog gubitka sa alatima (320 umesto 264). <b>Faktor 8,75</b> = 10,3 × 83.062 / 97.738: sloj iz 0.3.4 prema sloju iz 0.3.3 (zadatak 35: izmeriti ga direktno).
+825	Kartica (step2/revd_22nm.py, osnova 0.3.5)
+826	Snaga
+827	Cena
+828	Agenti 8k / 64k / alati
+829	Prilagodljivo ograničenje važi i za GPU (ranije 352 / 168 / 832). Najveći deo dobitka K1 dolazi od FP4 × 2; važi samo ako se aktivacije GEMM-ova u Qwen3-Next kvantizuju u FP4 bez stvarnog gubitka kvaliteta (zadatak 32). Bez toga D-48 Duo opslužuje 160 / 72 / 320.
