@@ -22,12 +22,17 @@ from gdn_prefill import Gen, BF16, FP32
 BLK = 64
 
 
-def layout(T, d):
+BANK_SKEW = {"Q": 128, "K": 512, "O": 512, "P10": 192, "P11": 128}   # 0.3.5 (task 30): from tune_banks(); bytes before each buffer
+
+
+def layout(T, d, skew=None):
     A, off = {}, 0
+
+    sk = BANK_SKEW if skew is None else skew
 
     def take(nm, nb):
         nonlocal off
-        off = (off + 255) // 256 * 256
+        off = (off + 255) // 256 * 256 + sk.get(nm, 0)
         A[nm] = off
         off += nb
     for nm in ("Q", "K", "V"):
@@ -50,9 +55,9 @@ def blocks_for(n):
     return out
 
 
-def gen_attn(T, d=256):
+def gen_attn(T, d=256, skew=None):
     assert T % BLK == 0 and d % 64 == 0 and d // 64 <= 4
-    A = layout(T, d)
+    A = layout(T, d, skew)
     n, nb = T // BLK, d // 64
     g = Gen()
     TD = {0: dict(ldw=0, mm=1, st=2, stat=3), 1: dict(ldw=4, mm=5, st=6, stat=7)}
@@ -140,14 +145,14 @@ def reference(q, k, v):
     return (p / p.sum(1, keepdims=True)) @ v.astype(np.float64)
 
 
-def run_attn(T=512, d=256, seed=3, timing=None):
+def run_attn(T=512, d=256, seed=3, timing=None, skew=None):
     import xcrysim as X
     from xcrysim import fp
     rng = np.random.default_rng(seed)
     q = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
     k = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
     v = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
-    src, A = gen_attn(T, d)
+    src, A = gen_attn(T, d, skew)
     chip = X.Chip([X.assemble(src)], timing=timing)
 
     def put(addr, arr, dt):
@@ -162,3 +167,14 @@ def run_attn(T=512, d=256, seed=3, timing=None):
     st = chip.tiles[0].stats
     return dict(T=T, d=d, cycles=cyc, err=err, per_token=cyc / T, sram=A["_end"],
                 util_bf16=macs / (cyc * 2 * 4096 / 2), mx_busy=st["mx_busy"], chip=chip)
+
+
+def tune_banks(T=256, d=256, timing=None):
+    """0.3.5 (task 30): bank pass for attention prefill (xcc.banks.tune_skew on xcry_hpm7)."""
+    from banks import tune_skew
+    names = [k for k in layout(T, d) if not k.startswith("_")]
+
+    def score(sk):
+        r = run_attn(T, d, timing=timing, skew=sk)
+        return r["chip"].tiles[0].stats["bank_conflict"], r["cycles"]
+    return tune_skew(names, score)

@@ -131,6 +131,14 @@ množi dvostruko brže čuva tu mogućnost.
 ISA 0.3.x i model agenata još pretpostavljaju FP4 brzinom FP8 (`k1_fp4x2 = False`): to je stavka 28 u `isa/TASKS.md`.
 Odlučio Uroš (stavka 24).
 
+**D-012 · 11. dec 2026 · Ograničenje spojenog prefill-a zavisi od posla**
+Rasporedivač ograničava spojeni prolaz obrade ulaza na 2.048 tokena samo kada agenti donose duge krugove
+(≥ 2.048 novih tokena) ili kada korak dekodiranja pređe 50 ms; inače nema ograničenja. Hladan početak se ne broji.
+`step2/swarm_sim.py`: `pf_policy = "adaptive"` (podrazumevano u `revc_sensitivity.BASE`).
+*Zašto:* fiksno ograničenje pomaže dugim krugovima (D-48 Duo 8k: 136 → 152 agenta), a šteti kratkim sa alatima
+(320 → 264); prilagodljivo daje oba: D-48 Duo 152 / 72 / 320, D-64 Duo 216 / 104 / 448 (8k / 64k / alati).
+*Posledice:* samo softver rasporedivača. Odlučio Uroš na predlog (stavka 25).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?

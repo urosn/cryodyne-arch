@@ -263,7 +263,7 @@ class Tile:
         self.res_free = {"DMA": 0, "MX0.load": 0, "MX0.pipe": 0, "MX0.drain": 0, "MX1.load": 0, "MX1.pipe": 0,
                          "MX1.drain": 0, "STU": 0}
         self.res_last = {}      # poslednji nalog koji drzi resurs (za MX.SWAP)
-        self.mx = [dict(active=np.zeros((64, 64), np.float32), shadow=np.zeros((64, 64), np.float32),
+        self.mx = [dict(active=np.zeros((128, 64), np.float32), shadow=np.zeros((128, 64), np.float32),
                         acc=[np.zeros((256, 64), np.float32) for _ in range(2)],
                         cfg=dict(act=0, bias=None, scale=1.0)) for _ in range(2)]
         self.stu = None
@@ -609,9 +609,11 @@ class Chip:
             return 1
         if n.endswith(".LDW"):
             d = S["rs1"]
-            if d.rows > 64 or d.cols > 64:
-                raise SimError(f"{o}: blok tezina je najvise 64x64, dobijeno {d.rows}x{d.cols}")
-            W = np.zeros((64, 64), np.float32)
+            # 0.3.5 (task 28, D-011): an FP4 cell holds two weights, so an FP4 block may be 128 x 64
+            kmax = 128 if (self.T.get("mx_fp4_x2", True) and fp.is_packed(d.dt)) else 64
+            if d.rows > kmax or d.cols > 64:
+                raise SimError(f"{o}: blok tezina je najvise {kmax}x64, dobijeno {d.rows}x{d.cols}")
+            W = np.zeros((128, 64), np.float32)
             W[:d.rows, :d.cols] = mem.read(d, i)
             o.reads = mem.regions(d, i)
             def ap_ldw():
@@ -632,8 +634,10 @@ class Chip:
             d, a_ = S["rs1"], f["rs2"]
             acc, off = a_ & 1, (a_ >> 1) * 64
             M, K = d.rows, d.cols
-            if M > 256 or K > 64 or off + M > 256:
-                raise SimError(f"{o}: blok aktivacija je najvise 256x64 od reda {off} akumulatora, dobijeno {M}x{K}")
+            # 0.3.5 (task 28): FP4 x FP4 runs two MACs per cell per cycle, so K <= 128 in the same cycles
+            kmax = 128 if (self.T.get("mx_fp4_x2", True) and fp.is_packed(d.dt) and fp.is_packed(mx.get("active_dt", 3))) else 64
+            if M > 256 or K > kmax or off + M > 256:
+                raise SimError(f"{o}: blok aktivacija je najvise 256x{kmax} od reda {off} akumulatora, dobijeno {M}x{K}")
             A = mem.read(d, i)
             o.reads = mem.regions(d, i)
             Wa = mx["active"]

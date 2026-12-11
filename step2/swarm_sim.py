@@ -56,6 +56,9 @@ OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 ska
            k1_rec_pf=None,    # K1: rekurencija u obradi ulaza = k1_rec_pf * rec FLOP / mm (None = 3 / 0.3 = 10, pretpostavka);
                               # ISA 0.3.1 izmereno u xcrysim (isa/xcc/gdn_prefill.py): 8.3; 0.3.3 (D-010, 3 prolaza): 10.3
            pf_batch_tokens=0,  # ISA 0.3.3 (task 16): najvise tokena obrade ulaza u jednom spojenom prolazu (0 = bez granice)
+           pf_policy="fixed",  # 0.3.5 (D-012, task 25): "adaptive" = granica pf_cap_tokens samo kada neki agent donosi
+                               # >= pf_long_tokens novih tokena ili kada je poslednji korak dekodiranja duzi od pf_step_target_s
+           pf_cap_tokens=2048, pf_long_tokens=2048, pf_step_target_s=0.05,
            k1_sparse=1.0,      # poluge po vatu (dec 2026): 2:4 retke tezine na K1, ubrzanje GEMM-a tezina (npr. 1.6); 1.0 = iskljuceno
            gpu_sparse=1.0,     # isto za GPU (Blackwell ima 2:4 retke tenzore)
            sparse_wbytes=0.75)  # udeo bajtova tezina eksperata pri 2:4 (FP4 vrednosti + metapodaci), pretpostavka
@@ -244,6 +247,7 @@ def simulate(dev, n_agents):
         a["t_arrive"] = a["t_ready"]
     t = 0.0; link_free = 0.0; used = 0.0; peak = 0.0
     ttft = []; turn_t = []; tokens = 0
+    last_gen_dt = 0.0     # 0.3.5: trajanje poslednjeg koraka u kome se dekodiralo (za pf_policy "adaptive")
     while t < SIM_LIMIT_S and any(a["phase"] != "done" for a in ag):
         # agenti kojima je stigao izlaz alata
         for a in ag:
@@ -277,8 +281,12 @@ def simulate(dev, n_agents):
             a["resident"] = True; used += need; peak = max(peak, used)
         # rad uredjaja u ovom koraku
         pf = [a for a in ag if a["phase"] == "need_prefill" and a["resident"] and a.get("swap_done", 0) <= t]
-        if OPT["fuse"] and OPT.get("pf_batch_tokens"):     # 0.3.3: granica spojenog prolaza; ostali cekaju sledeci
-            pf.sort(key=lambda a: a.get("t_arrive", 0)); cap, keep = OPT["pf_batch_tokens"], []
+        cap = OPT.get("pf_batch_tokens") or 0
+        if OPT.get("pf_policy") == "adaptive" and pf:      # 0.3.5 (D-012): granica samo za duge ulaze ili spor korak
+            longest = NEW if any(a["turns"] > 0 for a in pf) else 0   # novi tokeni kruga; hladan pocetak se ne broji
+            cap = OPT["pf_cap_tokens"] if (longest >= OPT["pf_long_tokens"] or last_gen_dt > OPT["pf_step_target_s"]) else 0
+        if OPT["fuse"] and cap:                            # 0.3.3: granica spojenog prolaza; ostali cekaju sledeci
+            pf.sort(key=lambda a: a.get("t_arrive", 0)); keep = []
             for a in pf:
                 T_ = a["ctx"] if a["turns"] == 0 else NEW
                 if not keep or sum(x["ctx"] if x["turns"] == 0 else NEW for x in keep) + T_ <= cap:
@@ -302,6 +310,8 @@ def simulate(dev, n_agents):
         if gens and not pf_done:
             avg = int(sum(a["ctx"] for a in gens) / len(gens)) // 4096 * 4096 + 4096
             dt += step_s(vname, mem, len(gens), avg, okey)
+        if gens and dt > 0.0:
+            last_gen_dt = dt
         if dt == 0.0:
             # nista za raditi: skok do sledeceg dogadjaja
             nxt = [a["t_ready"] for a in ag if a["phase"] == "tool"] + \
