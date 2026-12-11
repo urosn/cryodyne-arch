@@ -53,8 +53,9 @@ OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 ska
            mm_eff=None,       # zamena za defaults.mm_eff (analiza osetljivosti)
            k1_fp4x2=False,    # K1: MAC niz radi FP4 x FP4 dvostrukom brzinom (aktivacije u NVFP4/MXFP4 pri GEMM-u)
            gpu_fp4x2=False,   # GPU: isto (Blackwell to ima: FP4 2015 prema FP8 1008 TFLOPS)
-           k1_rec_pf=None)    # K1: rekurencija u obradi ulaza = k1_rec_pf * rec FLOP / mm (None = 3 / 0.3 = 10, pretpostavka);
-                              # ISA 0.3.1 izmereno u xcrysim (isa/xcc/gdn_prefill.py): 8.3
+           k1_rec_pf=None,    # K1: rekurencija u obradi ulaza = k1_rec_pf * rec FLOP / mm (None = 3 / 0.3 = 10, pretpostavka);
+                              # ISA 0.3.1 izmereno u xcrysim (isa/xcc/gdn_prefill.py): 8.3; 0.3.3 (D-010, 3 prolaza): 10.3
+           pf_batch_tokens=0)  # ISA 0.3.3 (task 16): najvise tokena obrade ulaza u jednom spojenom prolazu (0 = bez granice)
 
 # uredjaj: varijanta iz variants.yaml, PCIe (GB/s efektivno), fiksni trosak premestanja (s), ima_li_RAM_izbacivanje
 DEVICES = {
@@ -271,6 +272,13 @@ def simulate(dev, n_agents):
             a["resident"] = True; used += need; peak = max(peak, used)
         # rad uredjaja u ovom koraku
         pf = [a for a in ag if a["phase"] == "need_prefill" and a["resident"] and a.get("swap_done", 0) <= t]
+        if OPT["fuse"] and OPT.get("pf_batch_tokens"):     # 0.3.3: granica spojenog prolaza; ostali cekaju sledeci
+            pf.sort(key=lambda a: a.get("t_arrive", 0)); cap, keep = OPT["pf_batch_tokens"], []
+            for a in pf:
+                T_ = a["ctx"] if a["turns"] == 0 else NEW
+                if not keep or sum(x["ctx"] if x["turns"] == 0 else NEW for x in keep) + T_ <= cap:
+                    keep.append(a)
+            pf = keep
         gens = [a for a in ag if a["phase"] == "gen" and a["resident"]]
         dt = 0.0
         if OPT["fuse"]:

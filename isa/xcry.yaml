@@ -1,7 +1,7 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.3.2"
+version: "0.3.3"
 date: "2026-12-11"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
@@ -58,17 +58,17 @@ instructions:
      pseudo: "P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + tab[i]); V(s)   # R = td_dst.rows"}
 
   - {name: MX.CFG, opcode: custom-0, funct3: [2, 3], format: A, op: 0, operands: "x(rs1), f(rs2)", unit: MX,
-     pseudo: "P(w); epilog = {act = x[1:0] (0 none, 1 SiLU, 2 GELU, 3 ReLU), bias = x[2] ? td[x[5:3]] : 0, scale = x[6] ? f[rs2] : 1.0, rowop = x[8:7] (0 none, 1 OSM online softmax, 2 NORM divide by l, 3 ROWSCALE by stat[r].col2), stat = td[x[11:9]], colscale = x[12] ? td[x[15:13]] (1 x N FP32, per output channel) : 1, mask = x[17:16] (0.3.1: 0 none, 1 keep col <= row, 2 keep col < row; masked = 0, or -inf with OSM)}; V(s)   # values captured at issue"}
+     pseudo: "P(w); epilog = {act = x[1:0] (0 none, 1 SiLU, 2 GELU, 3 ReLU), bias = x[2] ? td[x[5:3]] : 0, scale = x[6] ? f[rs2] : 1.0, rowop = x[8:7] (0 none, 1 OSM online softmax, 2 NORM divide by l, 3 ROWSCALE by stat[r].col2), stat = td[x[11:9]], colscale = x[12] ? td[x[15:13]] (1 x N FP32, per output channel) : 1, mask = x[17:16] (0.3.1: 0 none, 1 keep col <= row, 2 keep col < row; masked = 0, or -inf with OSM), resid = x[18] (0.3.3, D-010: MX.ST stores the rounding remainder Y - cvt(Y, td_dst.dt) instead of Y)}; V(s)   # values captured at issue"}
   - {name: MX.LDW, opcode: custom-0, funct3: [2, 3], format: A, op: 1, operands: "td_w(rs1)", unit: MX,
      pseudo: "P(w); senka = dekvant(td_w) dopunjeno nulama do 64x64; V(s)   # radi uporedo sa MX.MM"}
   - {name: MX.SWAP, opcode: custom-0, funct3: [2, 3], format: A, op: 2, operands: "", unit: MX,
      pseudo: "P(w); ceka da se zavrse MX.LDW i MX.MM pre njega; aktivne, senka = senka, aktivne; V(s)"}
   - {name: MX.MM, opcode: custom-0, funct3: [2, 3], format: A, op: 3, operands: "acc(rs2), td_a(rs1)", unit: MX,
-     pseudo: "P(w); A = dekvant(td_a) (M x K, M <= 256, K <= 64); acc[rs2][0:M, :] += A @ aktivne[0:K, :] u FP32; V(s)   # 0.3.1: acc0..acc7 = accumulator n & 1 from row 64 * (n >> 1); BF16/FP16 operands take two passes"}
+     pseudo: "P(w); A = dekvant(td_a) (M x K, M <= 256, K <= 64); acc[rs2][0:M, :] += A @ aktivne[0:K, :] u FP32; V(s)   # 0.3.1: acc0..acc7 = accumulator n & 1 from row 64 * (n >> 1); BF16/FP16 operands: 0.3.2 (D-010) the cell is FP8 only; the simulator charges such an MX.MM as the three FP8 passes hi*hi + hi*lo + lo*hi"}
   - {name: MX.ZERO, opcode: custom-0, funct3: [2, 3], format: A, op: 4, operands: "acc(rs2)", unit: MX,
      pseudo: "P(w); acc[rs2] = 0; V(s)"}
   - {name: MX.ST, opcode: custom-0, funct3: [2, 3], format: A, op: 5, operands: "td_dst(rs1), acc(rs2)", unit: MX,
-     pseudo: "P(w); Y = acc[rs2][0:M, 0:N] * scale * colscale + bias; if rowop==OSM: m' = max(m, rowmax Y); P = exp(Y - m'); a = exp(m - m'); l = l*a + rowsum P; stat = (m', l, a); Y = P; if rowop==NORM: Y = Y / stat.l; dst = cvt(act(Y), td_dst.dt); V(s)   # 0.3: drains through the accumulator port, does not block MX.MM"}
+     pseudo: "P(w); Y = acc[rs2][0:M, 0:N] * scale * colscale + bias; if rowop==OSM: m' = max(m, rowmax Y); P = exp(Y - m'); a = exp(m - m'); l = l*a + rowsum P; stat = (m', l, a); Y = P; if rowop==NORM: Y = Y / stat.l; Y = act(Y); if resid: Y = Y - cvt(Y, td_dst.dt); dst = cvt(Y, td_dst.dt); V(s)   # 0.3.3: resid gives the FP8 low part (D-010); 0.3: drains through the accumulator port, does not block MX.MM"}
   - {name: MX.MMZ, opcode: custom-0, funct3: [2, 3], format: A, op: 7, operands: "acc(rs2), td_a(rs1)", unit: MX,
      pseudo: "P(w); acc[rs2] tile rows 0:M = dekvant(td_a) @ aktivne[0:K, :] (overwrite, no accumulate); V(s)   # 0.3.1"}
   - {name: MX.RSCALE, opcode: custom-0, funct3: [2, 3], format: A, op: 6, operands: "td_stat(rs1), acc(rs2)", unit: MX,
@@ -93,6 +93,7 @@ instructions:
   - {name: VCMPLT, opcode: custom-1, funct3: 0, format: R, funct7: 21, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd][i] = v[rs1][i] < v[rs2][i] ? 1.0 : 0.0   # 0.3"}
   - {name: VCMPEQ, opcode: custom-1, funct3: 0, format: R, funct7: 22, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd][i] = v[rs1][i] == v[rs2][i] ? 1.0 : 0.0   # 0.3"}
   - {name: VSEL, opcode: custom-1, funct3: 0, format: R, funct7: 23, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd][i] = v[0][i] != 0 ? v[rs1][i] : v[rs2][i]   # 0.3, mask in v0"}
+  - {name: VQRES, opcode: custom-1, funct3: 0, format: R, funct7: 24, operands: "v(rd), v(rs1)", sync: true, pseudo: "v[rd] = v[rs1] - fp8e4m3(v[rs1])   # 0.3.3 (D-010): FP8 low part of a BF16 / FP32 value; VST of v[rs1] gives the high part"}
   - {name: VLD, opcode: custom-1, funct3: 1, format: R, funct7: 0, operands: "v(rd), td(rs1), x(rs2)", sync: true,
      pseudo: "v[rd][i] = cvt_fp32(elem(td[rs1], x[rs2] + i)), i < vl   # 0.3: vl <= 64 lanes"}
   - {name: VST, opcode: custom-1, funct3: 1, format: R, funct7: 1, operands: "v(rd), td(rs1), x(rs2)", sync: true,
@@ -159,6 +160,8 @@ timing:
   core_cpi: 1
   issue_queue_depth: 8
   mx_ldw_cycles: 64            # 64 reda tezina
+  mx_16bit_ldw_loads: 2        # 0.3.3 (D-010): a BF16 / FP16 weight block loads as FP8 hi and lo
+  bank_model: true             # 0.3.3: charge SRAM bank conflicts (32 banks, 64-byte interleave); counter xcry_hpm7
   mx_mm_cycles: "M + 127"      # M redova kroz niz 64x64 (provereno modelom step4)
   mx_pipelined: true           # 0.3: MX.MM occupies the array input for M cycles; results land at M + 127
   mx_drain_latency: 8          # 0.3: accumulator-port epilogue latency (exp, row max, row sum)

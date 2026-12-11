@@ -1,0 +1,62 @@
+[
+ {
+  "B": 1,
+  "tok_per_expert": 10,
+  "moe_layer_cycles": 1534632,
+  "model_cycles": 83387880,
+  "ms_per_agent": 92.6532,
+  "ms_pass": 92.6532,
+  "tok_per_s": 5525.982912624712,
+  "moe_share": 0.883369813454905
+ },
+ {
+  "B": 2,
+  "tok_per_expert": 20,
+  "moe_layer_cycles": 1534984,
+  "model_cycles": 93130320,
+  "ms_per_agent": 51.739066666666666,
+  "ms_pass": 103.47813333333333,
+  "tok_per_s": 9895.810515844894,
+  "moe_share": 0.791141187961128
+ },
+ {
+  "B": 4,
+  "tok_per_expert": 40,
+  "moe_layer_cycles": 1537712,
+  "model_cycles": 112712352,
+  "ms_per_agent": 31.308986666666666,
+  "ms_pass": 125.23594666666666,
+  "tok_per_s": 16353.132263622714,
+  "moe_share": 0.6548543676916617
+ },
+ {
+  "B": 8,
+  "tok_per_expert": 80,
+  "moe_layer_cycles": 1572494,
+  "model_cycles": 153284064,
+  "ms_per_agent": 21.289453333333334,
+  "ms_pass": 170.31562666666667,
+  "tok_per_s": 24049.466746915063,
+  "moe_share": 0.4924172156604616
+ },
+ {
+  "B": 16,
+  "tok_per_expert": 160,
+  "moe_layer_cycles": 1604922,
+  "model_cycles": 232644960,
+  "ms_per_agent": 16.1559,
+  "ms_pass": 258.4944,
+  "tok_per_s": 31691.208784406932,
+  "moe_share": 0.3311322798482288
+ },
+ {
+  "B": 24,
+  "tok_per_expert": 240,
+  "moe_layer_cycles": 2130282,
+  "model_cycles": 335666592,
+  "ms_per_agent": 15.54012,
+  "ms_pass": 372.96288,
+  "tok_per_s": 32946.97853041032,
+  "moe_share": 0.30462827828871336
+ }
+]

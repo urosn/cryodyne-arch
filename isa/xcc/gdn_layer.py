@@ -32,17 +32,40 @@ def head_io(h, T):
     return io
 
 
-def assign(heads=NV, tiles=24):
+def assign(heads=NV, tiles=24, split=False):
+    """Work items per tile: a head number (whole head) or (head, half) for half of its value dimension.
+    0.3.3 (task 17), split=True: every tile takes one whole head; the remaining heads are split in two
+    halves (dv = 64) over the tiles that come last, so no tile runs two whole heads."""
     per = [[] for _ in range(tiles)]
-    for h in range(heads):
-        per[h % tiles].append(h)
+    if not split or heads <= tiles:
+        for h in range(heads):
+            per[h % tiles].append(h)
+        return per
+    for h in range(tiles):
+        per[h].append(h)
+    halves = [(h, x) for h in range(tiles, heads) for x in (0, 1)]
+    for i, it in enumerate(halves):
+        per[tiles - 1 - i % tiles].append(it)
     return per
 
 
-def gen_tile(T, hs, prio=None):
-    parts, A = [], None
-    for i, h in enumerate(hs):
-        src, A = gen_prefill(T, prio=prio, io=head_io(h, T))
+def item_io(it, T):
+    """LPDDR5X addresses for a work item; a half head reads its V columns and S0 rows and writes its O
+    columns and Sout rows (0.3.3)."""
+    if isinstance(it, int):
+        return head_io(it, T), D
+    h, x = it
+    io = dict(head_io(h, T))
+    io["V"] += x * 128; io["O"] += x * 256; io["S0"] += x * 64 * D * 2; io["Sout"] += x * 64 * D * 4
+    return io, 64
+
+
+def gen_tile(T, hs, prio=None, prio_half=None):
+    parts, A, As = [], None, []
+    for i, it in enumerate(hs):
+        io, dv = item_io(it, T)
+        src, A = gen_prefill(T, prio=prio if dv == D else prio_half, io=io, dv=dv)
+        As.append(A)
         for lab in set(re.findall(r"^(\w+):", src, re.M)):      # labels are per head
             src = re.sub(rf"\b{lab}\b", f"h{i}_{lab}", src)
         lines = src.splitlines()
@@ -51,7 +74,7 @@ def gen_tile(T, hs, prio=None):
         parts += lines
     if not hs:
         parts = ["    wfi"]
-    return "\n".join(parts) + "\n", A
+    return "\n".join(parts) + "\n", As
 
 
 def tune_head(T, iters=4, timing=None):
@@ -66,15 +89,15 @@ def tune_head(T, iters=4, timing=None):
     return prio, best
 
 
-def run_layer(T=512, heads=NV, tiles=24, seed=7, timing=None, check=True, prio=None):
+def run_layer(T=512, heads=NV, tiles=24, seed=7, timing=None, check=True, prio=None, split=False, prio_half=None):
     import xcrysim as X
     from xcrysim import fp
     rng = np.random.default_rng(seed)
-    per = assign(heads, tiles)
-    progs, A = [], None
+    per = assign(heads, tiles, split)
+    progs, As = [], []
     for hs in per:
-        src, A_ = gen_tile(T, hs, prio)
-        A = A_ if hs else A
+        src, A_ = gen_tile(T, hs, prio, prio_half)
+        As.append(A_)
         progs.append(X.assemble(src))
     chip = X.Chip(progs, dram_bytes=heads * (4 << 20), ntiles=tiles, timing=timing, trace=prio is None and heads == 1)
     data = {}
@@ -91,11 +114,10 @@ def run_layer(T=512, heads=NV, tiles=24, seed=7, timing=None, check=True, prio=N
                             ("g", gl, fp.FP32), ("beta", beta, fp.FP32)):
             chip.mem.put(io[nm], fp.to_bytes(np.asarray(arr, np.float32).reshape(-1), dt))
     for t, hs in enumerate(per):                 # per-tile constants (identity, -1/0), loaded once per layer
-        if not hs:
-            continue
-        for nm, arr, dt in (("I", np.eye(C), fp.BF16), ("cst", np.array([-1.0, 0.0]), fp.FP32)):
-            chip.mem.put(X.machine.REMOTE_BASE + t * X.machine.REMOTE_STRIDE + A[nm],
-                         fp.to_bytes(np.asarray(arr, np.float32).reshape(-1), dt))
+        for A in As[t]:                          # (a whole head and a half head have different layouts)
+            for nm, arr, dt in (("I", np.eye(C), fp.BF16), ("cst", np.array([-1.0, 0.0]), fp.FP32)):
+                chip.mem.put(X.machine.REMOTE_BASE + t * X.machine.REMOTE_STRIDE + A[nm],
+                             fp.to_bytes(np.asarray(arr, np.float32).reshape(-1), dt))
     cyc = chip.run()
     err, errs = 0.0, []
     if check:

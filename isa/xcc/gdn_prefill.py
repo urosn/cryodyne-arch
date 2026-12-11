@@ -280,7 +280,8 @@ MX1_BIAS = 1.0      # merge weight of the MX1 stream (tuned in tests/benchmarks)
 F_L, R_L, DONE0, DONE1, F_T, R_T, F_ED, R_ED, F_S, R_S, S_WN, S_E, S_AQK, S_P, S_X = range(1, 16)
 
 
-def layout(T):
+def layout(T, dv=D):
+    """dv: state rows (value dim) on this tile; 0.3.3 splits a head over two tiles with dv = 64 each."""
     A, off = {}, 0
 
     def take(name, nbytes, align=256):
@@ -288,21 +289,23 @@ def layout(T):
         off = (off + align - 1) // align * align
         A[name] = off
         off += nbytes
-    for nm in ("K", "V", "Q"):
+    take("I", C * C * 2)                        # 0.3.3: constants first, at the same place for every dv
+    take("cst", 64)
+    for nm in ("K", "Q"):
         take(nm, T * D * 2)
+    take("V", T * dv * 2)
     take("g", T * 4); take("beta", T * 4)
-    take("S0", D * D * 2); take("O", T * D * 4); take("Sout", D * D * 4)
-    take("I", C * C * 2)
+    take("S0", dv * D * 2); take("O", T * dv * 4); take("Sout", dv * D * 4)
     for p in range(4):
         for nm in ("L", "Ln", "Aqk", "Tb", "Tbg"):
             take(f"{nm}{p}", C * C * 2)
     for p in (0, 1):
-        take(f"Ed{p}", C * D * 2)
-        take(f"Sbuf{p}", D * D * 2)
+        take(f"Ed{p}", C * dv * 2)
+        take(f"Sbuf{p}", dv * D * 2)
         for nm in ("P2", "P4", "P8", "P16", "P32", "X"):
             take(f"{nm}_{p}", C * C * 2)
-    for nm in ("Wn", "E"):
-        take(nm, C * D * 2)
+    take("Wn", C * D * 2)
+    take("E", C * dv * 2)
     take("G", C * 4)
     for p in range(4):
         for nm in ("STg", "STgb", "STd"):
@@ -310,19 +313,19 @@ def layout(T):
         take(f"STs{p}", D * 16)
         for nm in ("CSi", "CSb", "CSgb"):
             take(f"{nm}{p}", C * 4)
-    take("cst", 64)
     A["_end"] = off
     return A
 
 
-def gen_prefill(T, prio=None, io=None):
+def gen_prefill(T, prio=None, io=None, dv=D):
     """Pipelined schedule: MX1 keeps the state (rows 0-127 of both accumulators) and inverts (I + L)
     two chunks ahead in its free tiles (acc4, acc5); MX0 computes U, W, E, O and the next K K^T.
     io: None = inputs already in tile SRAM (host put them there). io = dict of LPDDR5X addresses
     (K, V, Q, g, beta, S0, O, Sout) streams every chunk in with DMA.2D, PF chunks ahead (sem16 counts
     input DMAs, sem17 the S0 load, sem18 the final stores; 0.3.2 has 32 semaphores)."""
-    assert T % C == 0
-    A = layout(T)
+    assert T % C == 0 and dv in (64, 128)
+    A = layout(T, dv)
+    NB = dv // 64                               # 0.3.3: 64-wide blocks of the value dimension on this tile
     n = T // C
     g = Gen()
     pro = g.L                                   # prologue (before the streams)
@@ -382,7 +385,7 @@ def gen_prefill(T, prio=None, io=None):
         c = 64 if neg else 0
         if rowscale is not None:
             td = TDS[cur[0]]["stat"]
-            D_(td, A[rowscale], D if rowscale.startswith("STs") else C, 4, 16, FP32)
+            D_(td, A[rowscale], dv if rowscale.startswith("STs") else C, 4, 16, FP32)
             c |= (3 << 7) | (td << 9)
         if colscale is not None:
             td = TDS[cur[0]]["col"]
@@ -393,10 +396,10 @@ def gen_prefill(T, prio=None, io=None):
         e(f"MX{arr}.CFG t1, f10")
 
     def rscale(arr, acc, stat):
-        e(f"MX{arr}.RSCALE {D_('rs', A[stat], D if stat.startswith('STs') else C, 4, 16, FP32)}, acc{acc}")
+        e(f"MX{arr}.RSCALE {D_('rs', A[stat], dv if stat.startswith('STs') else C, 4, 16, FP32)}, acc{acc}")
 
     def kc(c):
-        return tuple(A[nm] + c * C * D * 2 for nm in ("K", "V", "Q"))
+        return A["K"] + c * C * D * 2, A["V"] + c * C * dv * 2, A["Q"] + c * C * D * 2
 
     def stats(c):
         q = c % 4
@@ -487,10 +490,9 @@ def gen_prefill(T, prio=None, io=None):
         Kc, Vc, Qc = kc(c)
         sp = (c - 1) % 2
         g.L.append(f"# MX0: U, W, E, O of chunk {c}")
-        ldw(0, Vc, C, C, D * 2)
-        mm(0, 2, *cc(f"Tb{p}"), z=True, w=F_T)                  # U_0 = Tb V_0
-        ldw(0, Vc + 128, C, C, D * 2)
-        mm(0, 3, *cc(f"Tb{p}"), z=True)
+        for i in range(NB):
+            ldw(0, Vc + i * 128, C, C, dv * 2)
+            mm(0, 2 + i, *cc(f"Tb{p}"), z=True, w=F_T if i == 0 else None)     # U_i = Tb V_i
         ldw(0, Kc, C, C, D * 2)
         mm(0, 6, *cc(f"Tbg{p}"), z=True)                        # W_0 = Tbg K_0
         ldw(0, Kc + 128, C, C, D * 2)
@@ -500,29 +502,28 @@ def gen_prefill(T, prio=None, io=None):
         st(0, 7, A["Wn"] + 128, C, C, D * 2, s=S_WN)
         cfg(0)
         first = True
-        for i in (0, 1):
+        for i in range(NB):
             for j in (0, 1):
-                last = (i == 1 and j == 1)
+                last = (i == NB - 1 and j == 1)
                 ldw(0, A[f"Sbuf{sp}"] + i * C * D * 2 + j * 128, C, C, D * 2, 1,
                     w=F_S if first else None, s=R_S if last else None)
                 mm(0, 2 + i, A["Wn"] + j * 128, C, C, D * 2, w=S_WN if first else None)   # E = U - W S0^T
                 mm(0, 4 + i, Qc + j * 128, C, C, D * 2, z=(j == 0))                         # Q S0^T
                 first = False
-        st(0, 2, A["E"], C, C, D * 2)
-        st(0, 3, A["E"] + 128, C, C, D * 2, s=S_E)
+        for i in range(NB):
+            st(0, 2 + i, A["E"] + i * 128, C, C, dv * 2, s=S_E if i == NB - 1 else None)
         cfg(0, rowscale=f"STd{q}")
-        st(0, 2, A[f"Ed{c % 2}"], C, C, D * 2, w=R_ED)
-        st(0, 3, A[f"Ed{c % 2}"] + 128, C, C, D * 2, s=F_ED)
+        for i in range(NB):
+            st(0, 2 + i, A[f"Ed{c % 2}"] + i * 128, C, C, dv * 2, w=R_ED if i == 0 else None, s=F_ED if i == NB - 1 else None)
         cfg(0)
-        rscale(0, 4, f"STg{q}")
-        rscale(0, 5, f"STg{q}")
-        ldw(0, A["E"], C, C, D * 2, w=S_E)
-        mm(0, 4, *cc(f"Aqk{p}"), w=S_AQK)
-        ldw(0, A["E"] + 128, C, C, D * 2)
-        mm(0, 5, *cc(f"Aqk{p}"))
+        for i in range(NB):
+            rscale(0, 4 + i, f"STg{q}")
+        for i in range(NB):
+            ldw(0, A["E"] + i * 128, C, C, dv * 2, w=S_E if i == 0 else None)
+            mm(0, 4 + i, *cc(f"Aqk{p}"), w=S_AQK if i == 0 else None)
         r0 = c * C
-        st(0, 4, A["O"] + r0 * D * 4, C, C, D * 4, FP32)
-        st(0, 5, A["O"] + r0 * D * 4 + 256, C, C, D * 4, FP32, s=DONE0)
+        for i in range(NB):
+            st(0, 4 + i, A["O"] + r0 * dv * 4 + i * 256, C, C, dv * 4, FP32, s=DONE0 if i == NB - 1 else None)
 
     def state(c):                                # MX1: S = gam_C S + E_d^T K
         use(1)
@@ -532,15 +533,15 @@ def gen_prefill(T, prio=None, io=None):
         rscale(1, 0, f"STs{q}")
         rscale(1, 1, f"STs{q}")
         ldw(1, Kc, C, C, D * 2)
-        mm(1, 0, A[f"Ed{p}"], D, C, D * 2, 1, w=F_ED)
+        mm(1, 0, A[f"Ed{p}"], dv, C, dv * 2, 1, w=F_ED)
         ldw(1, Kc + 128, C, C, D * 2)
-        mm(1, 1, A[f"Ed{p}"], D, C, D * 2, 1, s=R_ED)
+        mm(1, 1, A[f"Ed{p}"], dv, C, dv * 2, 1, s=R_ED)
         if c < n - 1:
-            st(1, 0, A[f"Sbuf{p}"], D, C, D * 2, w=R_S, s=DONE1)
-            st(1, 1, A[f"Sbuf{p}"] + 128, D, C, D * 2, s=F_S)
+            st(1, 0, A[f"Sbuf{p}"], dv, C, D * 2, w=R_S, s=DONE1)
+            st(1, 1, A[f"Sbuf{p}"] + 128, dv, C, D * 2, s=F_S)
         else:
-            st(1, 0, A["Sout"], D, C, D * 4, FP32)
-            st(1, 1, A["Sout"] + 256, D, C, D * 4, FP32, s=DONE1)
+            st(1, 0, A["Sout"], dv, C, D * 4, FP32)
+            st(1, 1, A["Sout"] + 256, dv, C, D * 4, FP32, s=DONE1)
 
     PF = 2                                       # chunks of input prefetched ahead (the DMA queue is 8 deep)
     OL = 2                                       # O of chunk c is stored after U/W/E/O of chunk c + OL
@@ -558,8 +559,9 @@ def gen_prefill(T, prio=None, io=None):
         r0 = x * C
         for nm in ("g", "beta"):                 # in order of first use: stats, K K^T / Q K^T, U
             dma(A[nm] + r0 * 4, io[nm] + r0 * 4, 1, C, C * 4, C * 4, FP32, s=SEM_IN)
-        for nm in ("K", "Q", "V"):
-            dma(A[nm] + r0 * D * 2, io[nm] + r0 * D * 2, C, D, D * 2, D * 2, BF16, s=SEM_IN)
+        for nm in ("K", "Q", "V"):            # 0.3.3: V is dv wide here, D wide in LPDDR5X (io["V"] points at this tile's columns)
+            w_ = dv if nm == "V" else D
+            dma(A[nm] + r0 * w_ * 2, io[nm] + r0 * D * 2, C, w_, w_ * 2, D * 2, BF16, s=SEM_IN)
 
     def io_in(x):                                # wait for chunk x, then prefetch chunk x + PF
         if io is None:
@@ -576,7 +578,7 @@ def gen_prefill(T, prio=None, io=None):
             return
         r0 = x * C
         done_out.add(x)
-        dma(io["O"] + r0 * D * 4, A["O"] + r0 * D * 4, C, D, D * 4, D * 4, FP32, s=SEM_OUT)
+        dma(io["O"] + r0 * D * 4, A["O"] + r0 * dv * 4, C, dv, D * 4, dv * 4, FP32, s=SEM_OUT)
 
     use(None)
     pro.append(f"# xcc gdn_prefill (pipelined, 0.3.1): one Gated DeltaNet head, {T} tokens, chunks of {C}, d = {D}")
@@ -589,16 +591,16 @@ def gen_prefill(T, prio=None, io=None):
         sig[r] += k
     if io is not None:
         io_load(0)
-        dma(A["S0"], io["S0"], D, D, D * 2, D * 2, BF16, s=SEM_S0)
+        dma(A["S0"], io["S0"], dv, D, D * 2, D * 2, BF16, s=SEM_S0)
     use(1)
     if io is not None:
         e(f"SEM.WAIT sem{SEM_S0}"); wt[SEM_S0] += 1
     ldw(1, *cc("I"))
     for j in (0, 1):
-        mm(1, j, A["S0"] + j * 128, D, C, D * 2, z=True)
+        mm(1, j, A["S0"] + j * 128, dv, C, D * 2, z=True)
     cfg(1)
-    st(1, 0, A["Sbuf1"], D, C, D * 2, w=R_S)
-    st(1, 1, A["Sbuf1"] + 128, D, C, D * 2, s=F_S)
+    st(1, 0, A["Sbuf1"], dv, C, D * 2, w=R_S)
+    st(1, 1, A["Sbuf1"] + 128, dv, C, D * 2, s=F_S)
     first = list(range(min(2, n)))
     for c in first:
         io_in(c)
@@ -688,13 +690,13 @@ def gen_prefill(T, prio=None, io=None):
         use(None); g.L = out
         for x in [x for x in range(n) if x not in done_out]:
             g.L.append(f"    SEM.WAIT sem{DONE0}"); wt[DONE0] += 1
-            dma(io["O"] + x * C * D * 4, A["O"] + x * C * D * 4, C, D, D * 4, D * 4, FP32, s=SEM_OUT)
+            dma(io["O"] + x * C * D * 4, A["O"] + x * C * dv * 4, C, dv, D * 4, dv * 4, FP32, s=SEM_OUT)
     g.L.append("    FENCE.ACC")
     for r in range(1, 32):
         for _ in range(sig[r] - wt[r]):
             g.L.append(f"    SEM.WAIT sem{r}")
     if io is not None:                           # final state to LPDDR5X
-        dma(io["Sout"], A["Sout"], D, D, D * 4, D * 4, FP32, s=SEM_OUT)
+        dma(io["Sout"], A["Sout"], dv, D, D * 4, D * 4, FP32, s=SEM_OUT)
         g.L.append(f"    SEM.WAIT sem{SEM_OUT}")
     g.L.append("    wfi")
     return "\n".join(g.L) + "\n", A
@@ -778,6 +780,53 @@ def tune_prefill(T=512, iters=4, seed=5, timing=None, shift=0.0):
             pr = {k: v - (shift if k[0] == 1 else 0) for k, v in pr.items()}
         r = run_prefill(T, seed, timing, prio=pr)
         r["prio"] = pr
+        if r["cycles"] < best["cycles"]:
+            best = r
+    return best
+
+
+def run_split(T=512, seed=5, timing=None, prios=(None, None)):
+    """0.3.3 (task 17): one head on two tiles, each with half of the value dimension (dv = 64): the state
+    rows are independent. Both tiles compute K K^T and the inverse (duplicated); U, E, O and the state halve."""
+    import xcrysim as X
+    from xcrysim import fp
+    rng = np.random.default_rng(seed)
+    S0 = fp.round_to(rng.standard_normal((D, D)) * 0.05, fp.BF16)
+    k = rng.standard_normal((T, D)); k /= np.linalg.norm(k, axis=1, keepdims=True); k = fp.round_to(k, fp.BF16)
+    v = fp.round_to(rng.standard_normal((T, D)), fp.BF16)
+    q = fp.round_to(rng.standard_normal((T, D)) / np.sqrt(D), fp.BF16)
+    gl = np.log(rng.uniform(0.85, 0.999, T)).astype(np.float32)
+    beta = rng.uniform(0.1, 0.9, T).astype(np.float32)
+    progs, As = [], []
+    for h in (0, 1):
+        src, A = gen_prefill(T, prios[h], dv=64)
+        progs.append(X.assemble(src)); As.append(A)
+    chip = X.Chip(progs, timing=timing, trace=True)
+    for h, A in enumerate(As):
+        def put(addr, arr, dt):
+            chip.mem.put(addr, fp.to_bytes(np.asarray(arr, np.float32).reshape(-1), dt), h)
+        put(A["K"], k, fp.BF16); put(A["Q"], q, fp.BF16)
+        put(A["V"], v[:, h * 64:(h + 1) * 64], fp.BF16); put(A["S0"], S0[h * 64:(h + 1) * 64], fp.BF16)
+        put(A["g"], gl, fp.FP32); put(A["beta"], beta, fp.FP32)
+        put(A["I"], np.eye(C), fp.BF16)
+        put(A["cst"], np.array([-1.0, 0.0]), fp.FP32)
+    cyc = chip.run()
+    O = np.concatenate([fp.from_bytes(chip.mem.get(A["O"], T * 64 * 4, h), fp.FP32, T * 64).reshape(T, 64)
+                        for h, A in enumerate(As)], 1)
+    S = np.concatenate([fp.from_bytes(chip.mem.get(A["Sout"], 64 * D * 4, h), fp.FP32, 64 * D).reshape(64, D)
+                        for h, A in enumerate(As)], 0)
+    Or, Sr = reference(S0, k, v, q, gl, beta)
+    return dict(T=T, cycles=cyc, per_token=cyc / T, err_o=float(np.max(np.abs(O - Or)) / np.max(np.abs(Or))),
+                err_s=float(np.max(np.abs(S - Sr)) / np.max(np.abs(Sr))), chip=chip,
+                mx_busy=[tl.stats["mx_busy"] for tl in chip.tiles[:2]])
+
+
+def tune_split(T=512, iters=4, seed=5, timing=None):
+    """Profile-guided merge for run_split (both tiles run the same schedule)."""
+    best = r = run_split(T, seed, timing)
+    for _ in range(iters):
+        pr = profile(r["chip"])
+        r = run_split(T, seed, timing, prios=(pr, pr))
         if r["cycles"] < best["cycles"]:
             best = r
     return best
