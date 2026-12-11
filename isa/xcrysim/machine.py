@@ -277,7 +277,9 @@ class Tile:
         self.wait_since = None       # 0.3.2: cycle the current wait began (watchdog)
         self.in_reset = False        # 0.3.2: held in reset by the chip controller
         self.windows = None          # 0.3.2: DMA windows [(key, lo, hi, writable)]; None = no check
-        self.stats = dict(instr=0, mx_busy=[0, 0], mx_macs=[0, 0], dma_busy=0, dma_bytes=0, vpu=0, stu=0, stu_busy=0)
+        self.stats = dict(instr=0, mx_busy=[0, 0], mx_macs=[0, 0], dma_busy=0, dma_bytes=0, vpu=0, stu=0, stu_busy=0,
+                          bank_conflict=0)
+        self.bank_act = []      # 0.3.3: (start, per-cycle bank masks) of running orders that stream tile SRAM
 
     def xr(self, r):
         return self.x[r] & 0xFFFFFFFF
@@ -476,12 +478,60 @@ class Chip:
                 tl.sem[o.w] += 1
             self._trap(tl, "SHAPE" if o.unit.startswith("MX") else "RANGE", unit, o.pc, str(e))
             return False
+        if self.T.get("bank_model"):             # 0.3.3: SRAM bank conflicts stretch the order (xcry_hpm7)
+            extra = self._bank_stall(tl, o, max(1, dur))
+            if extra:
+                dur = max(1, dur) + extra
+                if o.hold is not None:
+                    o.hold += extra
+                tl.stats["bank_conflict"] += extra
         o.end = self.t + max(1, dur)
         for r in res:
             tl.res_free[r] = self.t + o.hold if (o.hold is not None and r.endswith(".pipe")) else o.end
         self._check_hazard(o.reads, o.writes, o, f"{o}")
         self.inflight.append(o)
         return True
+
+    def _bank_masks(self, tl, o, dur):
+        """Per-cycle sets of SRAM banks (32 x 64-byte interleave) an order touches on its own tile: one row per
+        cycle for strided blocks, the whole transfer spread evenly over its duration otherwise."""
+        nb, line = self.T.get("sram_banks", 32), 64
+        out = None
+        for r in list(o.reads) + list(o.writes):
+            key = r[0]
+            if key[0] != "sram" or key[1] != tl.idx:
+                continue
+            if r.rows is not None:
+                offs, w = r.rows
+            else:
+                lines = -(-(r[2] - r[1]) // line)
+                per = max(1, -(-lines // dur))
+                offs = r[1] + np.arange(0, lines, per, dtype=np.int64) * line
+                w = per * line
+            m = np.zeros(len(offs), np.int64)
+            for k in range(-(-w // line)):
+                m |= np.left_shift(np.int64(1), ((offs + k * line) // line) % nb)
+            if out is None:
+                out = m
+            else:                                # several regions of one order are streamed side by side
+                n = max(len(out), len(m))
+                out = np.pad(out, (0, n - len(out))) | np.pad(m, (0, n - len(m)))
+        return out
+
+    def _bank_stall(self, tl, o, dur):
+        m = self._bank_masks(tl, o, dur)
+        t = self.t
+        tl.bank_act = [(s, x) for s, x in tl.bank_act if s + len(x) > t]
+        if m is None:
+            return 0
+        extra = 0
+        for s, x in tl.bank_act:
+            a0, b0 = (0, t - s) if t >= s else (s - t, 0)      # aligned starts in m and in x
+            n = min(len(m) - a0, len(x) - b0)
+            if n > 0:
+                extra += int(np.count_nonzero(m[a0:a0 + n] & x[b0:b0 + n]))
+        tl.bank_act.append((t + extra, m))
+        return extra
 
     def _check_hazard(self, reads, writes, me, who):
         for e in self.inflight:
@@ -568,8 +618,10 @@ class Chip:
                 mx["shadow"] = W
                 mx["shadow_dt"] = d.dt
             o.apply = ap_ldw
-            st["mx_busy"][arr] += self.T["mx_ldw_cycles"]
-            return self.T["mx_ldw_cycles"]
+            # 0.3.3 (D-010): a 16-bit weight block is two FP8 blocks (hi, lo), so it loads twice
+            lc = self.T["mx_ldw_cycles"] * (self.T.get("mx_16bit_ldw_loads", 1) if d.dt in (fp.BF16, fp.FP16, fp.FP32) else 1)
+            st["mx_busy"][arr] += lc
+            return lc
         if n.endswith(".SWAP"):
             def ap_swap():
                 mx["active"], mx["shadow"] = mx["shadow"], mx["active"]
@@ -661,6 +713,8 @@ class Chip:
                 elif rowop == 3:    # 0.3: skala po redu (tokenu), kolona 2 statistike
                     Y = (Y * stat[:, 2:3]).astype(np.float32)
             Y = fp.ACT[cfg["act"]](Y.astype(np.float32))
+            if cfg.get("resid"):                         # 0.3.3 (D-010): low part of an FP8 hi/lo pair
+                Y = (Y - fp.round_to(Y, d.dt)).astype(np.float32)
             full = None
             if stat_out is not None:
                 full = mem.read(sd, i).astype(np.float32)
@@ -873,7 +927,8 @@ class Chip:
                                          scale=float(tl.f[f["rs2"]]) if c & 64 else 1.0,
                                          rowop=(c >> 7) & 3, stat=tl.td[(c >> 9) & 7].copy() if (c >> 7) & 3 else None,
                                          colscale=tl.td[(c >> 13) & 7].copy() if c >> 12 & 1 else None,
-                                         mask=(c >> 16) & 3)   # 0.3.1: 1 keep col <= row, 2 keep col < row
+                                         mask=(c >> 16) & 3,   # 0.3.1: 1 keep col <= row, 2 keep col < row
+                                         resid=(c >> 18) & 1)  # 0.3.3 (D-010): store the FP8 rounding remainder
                 q.append(o)
             else:
                 cost = self._exec_sync(tl, ins, f)
@@ -954,7 +1009,7 @@ class Chip:
             tl.csr[a["csr"]] = tl.xr(a["rs1"])
         elif op == "csrr":
             v = {"xcry_tileid": tl.idx % self.tpc | (tl.idx // self.tpc) << 5,
-                 "xcry_cyc": self.t}.get(a["csr"], tl.csr.get(a["csr"], 0))
+                 "xcry_cyc": self.t, "xcry_hpm7": tl.stats["bank_conflict"]}.get(a["csr"], tl.csr.get(a["csr"], 0))
             tl.setx(a["rd"], v)
         else:
             raise SimError(f"nepodrzana instrukcija {op}")
@@ -1051,6 +1106,11 @@ class Chip:
         if op in ("VADD.F", "VSUB.F", "VMUL.F", "VFMA.F"):
             x, y = V[f["rs1"]], np.float32(tl.f[f["rs2"]])
             V[f["rd"]] = {"VADD.F": x + y, "VSUB.F": x - y, "VMUL.F": x * y, "VFMA.F": V[f["rd"]] + x * y}[op]
+            tl.stats["vpu"] += 1
+            return self.T["vpu_cycles"]
+        if op == "VQRES":     # 0.3.3 (D-010): remainder after rounding to FP8 E4M3
+            x = V[f["rs1"]]
+            V[f["rd"]] = (x - fp.round_to(x, fp.FP8E4M3)).astype(np.float32)
             tl.stats["vpu"] += 1
             return self.T["vpu_cycles"]
         if op in ("VEXP", "VRSQRT", "VRCP", "VSILU", "VGELU"):
