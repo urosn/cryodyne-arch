@@ -1,7 +1,7 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.3.6"
+version: "0.3.7"
 date: "2026-12-11"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
@@ -103,6 +103,8 @@ instructions:
   - {name: VBCAST, opcode: custom-1, funct3: 1, format: R, funct7: 4, operands: "v(rd), f(rs1)", sync: true, pseudo: "v[rd][i] = f[rs1], all 64 lanes"}
   - {name: VQUANT.NV4, opcode: custom-1, funct3: 1, format: R, funct7: 5, operands: "v(rd), td(rs1), x(rs2)", sync: true,
      pseudo: "each block of 16 lanes of v[rd][0:vl] -> NVFP4 in td[rs1] at element x[rs2]: scale = FP8(max|v|/6), elems = FP4(v/scale)"}
+  - {name: VQUANT.MX4, opcode: custom-1, funct3: 1, format: R, funct7: 9, operands: "v(rd), td(rs1), x(rs2)", sync: true,
+     pseudo: "0.3.7 (task 39): each block of 32 lanes of v[rd][0:vl] -> MXFP4 in td[rs1] at element x[rs2]: scale = 2^(floor(log2 max|v|) - 2) (E8M0), elems = FP4(v/scale)"}
   - {name: VSETVL, opcode: custom-1, funct3: 1, format: R, funct7: 6, operands: "x(rd), x(rs1)", sync: true, pseudo: "vl = min(x[rs1], 64); x[rd] = vl   # 0.3"}
   - {name: VREDARGMAX, opcode: custom-1, funct3: 1, format: R, funct7: 7, operands: "x(rd), v(rs1)", sync: true, pseudo: "x[rd] = first i < vl with v[rs1][i] = max   # 0.3"}
   - {name: VTOPK, opcode: custom-1, funct3: 1, format: R, funct7: 8, operands: "v(rd), v(rs1), x(rs2)", sync: true, pseudo: "merge (v[rs1][i], x[rs2]+i), i < vl, into the sorted top-16 list (values v[rd], indices v[rd+1] as exact FP32 integers); 4 cycles   # 0.3"}
@@ -152,7 +154,7 @@ csr:
   xcry_hpm4: {addr: 0x7D4, desc: "0.3: STU busy cycles"}
   xcry_hpm5: {addr: 0x7D5, desc: "0.3: VPU busy cycles"}
   xcry_hpm6: {addr: 0x7D6, desc: "0.3: core cycles stalled on a semaphore, BAR or full queue"}
-  xcry_hpm7: {addr: 0x7D7, desc: "0.3: SRAM bank-conflict cycles"}
+  xcry_hpm7: {addr: 0x7D7, desc: "0.3.7: cycles a unit waits for an SRAM bank, summed over units (port-cycles)"}
 
 # Vremenski model simulatora (procena, ne izmereno; menja se kad stignu podaci iz RTL-a i PDK-a)
 timing:
@@ -161,9 +163,10 @@ timing:
   issue_queue_depth: 8
   mx_ldw_cycles: 64            # 64 reda tezina
   mx_fp4_kblocks: true        # 0.3.6 (D-013): FP4 weights for MX.LDW in layout T (N x K), scale blocks along K
-  mx_fp4_x2: true             # 0.3.5 (task 28, D-011): FP4 x FP4 at twice the FP8 rate (K <= 128 per MX.MM, 128 x 64 FP4 weight block)
+  mx_fp4_x2: true             # 0.3.5 (task 28, D-011): FP4 x FP4 at twice the FP8 rate (K <= 128 per MX.MM, 128 x 64 FP4 weight block); 0.3.7 (D-014): MXFP4 only
   mx_16bit_ldw_loads: 2        # 0.3.3 (D-010): a BF16 / FP16 weight block loads as FP8 hi and lo
   bank_model: true             # 0.3.3: charge SRAM bank conflicts (32 banks, 64-byte interleave); counter xcry_hpm7
+  bank_arb: cycle              # 0.3.7 (task 40): per-cycle arbitration as rtl/xcry_sram.v; "overlap" = 0.3.3-0.3.6 estimate
   mx_mm_cycles: "M + 127"      # M redova kroz niz 64x64 (provereno modelom step4)
   mx_pipelined: true           # 0.3: MX.MM occupies the array input for M cycles; results land at M + 127
   mx_drain_latency: 8          # 0.3: accumulator-port epilogue latency (exp, row max, row sum)

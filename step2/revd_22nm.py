@@ -21,6 +21,7 @@ PHYS = dict(
     pe_um2_asap7=96.6,       # izmereno sintezom (step3): PE FP8 + FP4x2 na ASAP7
     dens_7_to_22=6.0,        # odnos gustine 7 -> 22 nm (raspon 5-8)
     util=0.70,               # iskoriscenje povrsine u nizu
+    epi_um2_asap7_per_array=97300,   # 0.3.7 (D-015): MX.ST epilogue, 64 basic lanes (BF16 multipliers) + 16 shared exp / 1/x lanes + row tree
     tile_overhead=0.25,      # VU, Snitch, ruter, DMA po polju, kao udeo povrsine nizova
     sram_mm2_per_mb=1.6,     # SRAM makroi na 22 nm (bitcelija ~0,11 um2, sa periferijom)
     sram_mb_per_array=1.25,  # kao rev C (2,5 MB po polju sa dva niza)
@@ -61,7 +62,8 @@ def die_area(arrays, bus_bits):
     p = PHYS
     pe = p["pe_um2_asap7"] * p["dens_7_to_22"] / p["util"]
     mac = arrays * 4096 * pe / 1e6
-    return dict(mac=mac, tile=mac * p["tile_overhead"], sram=arrays * p["sram_mb_per_array"] * p["sram_mm2_per_mb"],
+    epi = arrays * p["epi_um2_asap7_per_array"] * p["dens_7_to_22"] / p["util"] / 1e6
+    return dict(mac=mac, epi=epi, tile=mac * p["tile_overhead"], sram=arrays * p["sram_mb_per_array"] * p["sram_mm2_per_mb"],
                 phy=bus_bits / 64 * p["phy_mm2_per_64bit"], misc=p["misc_mm2"])
 
 

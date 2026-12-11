@@ -29,7 +29,7 @@ def put_fp4(ch, base, a, dt, stride, scaleoff):
     ch.mem.put(base + scaleoff, s)
 
 
-def run_fp4(K, M=64, dt=fp.NVFP4, x2=True, adt=None):
+def run_fp4(K, M=64, dt=fp.MXFP4, x2=True, adt=None):
     adt = dt if adt is None else adt
     rng = np.random.default_rng(5)
     W = rng.standard_normal((K, 64)).astype(np.float32)
@@ -68,7 +68,9 @@ def test_fp4_x2_limits():
         run_fp4(128, adt=fp.FP8E4M3)       # mixed FP4 weights x FP8 activations stay at K <= 64
     with pytest.raises(X.SimError):
         run_fp4(128, x2=False)              # switched off: FP4 at the FP8 rate
-    out, ref, _, _ = run_fp4(128, dt=fp.MXFP4)
+    with pytest.raises(X.SimError):
+        run_fp4(128, dt=fp.NVFP4)           # 0.3.7 (D-014): NVFP4 stays at the FP8 rate (compiler converts to MXFP4)
+    out, ref, _, _ = run_fp4(64, dt=fp.NVFP4)
     assert np.allclose(out, ref, rtol=1e-5, atol=1e-4)
 
 
