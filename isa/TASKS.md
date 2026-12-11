@@ -77,7 +77,7 @@
     Total: (1) about 4 h; (2) about 2 months of a board engineer plus a V80 pair; (3) about 22 person-weeks after the PHY is chosen.
 
 ## New from 0.3.6 (11 December 2026)
-38. **FP4 weight scale blocks should run along K. DECISION.** The 0.3.5 memory layout puts the FP4 block scales of a weight block along N (rows of 64 outputs), so the two weights of a cell have two scales. The RTL cell with that layout synthesises to 140.0 µm² (ASAP7), +45 % over the 96.6 µm² of the area model (D-011), about +73 mm² per D-48 die at 22 nm (196,608 PEs). With scale blocks along K (the OCP MX convention, weights stored N x K as in PyTorch), both weights of a cell share one scale and the cell is 96.8 µm², as the model assumes. Change: FP4 weights in N x K layout (MX.LDW with the transposed layout for FP4), xcrysim and xcc to follow. Recommended.
+38. **DECIDED (D-013) and done in 0.3.6:** FP4 weights for MX.LDW in layout T (N x K), scale blocks along K; xcrysim, tests and the RTL cell FP4X2 = 2 (bit-exact against xcrysim). Was: **FP4 weight scale blocks should run along K. DECISION.** The 0.3.5 memory layout puts the FP4 block scales of a weight block along N (rows of 64 outputs), so the two weights of a cell have two scales. The RTL cell with that layout synthesises to 140.0 µm² (ASAP7), +45 % over the 96.6 µm² of the area model (D-011), about +73 mm² per D-48 die at 22 nm (196,608 PEs). With scale blocks along K (the OCP MX convention, weights stored N x K as in PyTorch), both weights of a cell share one scale and the cell is 96.8 µm², as the model assumes. Change: FP4 weights in N x K layout (MX.LDW with the transposed layout for FP4), xcrysim and xcc to follow. Recommended.
 39. **NVFP4 at 2x in the cell.** The RTL does MXFP4 (power-of-two E8M0 scales, a shift). NVFP4 scales are E4M3, so the cell would multiply scale mantissas as well: more area, not synthesised. VQUANT.NV4 writes NVFP4 activations, so either add VQUANT.MX4 and run MXFP4 at 2x, or synthesise the NVFP4 cell and decide. Depends on task 32 (accuracy) and 38.
 40. **The xcrysim bank model is off in both directions.** Against the cycle model of rtl/xcry_sram.v (round robin per bank, bit-exact with cosim.ref_sram): two streams in lockstep on the same bank sequence cost 1 stall cycle in RTL (the second stream shifts by one cycle and stays clear), xcrysim charges 64; four ports on different strides cost 15 cycles in RTL, xcrysim 6. The bank tuning of tasks 27, 30 and 34 used the xcrysim model, so its gains are estimates. Replace _bank_stall with the per-cycle arbitration of the RTL, then retune BANK_SKEW and PAD (~1.5 h).
 41. **hpm7 definition.** The RTL counts stalled port-cycles (two streams on one bank: 127); xcrysim counts extra cycles of the later order (64). The spec should say which; port-cycles show which unit waits.
@@ -90,8 +90,7 @@
 |---|---|---|
 | 22, 25, 28, 29, 30 | done in 0.3.5 | — |
 | 37 | C2C, 37a–37c: agent prototype; board ~2 months; product ~22 person-weeks | ~4 h + outside |
-| 34, 35, 20a, 20c, 20d, 44 | done in 0.3.6 | — |
-| 38 | FP4 weights with scale blocks along K: decision, then xcrysim, xcc, test | ~1.5 h |
+| 34, 35, 38, 20a, 20c, 20d, 44 | done in 0.3.6 | — |
 | 39 | NVFP4 cell: synthesis, or VQUANT.MX4 | ~1 h |
 | 40, 41 | Cycle bank model in xcrysim, retune skews and padding; hpm7 definition | ~1.5 h |
 | 42 | GQA long prefill layout | ~1 h |

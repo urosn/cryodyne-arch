@@ -1,7 +1,7 @@
 # Xcry ISA 0.3.6: changes
 
 11 December 2026. Tasks 34 and 35 of isa/TASKS.md, and the RTL parts 20a, 20c and 20d as prototypes that
-co-simulate against xcrysim. New tasks 38–44. All tests pass (`python3 -m pytest isa/tests`).
+co-simulate against xcrysim. Decision D-013 (FP4 scale blocks along K). New tasks 38–44. All tests pass (`python3 -m pytest isa/tests`).
 
 ## 1. GQA row padding (task 34)
 
@@ -57,7 +57,7 @@ scales (E8M0) become exponents below the row or column maximum at the array edge
 row tags carry the maxima to int → FP32. The products of 128 codes fit the 46-bit partial sum.
 
 `rtl/cosim.py check_fp4()` runs MX.LDW (128 x 64 MXFP4) + SWAP + MMZ + ST on the RTL and on xcrysim:
-**bit-exact**, also with scales spread over 2^±6, same latency as FP8.
+**bit-exact**, also with scales spread over 2^±6, same latency as FP8 (D-013 cell, see below).
 
 Area (Yosys + ASAP7, `rtl/synth_area.py`, `rtl/results/area_asap7.csv`):
 
@@ -70,8 +70,13 @@ Area (Yosys + ASAP7, `rtl/synth_area.py`, `rtl/results/area_asap7.csv`):
 
 With the 0.3.5 layout the two weights of a cell have two scales, so the cell needs two shifters: +45 %, about
 +73 mm² per D-48 die at 22 nm. With scale blocks along K (OCP MX, weights stored N x K) the cell matches the
-model. Task 38 asks for that decision. `FP4X2 = 2` is co-simulated against the exact product (xcrysim has no FP4
-LDW with K blocks yet). NVFP4 (E4M3 scales) is not in the cell: task 39.
+model. NVFP4 (E4M3 scales) is not in the cell: task 39.
+
+**Decision D-013 (task 38):** FP4 weight scale blocks run along K. FP4 weights for `MX.LDW` are stored N x K
+(descriptor layout T, as PyTorch stores `Linear.weight`); `MX.LDW` refuses FP4 weights in row layout
+(`mx_fp4_kblocks: true`). xcrysim reads and writes FP4 in layout T. `check_fp4()` runs the D-013 cell
+(`FP4X2 = 2`) against xcrysim: bit-exact. `FP4X2 = 1` stays as the variant that was not chosen
+(`check_fp4n()`, against the exact product).
 
 ## 4. RTL 20a: drain epilogue
 
@@ -112,5 +117,6 @@ does not propagate stalls between more than two orders. Tasks 27, 30 and 34 tune
 - `step2/revc_sensitivity.py`: BASE with the measured factor. `step2/results/revd_22nm.csv` rerun.
 - `isa/rtl/xcry_pe.v`, `xcry_mx.v`, `tb_mx.v`: FP4X2. New: `xcry_drain.v`, `tb_drain.v`, `xcry_sram.v`, `tb_sram.v`.
 - `isa/rtl/cosim.py`: FP4, drain and SRAM co-simulation. `isa/rtl/synth_area.py`: two FP4 PE variants.
-- `isa/tests/test_v036.py`: 14 tests.
+- `isa/xcrysim/machine.py`: FP4 in layout T, MX.LDW rule of D-013. `isa/tests/test_v035.py`, `test_xcry.py`: FP4 weights N x K.
+- `isa/tests/test_v036.py`: 15 tests. `DECISIONS.md`: D-013.
 - `isa/xcry.yaml`: version 0.3.6.

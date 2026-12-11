@@ -139,6 +139,19 @@ Rasporedivač ograničava spojeni prolaz obrade ulaza na 2.048 tokena samo kada 
 (320 → 264); prilagodljivo daje oba: D-48 Duo 152 / 72 / 320, D-64 Duo 216 / 104 / 448 (8k / 64k / alati).
 *Posledice:* samo softver rasporedivača. Odlučio Uroš na predlog (stavka 25).
 
+**D-013 · 11. dec 2026 · Blokovi FP4 skala za težine idu duž K (raspored N × K)**
+FP4 težine za `MX.LDW` čuvaju se u rasporedu T, kao N × K (kao `weight` u PyTorch-u `Linear`), pa blok od 32
+(MXFP4) ili 16 (NVFP4) elemenata sa zajedničkom skalom ide duž dimenzije sabiranja K, po OCP MX konvenciji.
+`MX.LDW` sa FP4 deskriptorom bez rasporeda T je greška (`mx_fp4_kblocks: true` u `isa/xcry.yaml`). Aktivacije
+ostaju M × K, blokovi su i tamo duž K.
+*Zašto:* u RTL-u (stavka 20c) ćelija drži dve težine iz redova 2r i 2r+1. Sa blokovima duž N te dve težine imaju dve
+skale, pa ćelija treba dva pomerača: 140,0 µm² (ASAP7), +45 % prema modelu, oko +73 mm² po čipu D-48 na 22 nm.
+Sa blokovima duž K obe težine dele skalu, jedan pomerač je zajednički sa FP8 putanjom: 96,8 µm², koliko model
+površine (D-011) i pretpostavlja. Taj raspored je i standard za MX formate, pa se težine iz PyTorch-a ne preuređuju.
+*Posledice:* xcrysim čita i piše FP4 u rasporedu T; RTL ćelija `FP4X2 = 2` je bit po bit ista kao xcrysim
+(`isa/rtl/cosim.py check_fp4`). Kompajler (stavka 31) pakuje FP4 težine kao N × K. Odlučio Claude na Uroševo
+ovlašćenje („odluči kako misliš da je najbolje“, stavka 38).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?

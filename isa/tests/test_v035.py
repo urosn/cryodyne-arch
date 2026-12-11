@@ -10,12 +10,14 @@ import xcrysim as X  # noqa: E402
 from xcrysim import fp  # noqa: E402
 
 
-def td(name, base, rows, cols, stride, dt, scaleoff=0):
+def td(name, base, rows, cols, stride, dt, scaleoff=0, layout=0):
     L = [f"li t0, {base}", f"TD.SET {name}, t0, base", f"li t0, {rows}", f"TD.SET {name}, t0, rows",
          f"li t0, {cols}", f"TD.SET {name}, t0, cols", f"li t0, {stride}", f"TD.SET {name}, t0, stride",
          f"li t0, {dt}", f"TD.SET {name}, t0, dt"]
     if scaleoff:
         L += [f"li t0, {scaleoff}", f"TD.SET {name}, t0, scaleoff"]
+    if layout:
+        L += [f"li t0, {layout}", f"TD.SET {name}, t0, layout"]
     return L
 
 
@@ -32,14 +34,14 @@ def run_fp4(K, M=64, dt=fp.NVFP4, x2=True, adt=None):
     rng = np.random.default_rng(5)
     W = rng.standard_normal((K, 64)).astype(np.float32)
     A = rng.standard_normal((M, K)).astype(np.float32)
-    src = td("td0", 0, K, 64, 64, dt, 0x4000)
+    src = td("td0", 0, K, 64, K // 2, dt, 0x4000, layout=1)     # 0.3.6 (D-013): weights N x K, blocks along K
     if fp.is_packed(adt):
         src += td("td1", 0x8000, M, K, 64, adt, 0x4000)
     else:
         src += td("td1", 0x8000, M, K, 128, adt)
     src += ["MX0.LDW td0", "MX0.SWAP", "MX0.MMZ acc0, td1, s=1", "SEM.WAIT sem1", "wfi"]
     ch = X.Chip([X.assemble("\n".join("    " + x for x in src) + "\n")], timing=dict(mx_fp4_x2=x2))
-    put_fp4(ch, 0, W, dt, 64, 0x4000)
+    put_fp4(ch, 0, np.ascontiguousarray(W.T), dt, K // 2, 0x4000)
     if fp.is_packed(adt):
         put_fp4(ch, 0x8000, A, adt, 64, 0x4000)
         Aq = fp.round_to(A, adt)
@@ -48,7 +50,7 @@ def run_fp4(K, M=64, dt=fp.NVFP4, x2=True, adt=None):
         Aq = fp.round_to(A, adt)
     ch.run()
     t = ch.tiles[0]
-    ref = Aq @ fp.round_to(W, dt)
+    ref = Aq @ fp.round_to(np.ascontiguousarray(W.T), dt).T
     return t.mx[0]["acc"][0][:M], ref, t.stats, ch
 
 

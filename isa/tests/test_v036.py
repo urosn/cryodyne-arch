@@ -41,11 +41,12 @@ def test_rtl_fp4x2_matches_xcrysim():
 
 
 @needs_iverilog
-def test_rtl_fp4x2_k_blocks():
+def test_rtl_fp4x2_n_blocks_variant():
+    """FP4X2 = 1 (scale blocks along N, the layout D-013 did not choose) still matches the exact product."""
     import cosim
     W, A = cosim.data_fp4(40, seed=4, N=32, spread=5)
-    r, lat, Wq = cosim.run_rtl_fp4k(W, A, N=32)
-    ref = A.astype(np.float64) @ Wq.astype(np.float64)
+    r, lat = cosim.run_rtl_fp4(W, A, N=32)
+    ref = A.astype(np.float64) @ W.astype(np.float64)
     assert np.max(np.abs(r - ref)) / np.max(np.abs(ref)) < 1e-6
 
 
@@ -77,3 +78,14 @@ def test_rtl_sram_banks():
     one_bank = [cosim.strided(0, 32, 2048), cosim.strided(65536, 32, 2048, 1)]
     done, h, _ = cosim.run_rtl_sram(one_bank)
     assert max(done) == 64                                                   # one bank: the two streams take turns
+
+
+def test_fp4_weights_need_layout_t():
+    """D-013: MX.LDW refuses FP4 weights in row layout (scale blocks along N)."""
+    import xcrysim as X
+    from xcrysim import fp
+    from xcrysim.machine import Desc
+    ch = X.Chip([X.assemble("MX0.LDW td1\nwfi")])
+    ch.tiles[0].td[1] = Desc(0x10000, 64, 64, 32, fp.MXFP4, scaleoff=0x4000)
+    with pytest.raises(X.SimError):
+        ch.run()

@@ -70,7 +70,7 @@ def test_mx_formats(dt):
     W = rng.standard_normal((64, 64)).astype(np.float32)
     t.td[0] = Desc(0x0, 32, 64, 64, fp.FP8E4M3)
     stride = 32 if fp.is_packed(dt) else 64
-    t.td[1] = Desc(0x10000, 64, 64, stride, dt, scaleoff=0x4000)
+    t.td[1] = Desc(0x10000, 64, 64, stride, dt, layout=int(fp.is_packed(dt)), scaleoff=0x4000)   # FP4: N x K (D-013)
     t.td[2] = Desc(0x20000, 32, 64, 256, fp.FP32)
     ch.mem.write(t.td[0], 0, A)
     ch.mem.write(t.td[1], 0, W)
@@ -78,7 +78,8 @@ def test_mx_formats(dt):
     ch.run()
     C = ch.mem.read(t.td[2], 0)
     assert np.allclose(C, A @ Wq, rtol=1e-5, atol=1e-5)
-    assert np.max(np.abs(Wq - fp.round_to(W, dt))) == 0
+    Wr = fp.round_to(np.ascontiguousarray(W.T), dt).T if fp.is_packed(dt) else fp.round_to(W, dt)   # FP4: blocks along K (D-013)
+    assert np.max(np.abs(Wq - Wr)) == 0
 
 
 def test_vquant_nv4_matches_pack():
