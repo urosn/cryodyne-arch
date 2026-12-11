@@ -1,6 +1,6 @@
 # Xcry ISA 0.3.7: changes
 
-11 December 2026. Tasks 39–43 of isa/TASKS.md, decision D-014. New tasks 45–47. All tests pass
+11 December 2026. Tasks 39–43 and 45 of isa/TASKS.md, decisions D-014 and D-015. New tasks 45–47. All tests pass
 (`python3 -m pytest isa/tests`). Numbers in `isa/pdf/results_v037.json`.
 
 ## 1. Bank conflicts per cycle (tasks 40, 41)
@@ -72,11 +72,21 @@ lanes per D-48 die are ~141 mm² at 22 nm. The area model counts 41 mm² for all
 Task 45 proposes a basic lane plus shared exp / reciprocal (~58 mm²) and BF16-precision multipliers. The pipeline
 goes to the RTL work (20b). The RTL files of the epilogue were not changed here.
 
-## 5. Files
+## 5. Epilogue in the area model (D-015, task 45)
+
+Decision D-015 (Uroš): a basic lane per column (scale, colscale, row scale with BF16-precision multipliers, bias
+and resid with an FP32 adder, convert to FP8 / BF16) plus exp / reciprocal shared by 16 lanes per array, 4 cycles
+per row only for softmax and activation rows. A BF16-precision multiplier synthesises to 18 µm² (FP32: 273).
+Per array 97,300 µm² ASAP7: basic lanes 1.17 mm², shared lanes 3.13 mm², row trees 0.37 mm² for D-48, about
+40 mm² at 22 nm. `step2/revd_22nm.py` adds it as `epi`: D-48 die 384 → 425 mm² (yield 0.74 → 0.71), D-64 484 →
+538 mm². Agent counts do not change; D-48 Duo card price 8,497 → 8,529 USD, D-64 Duo 8,579 → 8,626. The 4-cycle
+rows are not yet in xcrysim timing (task 48).
+
+## 6. Files
 
 - `isa/xcrysim/machine.py`: `bank_arb`, VQUANT.MX4, D-014 rule. `isa/xcry.yaml`: 0.3.7, `bank_arb`, hpm7, VQUANT.MX4.
 - `isa/xcc/gdn_prefill.py`: RING, BANK_SKEW, BANK_SKEW_HALF. `attn_gqa.py`, `attn_prefill.py`: BANK_SKEW.
-- `step2/revc_sensitivity.py`: factor fit. `step2/results/revd_22nm.csv` rerun.
+- `step2/revc_sensitivity.py`: factor fit. `step2/revd_22nm.py`: epilogue area. `step2/results/revd_22nm.csv` rerun.
 - `isa/rtl/xcry_pe_nv4.v`, `isa/rtl/synth_extra.py` (new files only; the other RTL files are unchanged).
 - `isa/tests/test_v037.py`; `test_v033.py` threshold of the GDN skew test (−21 % with the new model); `test_v035.py`,
-  `test_v036.py` for D-014 and VQUANT.MX4. `DECISIONS.md`: D-014.
+  `test_v036.py` for D-014 and VQUANT.MX4. `DECISIONS.md`: D-014, D-015.

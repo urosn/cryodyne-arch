@@ -161,6 +161,16 @@ oko +82 do +99 mm² po čipu D-48 na 22 nm). Kod MXFP4 skala je samo pomeranje.
 *Posledice:* stavka 32 meri tačnost MXFP4 (a ne NVFP4) aktivacija; ako MXFP4 izgubi previše, ponovo otvoriti.
 Odlučio Uroš na predlog (stavka 39).
 
+**D-015 · 11. dec 2026 · Epilog pražnjenja: osnovna traka po koloni + deljene exp / 1/x jedinice**
+Svaka od 64 kolone niza ima osnovnu traku epiloga `MX.ST`: skala, colscale i skala reda sa množačima preciznosti
+BF16, bias i resid sa FP32 sabiračem, i konverziju u FP8 / BF16. exp i 1/x (online softmax, NORM, SiLU, GELU) deli
+16 traka po nizu, sa 4 takta po redu samo za te redove.
+*Zašto:* sve jedinice u svakoj traci su ~141 mm² po čipu D-48 na 22 nm. Ovako je ~40 mm²: osnovne trake 1,17 mm²
+(ASAP7, množač BF16 18 µm² prema 273 µm² za FP32), deljene trake 3,13 mm², stabla reda 0,37 mm².
+*Posledice:* model površine (`step2/revd_22nm.py`) dobija `epi` = 97.300 µm² ASAP7 po nizu (~40 mm² za D-48).
+Redovi sa softmax-om ili aktivacijom u epilogu traju 4 takta umesto 1 (xcrysim: stavka 48). RTL (20a/20b) prati.
+Odlučio Uroš na predlog (stavka 45).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?

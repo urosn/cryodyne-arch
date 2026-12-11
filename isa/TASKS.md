@@ -86,8 +86,9 @@
 44. **Agent search stopped at the first failure (fixed in 0.3.6).** swarm_sim.max_ok took the largest passing count, so past the memory limit, where few agents finish, a p95 dip could pass (D-64 Quad 64k showed 704 instead of 280). Now the first failure ends each criterion.
 
 ## New from 0.3.7 (11 December 2026)
-45. **Drain epilogue area. DECISION.** The epilogue of 0.3.x (scale, bias, colscale, row scale, convert, resid, plus online softmax, NORM, SiLU, GELU per lane) is ~141 mm² per D-48 die at 22 nm with every unit in all 3,072 lanes; the area model counts 41 mm² for all tile logic besides the arrays (tile_overhead 0.25). Options: (a) basic lane (scale, bias, colscale, row scale, convert, resid: ~30 mm²) plus exp / reciprocal shared by 16 lanes per array, 4 cycles per row only for softmax and activation rows (~28 mm²): ~58 mm²; (b) basic lane only, softmax and activations on the VPU (~30 mm², VPU load grows); (c) BF16-precision multipliers in the epilogue (outputs are FP8 / BF16), roughly half the multiplier area. Recommended: (a) with (c), then put the result in the area model.
+45. **DECIDED (D-015), done 0.3.7:** basic lane per column (BF16 multipliers) + exp / 1/x shared by 16 lanes per array; ~40 mm² per D-48 die, now in the area model (epi). Was: **Drain epilogue area. DECISION.** The epilogue of 0.3.x (scale, bias, colscale, row scale, convert, resid, plus online softmax, NORM, SiLU, GELU per lane) is ~141 mm² per D-48 die at 22 nm with every unit in all 3,072 lanes; the area model counts 41 mm² for all tile logic besides the arrays (tile_overhead 0.25). Options: (a) basic lane (scale, bias, colscale, row scale, convert, resid: ~30 mm²) plus exp / reciprocal shared by 16 lanes per array, 4 cycles per row only for softmax and activation rows (~28 mm²): ~58 mm²; (b) basic lane only, softmax and activations on the VPU (~30 mm², VPU load grows); (c) BF16-precision multipliers in the epilogue (outputs are FP8 / BF16), roughly half the multiplier area. Recommended: (a) with (c), then put the result in the area model.
 46. **xcc: NVFP4 → MXFP4 conversion pass (follows D-014).** Weights converted offline, activations through VQUANT.MX4; part of 31f (~0.5 h).
+48. **Epilogue timing of D-015 in xcrysim and RTL.** Rows with rowop 1/2 or act 1/2 take 4 cycles in the drain (16 shared lanes); xcrysim MX.ST still charges 1 per row. Add it, rerun attention and GDN, and give it to the RTL thread for 20a / 20b (~1 h).
 47. **Bank model residual.** The per-cycle model gives existing orders priority and charges an overtaken cycle to the new order; per-case error is still up to ±10 cycles on random streams. Good enough for tuning; the RTL of the tile (20b) will be the reference.
 
 ## Time estimates for the open items (11 December 2026)
@@ -97,7 +98,8 @@
 | 37 | C2C, 37a–37c: agent prototype; board ~2 months; product ~22 person-weeks | ~4 h + outside |
 | 34, 35, 38, 20a, 20c, 20d, 44 | done in 0.3.6 | — |
 | 39–43 | done in 0.3.7 | — |
-| 45 | Drain epilogue area: decision, then area model | ~0.5 h |
+| 45 | done (D-015) | — |
+| 48 | Epilogue timing of D-015 in xcrysim | ~1 h |
 | 46 | xcc NVFP4 → MXFP4 pass | ~0.5 h |
 | 32 | FP4 activation accuracy: needs a GPU run of Qwen3-Next with NVFP4 activations (outside this container) | ~2 h + GPU |
 | 31 | Compiler, 31a–31i: agent prototype; product 4–6 people, 9–12 months | ~13.5 h |
