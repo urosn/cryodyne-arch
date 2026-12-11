@@ -2,8 +2,9 @@
 """CRYODYNE korak 2a-revD-14: iste kartice (D-48 Duo, D-64 Duo, D-64 Quad) na Samsung 14 nm, i poluge
 koje vracaju prednost po vatu nad GPU-om iz 2029. (11. dec 2026)
 
-Agenti: simulacija roja (swarm_sim + revc_sensitivity, osnova v3), kao revd_22nm.py, ali sa k1_rec_pf = 10.3
-(D-010, 16-bitni operandi u 3 prolaza). Povrsina, snaga i cena: formule iz revd_22nm.py; 14 nm vrednosti
+Agenti: simulacija roja (swarm_sim + revc_sensitivity, osnova v3), kao revd_22nm.py, sa osnovom ISA 0.3.8
+(TASKS 67): faktor rekurentnog prefill-a 10.07 + 966 / T, FP4 x2 (MXFP4, D-014), efikasnost atencije 0,76
+(D-016), povrsina epiloga D-016. PR 8 (0.3.3) je imao 10.3, FP8 brzinu i bez epiloga. Povrsina, snaga i cena: formule iz revd_22nm.py; 14 nm vrednosti
 iz tco_3y.py (PHYS14/COST14) osim energije po MAC-u, koja je ovde razdvojena po radnoj tacki (napon).
 
 Sve osim cene LPDDR5X (8. dec 2026), cene RTX PRO 6000 (dec 2026) i specifikacija RTX PRO 6000 / Max-Q
@@ -20,7 +21,6 @@ import swarm_sim as s            # noqa: E402
 import revc_sensitivity as r     # noqa: E402
 import revd_22nm as d            # noqa: E402
 
-REC_PF = 10.3                    # D-010: 3 prolaza za 16-bitne operande (isa/pdf/agents_v033.json)
 CACHE = os.path.join(HERE, "results", "node14_agents.json")
 
 # ---------------- cvorovi i radne tacke ----------------
@@ -64,7 +64,7 @@ def _agents_job(job):
     s.ALLV[vn] = dict(perf, chips=chips)
     dev = "K1 X"
     s.DEVICES[dev] = (vn, None, 50.0, 0.001, True)
-    base = dict(r.BASE, k1_rec_pf=REC_PF, **dict(opt))
+    base = dict(r.BASE, **dict(opt))   # 0.3.8: BASE nosi faktor (fit), FP4 x2 i atenciju 0,76
     res = {sc: r.run(base, sc, [dev])[dev][1] for sc in r.SCEN}
     return job, res
 
@@ -120,7 +120,7 @@ def hw(card, op, mem="lpddr", mac_mul=1.0, pj_bit=None):
 # ---------------- scenariji ----------------
 # (sekcija, oznaka, op, mem, mac_mul, pj_bit, opt K1, opt GPU, gpu mm_scale, gpu W, gpu cena)
 BASEK = ()
-def S(sec, label, op="22nm 0.90 GHz", mem="lpddr", mac_mul=1.0, pj_bit=None, opt=(), gopt=(), gmm=1.0,
+def S(sec, label, op="22nm 0.90 GHz", mem="lpddr", mac_mul=FP4X2_MAC_POWER, pj_bit=None, opt=(), gopt=(), gmm=1.0,
       gw=GPU["w"], gprice=GPU["price"], cards=None):
     return dict(cards=cards or CARDS, sec=sec, label=label, op=op, mem=mem, mac_mul=mac_mul, pj_bit=pj_bit, opt=tuple(opt), gopt=tuple(gopt),
                 gmm=gmm, gw=gw, gprice=gprice)
@@ -128,16 +128,16 @@ def S(sec, label, op="22nm 0.90 GHz", mem="lpddr", mac_mul=1.0, pj_bit=None, opt
 
 FP4 = (("k1_fp4x2", True),)
 SCEN = [
-    S("A", "22 nm, 0.90 GHz (reference, D-010)"),
+    S("A", "22 nm, 0.90 GHz (reference, ISA 0.3.8)"),
     S("A", "14 nm, 0.90 GHz, 0.70 V (iso-clock)", op="14nm 0.90 GHz"),
     S("A", "14 nm, 1.15 GHz, 0.80 V (iso-voltage)", op="14nm 1.15 GHz"),
     S("A", "14 nm, 1.15 GHz, 0.40 pJ/MAC (optimistic)", op="14nm 1.15 GHz lo"),
     S("A", "14 nm, 1.15 GHz, 0.60 pJ/MAC (pessimistic)", op="14nm 1.15 GHz hi"),
-    S("B", "FP4 x FP4 at 2x (item 28)", mac_mul=FP4X2_MAC_POWER, opt=FP4),
+    S("B", "Without FP4 x FP4 at 2x (FP8 rate, e.g. if MXFP4 fails task 32)", mac_mul=1.0, opt=(("k1_fp4x2", False),)),
     S("B", "KV cache NVFP4, both sides", opt=(("kv_bits", 4.5),), gopt=(("kv_bits", 4.5),)),
     S("B", "2:4 weight sparsity, K1 only", opt=(("k1_sparse", 1.6),)),
     S("B", "2:4 weight sparsity, both sides", opt=(("k1_sparse", 1.6),), gopt=(("gpu_sparse", 1.6),)),
-    S("B", "Operand / clock gating, -15% MAC energy", mac_mul=0.85),
+    S("B", "Operand / clock gating, -15% MAC energy", mac_mul=FP4X2_MAC_POWER * 0.85),
     S("B", "HBM3E, 2 stacks per chip (2.4 TB/s, 72 GB)", mem="hbm"),
     S("B", "Lower V/f: 0.75 GHz at 0.70 V", op="22nm 0.75 GHz"),
     S("B", "LPDDR5X at 4.5 pJ/bit (vs 6.0)", pj_bit=4.5),

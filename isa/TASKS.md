@@ -94,7 +94,7 @@
 ## New from 0.3.8 (11 December 2026)
 65. **MXFP4 weights lose accuracy against NVFP4.** On a Gaussian weight tensor with outlier channels the relative error is 14.2 % for MXFP4 (from BF16) against 9.9 % for NVFP4; converting an NVFP4 checkpoint gives 15.8 %. Prefer BF16 checkpoints as the source. Task 32 must measure the model with MXFP4 weights and activations; if the loss is too large, revisit D-014 (an NVFP4 cell is +50–60 % PE area).
 66. **DECIDED (D-016), done 0.3.8:** 32 shared lanes, 2 cycles per slow row, ~67 mm² per D-48 die; k1_attn_eff 0.80 → 0.76. Was: **Shared exp / 1/x lanes per array (D-015). DECISION.** 16 lanes (4 cycles per slow row, ~40 mm²) or 32 lanes (2 cycles, ~67 mm² per D-48 die). See task 48 for the cost in time and agents.
-67. **Redo the 14 nm per-watt analysis (PR 8, step2/node14_levers.py) with the 0.3.7 / 0.3.8 numbers.** It fixes the recurrent factor at 10.3 (D-010, 0.3.3) and has no epilogue area; rerun with factor fit 10.07 + 966 / T, epi of D-016 and k1_attn_eff 0.76.
+67. **Done (PDF version 2):** 22 nm reference 0.62 / 0.68 / 0.73× the GPU per watt (D-48 Duo / D-64 Duo / D-64 Quad; version 1: 0.52–0.59), 14 nm at 0.9 GHz 1.08 / 1.24 / 1.37×, C2 1.27–1.63×, C5 1.66–1.72×; against a GPU capped at 300 W still below parity (best 0.93×). Without FP4 at 2× −10 to −14 % per watt, −17 to −20 % agents. 14 nm die 262 / 327 mm² with the D-016 epilogue. Was: **Redo the 14 nm per-watt analysis (PR 8, step2/node14_levers.py) with the 0.3.7 / 0.3.8 numbers.** It fixes the recurrent factor at 10.3 (D-010, 0.3.3) and has no epilogue area; rerun with factor fit 10.07 + 966 / T, epi of D-016 and k1_attn_eff 0.76.
 
 ## New from the RTL prototype, stage 1 (20b, 20e–20h; 11 December 2026)
 Co-simulation of every unit against xcrysim: rtl/cosim_units.py, results in rtl/results/cosim_units_stage1.md. Numbers 50–64 follow the 0.3.7 list (45–48); 49 is left free.
@@ -124,7 +124,7 @@ Co-simulation of every unit against xcrysim: rtl/cosim_units.py, results in rtl/
 | 39–43 | done in 0.3.7 | — |
 | 45 | done (D-015) | — |
 | 46, 47, 48 | done in 0.3.8 | — |
-| 67 | 14 nm per-watt rerun with 0.3.8 numbers | ~1 h |
+| 67 | done (per-watt PDF version 2) | — |
 | 32 | FP4 activation accuracy: needs a GPU run of Qwen3-Next with NVFP4 activations (outside this container) | ~2 h + GPU |
 | 31 | Compiler, 31a–31i: agent prototype; product 4–6 people, 9–12 months | ~13.5 h |
 | 20 | RTL, 20i–20m left (20a–20h done): agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~11 h + outside |

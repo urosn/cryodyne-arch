@@ -33,7 +33,8 @@ for row in csv.DictReader(open(CSV)):
 SC = ["8k", "64k", "alati 512"]
 CARDS = ["D-48 Duo", "D-64 Duo", "D-64 Quad"]
 
-REF = "22 nm, 0.90 GHz (reference, D-010)"
+REF = "22 nm, 0.90 GHz (reference, ISA 0.3.8)"
+NOFP4 = "Without FP4 x FP4 at 2x (FP8 rate, e.g. if MXFP4 fails task 32)"
 N14I = "14 nm, 0.90 GHz, 0.70 V (iso-clock)"
 N14V = "14 nm, 1.15 GHz, 0.80 V (iso-voltage)"
 N14L = "14 nm, 1.15 GHz, 0.40 pJ/MAC (optimistic)"
@@ -139,7 +140,7 @@ def bar_items(list_):
 
 def build(out):
     doc = SW.Doc(out, "K1 · Performance per watt", "14 nm and the levers", date="11 December 2026",
-                 version="Version 1", conf="Confidential")
+                 version="Version 2 (ISA 0.3.8)", conf="Confidential")
     s = []
     ref = {c: gm(REF, c) for c in CARDS}
     best_c2 = [gm(C2, c) for c in CARDS]
@@ -160,56 +161,65 @@ def build(out):
           Spacer(1, 18 * mm)]
     meta = [["Question", "Uroš, 11 December 2026: are the Duo and Quad numbers for 22 nm? Redo them for 14 nm, and analyse "
                          "separately what would bring back the advantage per watt."],
-            ["Answer in one line", "Yes, they were 22 nm. On 14 nm the same cards reach parity per watt with the 600 W GPU; with FP4 at "
-                                   "double rate and operand gating they lead by 1.2–1.5×, and with a wide, low-voltage array by 1.6–1.8×. Against a GPU "
-                                   "capped at 300 W (as NVIDIA's own Max-Q card) they only reach parity."],
-            ["Model", "step2/node14_levers.py on swarm_sim (base v3, same software for all devices), D-010 included "
-                      "(k1_rec_pf = 10.3). Data: step2/results/node14_levers.csv."],
+            ["Answer in one line", f"Yes, they were 22 nm. On 14 nm the same cards lead the 600 W GPU per watt by "
+                                   f"{gm(N14I, 'D-48 Duo'):.2f}–{gm(N14I, 'D-64 Quad'):.2f}×; with operand gating and a lower LPDDR5X energy by "
+                                   f"{min(best_c2):.2f}–{max(best_c2):.2f}×, and with a wide, low-voltage array by {min(best_c5):.2f}–{max(best_c5):.2f}×. "
+                                   "Against a GPU capped at 300 W (as NVIDIA's own Max-Q card) they stay below parity."],
+            ["Model", "step2/node14_levers.py on swarm_sim (base v3, same software for all devices) with the ISA 0.3.8 inputs: "
+                      "FP4 × FP4 at 2× for MXFP4 (D-014), recurrent prefill factor 10.07 + 966 / T (measured in xcrysim), "
+                      "attention efficiency 0.76 and the epilogue area of D-016. Data: step2/results/node14_levers.csv."],
             ["Status", "Model estimate, not silicon. Energy per MAC, voltages and 14 nm density are assumptions (appendix A). "
-                       "The repository main branch is not changed by this document."]]
+                       "Version 2 (task 67) replaces version 1 of PR 8, which used the ISA 0.3.3 inputs (FP4 at the FP8 rate, factor 10.3, "
+                       "no epilogue area)."]]
     s.append(T([["", ""]] + meta, [3.2, CW - 3.2], header=False))
     s.append(PageBreak())
 
     # ============================================================ 00 summary
     s += SEC("00", "Summary", need=80 * mm)
     s.append(P("The card numbers given so far (D-48 Duo, D-64 Duo, D-64 Quad at about 0.55× the 2029 GPU per watt and per "
-               "dollar) are for 22 nm. This document recomputes the same three cards on Samsung 14 nm and then tests, one at a "
+               "dollar in version 1, 0.6–0.8× with ISA 0.3.8) are for 22 nm. This document recomputes the same three cards on Samsung 14 nm and then tests, one at a "
                "time, every lever that could restore a lead in agents per watt. Agents are the largest number of agents whose "
                "p95 turn stays under 10 s in three workloads: 8k context, 64k context and short tool outputs.", SW.lead))
     s += N([
-        f"<b>On 22 nm the cards lose per watt by about 2×</b> ({min(ref.values()):.2f}–{max(ref.values()):.2f}×, geometric mean "
-        "of the three workloads). After D-010 the 8k column drops from 144 to 136 (D-48 Duo) and from 384 to 352 (D-64 Quad); the rest is unchanged.",
-        f"<b>Samsung 14 nm alone brings parity per watt.</b> At the same 0.9 GHz and 0.70 V the cards keep their agents and "
-        f"use 41–46 % less power: {gm(N14I, 'D-48 Duo'):.2f}× / {gm(N14I, 'D-64 Duo'):.2f}× / {gm(N14I, 'D-64 Quad'):.2f}×. "
-        f"Clocked at 1.15 GHz they gain 23–36 % agents but land at {gm(N14V, 'D-48 Duo'):.2f}–{gm(N14V, 'D-64 Quad'):.2f}×. "
+        f"<b>On 22 nm the cards still lose per watt, by about 1.5×</b> ({min(ref.values()):.2f}–{max(ref.values()):.2f}×, geometric mean "
+        "of the three workloads; version 1 had 0.52–0.59×). The gain comes from FP4 × FP4 at 2× (D-014) and the measured recurrent "
+        "prefill; the D-016 epilogue costs 26–35 mm² of die per chip and the faster MXFP4 array 7–8 % more card power.",
+        f"<b>Samsung 14 nm alone brings a lead per watt.</b> At the same 0.9 GHz and 0.70 V the cards keep their agents and "
+        f"use 43–47 % less power: {gm(N14I, 'D-48 Duo'):.2f}× / {gm(N14I, 'D-64 Duo'):.2f}× / {gm(N14I, 'D-64 Quad'):.2f}×. "
+        f"Clocked at 1.15 GHz they gain 24–33 % agents at 64k and with tools (the D-64 cards gain nothing at 8k) but land at "
+        f"{gm(N14V, 'D-48 Duo'):.2f}–{gm(N14V, 'D-64 Quad'):.2f}×. "
         f"The die shrinks to {g(N14I, 'D-48 Duo', 'die_mm2')} and {g(N14I, 'D-64 Duo', 'die_mm2')} mm²; the card price stays "
         "about the same, because memory is most of the bill and 14 nm masks cost twice as much.",
-        "<b>The cards are limited by compute, not by memory.</b> HBM3E adds 0–2 % agents and costs 20 % more; FP4 KV cache "
-        "helps the GPU slightly more than K1. Memory-side levers do not restore the lead.",
-        f"<b>The levers that work are on the compute side.</b> On 22 nm, FP4 × FP4 at double rate (task 28) gives +13–14 % per "
-        "watt and +22–23 % agents, operand gating +12–14 %, and 2:4 sparsity +16–19 % if models ship sparse. A realistic "
-        "LPDDR5X energy (4.5 instead of 6 pJ/bit) adds 3–4 %.",
+        "<b>Memory-side levers do not restore the lead.</b> HBM3E adds no agents and costs 20 % more; FP4 KV cache "
+        "helps the GPU more than K1 (−10 % for K1 relative to the GPU).",
+        f"<b>The levers that work are on the compute side.</b> FP4 × FP4 at 2× is now part of the reference (D-014): without it "
+        "the cards lose 10–14 % per watt and 17–20 % agents, so the MXFP4 accuracy check (tasks 32, 65) protects the largest "
+        "gain. On 22 nm operand gating adds 13–14 % per watt, 2:4 sparsity 7–8 % if models ship sparse, and a realistic "
+        "LPDDR5X energy (4.5 instead of 6 pJ/bit) 3–4 %.",
         f"<b>Combined on 14 nm the lead returns:</b> C2 (0.9 GHz, FP4 2×, gating, 4.5 pJ/bit) "
         f"{min(best_c2):.2f}–{max(best_c2):.2f}×; with 96 arrays at 0.75 GHz and 0.65 V (C5) "
-        f"{min(best_c5):.2f}–{max(best_c5):.2f}× per watt with 0.82–1.73× the agents.",
+        f"{min(best_c5):.2f}–{max(best_c5):.2f}× per watt with {gm(C5, 'D-96 Duo', 'x_gpu_gmean'):.2f}–{gm(C5, 'D-96 Quad', 'x_gpu_gmean'):.2f}× the agents.",
         "<b>The GPU assumption matters as much as any lever.</b> NVIDIA sells the same RTX PRO 6000 capped at 300 W with 88 % "
         f"of the compute. Against such a GPU, 22 nm falls to {gm(MAXQ, 'D-48 Duo'):.2f}–{gm(MAXQ, 'D-64 Quad'):.2f}× and even C5 "
         f"only reaches {gm('C5 vs power-capped GPU (300 W, 0.88x)', 'D-96 Duo'):.2f}–{gm('C5 vs power-capped GPU (300 W, 0.88x)', 'D-96 Quad'):.2f}×. "
         "A claim of a lead per watt is only safe against GPUs at full power.",
-        f"<b>Per dollar the GPU price decides.</b> At the 9,000 USD the model assumes, the cards reach 0.42–0.61× on 22 nm. At "
+        f"<b>Per dollar the GPU price decides.</b> At the 9,000 USD the model assumes, the cards reach "
+        f"{gm(REF, 'D-48 Duo', 'per_usd_x_gmean'):.2f}–{gm(REF, 'D-64 Quad', 'per_usd_x_gmean'):.2f}× on 22 nm. At "
         f"today's street price of about 16,500 USD they reach {gm(STREET, 'D-48 Duo', 'per_usd_x_gmean'):.2f}–"
         f"{gm(STREET, 'D-64 Quad', 'per_usd_x_gmean'):.2f}× with no other change."])
-    s.append(P("<b>Recommendation.</b> Treat performance per watt as a 14 nm property and design for it: specify FP4 × FP4 at "
-               "double rate in the ISA (task 28), add operand gating to the PE, and evaluate a wider, slower array "
+    s.append(P("<b>Recommendation.</b> Treat performance per watt as a 14 nm property and design for it: keep FP4 × FP4 at "
+               "double rate (D-014) by confirming MXFP4 accuracy (tasks 32, 65), add operand gating to the PE, and evaluate a wider, slower array "
                "(80–96 arrays at 0.70–0.75 GHz on a separate low-voltage rail) instead of a higher clock. Do not spend on HBM. "
                "Position the product per dollar and per agent at full GPU power, and say openly that against a power-capped "
                "GPU the 14 nm card is at parity, not ahead.", body))
 
     # ============================================================ 01 method
-    s += SEC("01", "Method and reference", "what is measured, and the 22 nm reference after D-010", need=90 * mm)
+    s += SEC("01", "Method and reference", "what is measured, and the 22 nm reference of ISA 0.3.8", need=90 * mm)
     s.append(P("Agents come from the swarm simulation (step2/swarm_sim.py) with base v3, which gives every device the same "
-               "software: FP8 KV cache, shared prefix, MTP (3 drafts, 2.5 accepted), prefetch and fused prefill. The K1 "
-               "recurrent prefill uses 10.3, the value measured in xcrysim after D-010 (16-bit operands in three FP8 passes). "
+               "software: FP8 KV cache, shared prefix, MTP (3 drafts, 2.5 accepted), prefetch and fused prefill. K1 uses the ISA "
+               "0.3.8 values: FP4 × FP4 at 2× for MXFP4 weights and activations (D-014), recurrent prefill factor 10.07 + 966 / T "
+               "measured in xcrysim (12.0 at 512 tokens), attention efficiency 0.76 (epilogue with 32 shared exp / 1/x lanes, "
+               "D-016) and the epilogue area in the die. The FP4 array draws 10 % more MAC power (assumption, appendix A). "
                "The GPU is the \"2029 moderate\" projection used so far: 1.5× the compute and 1.3× the bandwidth of the RTX PRO "
                "6000 (1,512 TFLOPS FP8 dense, 2.33 TB/s, 96 GB), FP4 at double rate, 600 W, 9,000 USD.", body))
     s.append(P("Card power is the design power at 80 % MAC utilisation, as in revd_22nm.py: MAC energy, plus 25 % for SRAM and "
@@ -224,7 +234,7 @@ def build(out):
                      n0(f(REF, c, "price_usd")), agents(REF, c), rng(REF, c, "x_gpu"), rng(REF, c, "per_w_x"), rng(REF, c, "per_usd_x")])
     rows.append(["GPU 2029 moderate (assumed)", "—", "600", "—", "9,000", gpu_agents(REF), "1.00×", "1.00×", "1.00×"])
     s.append(tbl(rows, [2.7, 1.1, 1.0, 2.9, 1.3, 2.5, 1.4, 1.6, 1.5], ["l", "r", "r", "r", "r", "r", "r", "r", "r"], fs=6.9))
-    s.append(P("Table 1. The 22 nm reference. MAC energy is 58–64 % of card power and DRAM only 13–16 %: power per agent "
+    s.append(P("Table 1. The 22 nm reference. MAC energy is 60–65 % of card power and DRAM only 12–15 %: power per agent "
                "is set by energy per multiply-add. Ranges are over the three workloads.", cap))
 
     # ============================================================ 02 14 nm
@@ -247,13 +257,14 @@ def build(out):
     s.append(P("Table 2. Same arrays, same LPDDR5X (1,024 bits at 8,533 MT/s and 128 GB per chip). Highlighted: the 14 nm point "
                "that gives the most agents per watt.", cap))
     s += B([
-        "<b>Area.</b> D-48 falls from 384 to 229 mm² and D-64 from 484 to 283 mm² (without accumulator storage, as in the "
-        "22 nm figures; add 15–30 mm²). Yield rises from 0.68–0.74 to 0.75–0.80.",
-        "<b>Price.</b> Card prices rise by 2–5 % (8,880–16,770 USD). The cheaper die is outweighed by twice the mask and IP cost "
+        f"<b>Area.</b> D-48 falls from {g(REF, 'D-48 Duo', 'die_mm2')} to {g(N14I, 'D-48 Duo', 'die_mm2')} mm² and D-64 from "
+        f"{g(REF, 'D-64 Duo', 'die_mm2')} to {g(N14I, 'D-64 Duo', 'die_mm2')} mm², the D-016 epilogue included (without accumulator "
+        "storage, as in the 22 nm figures; add 15–30 mm²). Yield rises from 0.63–0.70 to 0.72–0.77.",
+        "<b>Price.</b> Card prices rise by 1–4 % (8,911–16,860 USD). The cheaper die is outweighed by twice the mask and IP cost "
         "per card. Per dollar 14 nm helps only through more agents at 1.15 GHz.",
-        "<b>Power.</b> At iso-clock the MAC power falls by 57 % (0.80 → 0.34 pJ). LPDDR5X power is unchanged and becomes 23–28 % "
+        "<b>Power.</b> At iso-clock the MAC power falls by 57 % (0.80 → 0.34 pJ). LPDDR5X power is unchanged and becomes 22–26 % "
         "of the card, so memory energy matters more on 14 nm than on 22 nm.",
-        "<b>Clock.</b> 1.15 GHz buys 23–36 % agents for 36–43 % more power. The iso-voltage point is right for agents per card "
+        "<b>Clock.</b> 1.15 GHz buys 24–33 % agents at 64k and with tools (D-48 also at 8k) for 38–44 % more power. The iso-voltage point is right for agents per card "
         "and per dollar; the low-voltage point is right per watt."])
     rows = [["Energy per FP8 MAC on 14 nm (1.15 GHz)", "D-48 Duo W", "D-64 Duo W", "D-64 Quad W", "Per W × GPU (D-48 / D-64 / Quad)"]]
     for sc, lab in ((N14L, "0.40 pJ (TCO analysis)"), (N14V, "0.45 pJ (this document)"), (N14H, "0.60 pJ (bad case)")):
@@ -264,9 +275,9 @@ def build(out):
 
     # ============================================================ 03 levers
     s += SEC("03", "Levers one at a time", "each applied to the 22 nm reference, everything else unchanged", need=100 * mm)
-    L = [("FP4 × FP4 at 2× (task 28)", "FP4 x FP4 at 2x (item 28)",
-          "The cell already multiplies FP4 at double rate in the area model (D-011); the ISA and the agent model still run FP4 "
-          "at the FP8 rate. Array power +10 % (twice the operations at ~0.55× the energy each). Weight GEMMs only; attention stays FP8."),
+    L = [("Without FP4 × FP4 at 2×", NOFP4,
+          "Reverse lever: the reference has MXFP4 at 2× (D-014). This row is the cost if MXFP4 fails the accuracy check "
+          "(tasks 32, 65) and GEMMs fall back to the FP8 rate. Array power −10 %."),
          ("2:4 weight sparsity, K1 only", "2:4 weight sparsity, K1 only",
           "GEMM 1.6× effective, expert weight bytes 0.75×. Works only for models trained or pruned to 2:4; few released LLMs are."),
          ("2:4 weight sparsity, both sides", "2:4 weight sparsity, both sides", "Fair case: Blackwell has 2:4 sparse tensor cores too."),
@@ -292,12 +303,12 @@ def build(out):
                f"22 nm reference ({ref['D-48 Duo']:.2f}× / {ref['D-64 Duo']:.2f}× / {ref['D-64 Quad']:.2f}×). Reference agents "
                f"D-64 Duo: {agents(REF, 'D-64 Duo')}.", cap))
     s.append(P("<b>Why memory levers fail.</b> With base v3 software the cards are limited by prefill compute: doubling "
-               "bandwidth with HBM3E adds 8 agents at 8k and none elsewhere. The same result appeared in the 22 nm sweep "
-               "(LPDDR5 6,400 instead of 8,533 costs D-48 Quad nothing). Memory energy is 13–16 % of the card on 22 nm, so "
-               "even free memory energy would give at most +15–19 %.", body))
-    s.append(P("<b>Why FP4 at 2× is the best architectural lever.</b> It doubles the work per cycle where the time goes (MoE and "
-               "projection GEMMs in prefill) for about 10 % more array power, and the cell already pays the area for it "
-               "(D-011). The GPU model already has FP4 at 2×, so without it K1 compares FP8 against FP4.", body))
+               "bandwidth with HBM3E adds no agents (D-48 Duo loses 8 at 64k, as HBM holds 72 GB instead of 128 GB per chip). "
+               "Memory energy is 12–15 % of the card on 22 nm, so even free memory energy would give at most +14–18 %.", body))
+    s.append(P("<b>Why FP4 at 2× matters most.</b> It doubles the work per cycle where the time goes (MoE and projection GEMMs in "
+               "prefill) for about 10 % more array power, and the cell already pays the area for it (D-011, D-013). It is now "
+               "in the ISA for MXFP4 (D-014). The GPU model has FP4 at 2× as well, so losing it would compare FP8 against FP4. "
+               "The open risk is accuracy: MXFP4 weights carry 14 % error against 10 % for NVFP4 on a test tensor (task 65).", body))
 
     # ============================================================ 04 GPU check
     s += SEC("04", "Checking the GPU assumptions", "price, power point and memory energy", need=90 * mm)
@@ -322,10 +333,10 @@ def build(out):
 
     # ============================================================ 05 combined
     s += SEC("05", "Combined scenarios on 14 nm", "against the 600 W GPU and against a GPU capped at 300 W", need=110 * mm)
-    s += B(["<b>C1</b> — 14 nm at 1.15 GHz, FP4 × FP4 at 2×, operand gating, LPDDR5X at 4.5 pJ/bit.",
+    s += B(["<b>C1</b> — 14 nm at 1.15 GHz, FP4 × FP4 at 2× (in the reference since D-014), operand gating, LPDDR5X at 4.5 pJ/bit.",
             "<b>C2</b> — the same at 0.9 GHz and 0.70 V.",
             "<b>C3, C4</b> — C1 and C2 with 2:4 sparsity on K1 only (upside if models ship sparse; the GPU does not use it).",
-            "<b>C5</b> — wide and slow: 96 arrays per chip (390 mm²) at 0.75 GHz and 0.65 V, otherwise as C2."])
+            f"<b>C5</b> — wide and slow: 96 arrays per chip ({g(C5, 'D-96 Duo', 'die_mm2')} mm²) at 0.75 GHz and 0.65 V, otherwise as C2."])
     rows = [["Scenario · card", "Die mm²", "Card W", "Price USD", "Agents 8k / 64k / tools", "× GPU", "Per W × GPU",
              "Per W × GPU 300 W", "Per $ × GPU"]]
     hl = []
@@ -340,8 +351,8 @@ def build(out):
             if sc == C5:
                 hl.append(len(rows) - 1)
     s.append(tbl(rows, [2.9, 1.1, 1.1, 1.4, 2.6, 1.3, 1.6, 2.2, 1.6], ["l", "r", "r", "r", "r", "r", "r", "r", "r"], fs=6.8, hl=hl))
-    s.append(P("Table 6. Geometric means over the three workloads. GPU 600 W: 352 / 168 / 832 agents; GPU capped at 300 W: "
-               "320 / 144 / 800. Per dollar at the model's 9,000 USD GPU price.", cap))
+    s.append(P(f"Table 6. Geometric means over the three workloads. GPU 600 W: {gpu_agents(REF)} agents; GPU capped at 300 W: "
+               f"{gpu_agents(MAXQ)}. Per dollar at the model's 9,000 USD GPU price.", cap))
     items = [("22 nm reference", REF, False), ("14 nm, 1.15 GHz", N14V, False), ("14 nm, 0.90 GHz, 0.70 V", N14I, False),
              ("C1  14 nm 1.15 GHz + FP4 2× + gating", C1, False), ("C2  14 nm 0.9 GHz + FP4 2× + gating", C2, True),
              ("C4  C2 + 2:4 sparsity (K1 only)", C4, False),
@@ -358,7 +369,7 @@ def build(out):
         f"draws only {g(C5, 'D-96 Duo', 'card_w')} W.",
         f"<b>Against the 300 W GPU no scenario leads clearly.</b> The best is C5 at {gm(vs[C5], 'D-96 Duo'):.2f}–"
         f"{gm(vs[C5], 'D-96 Quad'):.2f}×. Sparsity on K1 alone (C4) gives {gm(vs[C4], 'D-48 Duo'):.2f}–{gm(vs[C4], 'D-64 Quad'):.2f}×.",
-        "<b>Per dollar nothing on the chip changes the picture much</b>: 0.65–0.94× at a 9,000 USD GPU in C1. The GPU price "
+        f"<b>Per dollar nothing on the chip changes the picture much</b>: {gm(C1, 'D-48 Duo', 'per_usd_x_gmean'):.2f}–{gm(C1, 'D-64 Quad', 'per_usd_x_gmean'):.2f}× at a 9,000 USD GPU in C1. The GPU price "
         "and the LPDDR5X price (65–75 % of the bill) decide it.",
         "<b>The Quad keeps its role</b>: it is the only product with more agents than the GPU (1.4–1.9× in C1–C5), "
         "at 550–800 W as an appliance."])
@@ -366,8 +377,8 @@ def build(out):
     # ============================================================ 06 next
     s += SEC("06", "What to do", "in order of value per effort", need=70 * mm)
     s += N([
-        "<b>Task 28: FP4 × FP4 at 2× in the ISA and simulator.</b> Largest architectural lever (+13–14 % per watt, +22–23 % "
-        "agents), area already paid by D-011. Needs an accuracy check of FP4 activations in MoE GEMMs.",
+        "<b>Tasks 32 and 65: confirm MXFP4 accuracy.</b> FP4 × FP4 at 2× is in the ISA (D-014) and worth 10–14 % per watt "
+        "and 17–20 % agents; it holds only if Qwen3-Next keeps its accuracy with MXFP4 weights and activations.",
         "<b>Operand and clock gating in the PE RTL</b>, measured by synthesis on ASAP7 with switching activity from real "
         "Qwen3-Next activations (step3). Target −15 % MAC energy.",
         "<b>Make 14 nm the per-watt node.</b> Ask the design partner for 14LPP PE synthesis at 0.65, 0.70 and 0.80 V "
