@@ -9,6 +9,7 @@ module tb_sram;
   reg [P-1:0] req, we; reg [P*32-1:0] addr; reg [P*LW-1:0] wdata;
   wire [P-1:0] gnt, rvalid; wire [P*LW-1:0] rdata; wire [63:0] hpm7;
   xcry_sram #(.P(P), .NB(NB), .DEPTH(DEPTH)) u (.clk(clk), .rst(rst), .req(req), .we(we), .addr(addr), .wdata(wdata),
+    .wbe({P*LW/8{1'b1}}),
     .gnt(gnt), .rvalid(rvalid), .rdata(rdata), .hpm7(hpm7));
   reg [31:0] OPS [0:P*LEN-1]; reg [31:0] CNT [0:P-1];
   integer idx [0:P-1]; integer done_at [0:P-1]; integer p, cyc, f, left; reg [P-1:0] gs;

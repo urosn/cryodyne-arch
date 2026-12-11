@@ -17,7 +17,8 @@ module tb;
   wire [N*32-1:0] st_data;
   xcry_mx #(.N(N), .BF16(BF16), .FP4X2(FP4X2)) u (.clk(clk), .rst(rst), .mode_bf16(mode), .mode_fp4(mode4),
     .w_scl(w_scl), .w_gmax(w_gmax), .a_scl(a_scl), .w_valid(w_valid), .w_first(w_first),
-    .w_row(w_row), .w_swap(w_swap), .a_valid(a_valid), .a_row(a_row), .a_rowidx(a_idx), .a_acc(a_acc),
+    .w_row(w_row), .w_swap(w_swap), .w_krow(7'd0), .w_fp4(1'b0), .r_valid(1'b0), .r_acc(1'b0), .r_row(8'd0),
+    .r_alpha(32'd0), .r_zero(1'b0), .a_valid(a_valid), .a_row(a_row), .a_rowidx(a_idx), .a_acc(a_acc),
     .a_off(a_off), .a_z(a_z), .a_ready(a_ready), .st_valid(st_valid), .st_acc(st_acc), .st_row(st_row),
     .st_data(st_data), .st_out_valid(st_ov));
   reg [15:0] W [0:N*N-1];
@@ -25,7 +26,7 @@ module tb;
   integer M, i, j, f, t0, tlast, cyc, off, acc, mmz;
   always @(posedge clk) begin
     cyc = cyc + 1;
-    if (u.tcol[N-1][27]) tlast = cyc;
+    if (u.tcol[N-1][29]) tlast = cyc;
   end
   initial begin
     cyc = 0; tlast = 0;

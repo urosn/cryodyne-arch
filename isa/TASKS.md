@@ -24,13 +24,13 @@
     | Sub | Work | (1) Agent, prototype | (2) Vivado + V80 | (3) Product, person-weeks |
     |---|---|---|---|---|
     | 20a | **Done 0.3.6 (prototype):** rtl/xcry_drain.v. Drain epilogue in MX: scale, colscale, bias, act, OSM, NORM, mask, resid | ~3 h | — | ~8 |
-    | 20b | MX control: LDW / SWAP double buffer, MMZ, acc0–7, pipelined MM, drain port | ~2 h | — | ~5 |
+    | 20b | **Done 0.3.7 (prototype):** rtl/xcry_mxu.v. MX control: LDW / SWAP double buffer, MMZ, acc0–7, pipelined MM, drain port | ~2 h | — | ~5 |
     | 20c | **Done 0.3.6 (prototype):** xcry_pe.v FP4X2. PE per D-010 / D-011: FP8 cell, FP4 x2, hi/lo passes | ~1.5 h | — | ~4 |
     | 20d | **Done 0.3.6 (prototype):** rtl/xcry_sram.v. SRAM: 32 banks, 64-byte interleave, arbitration, conflict counter hpm7 | ~2 h | map onto URAM / BRAM, ~2 days | ~6 (foundry memory compiler through the DSP) |
-    | 20e | DMA engine: descriptors, 8 windows, GATHER / SCATTER, FP4 scale tables | ~3 h | — | ~8 |
-    | 20f | NoC: 6x4 mesh from the router, multicast, credits, 192 B/cycle | ~2 h | — | ~6 |
-    | 20g | VPU: 64 lanes, transcendentals, VQUANT, VQRES | ~4 h | — | ~10 |
-    | 20h | STU.GDN, W = 128 | ~3 h | — | ~10 |
+    | 20e | **Done 0.3.7 (prototype):** rtl/xcry_dma.v, xcry_nif.v. DMA engine: descriptors, GATHER / SCATTER, FP4 scale tables (8 windows: not yet, task 52) | ~3 h | — | ~8 |
+    | 20f | **Done 0.3.7 (prototype):** rtl/xcry_noc.v. NoC: 6x4 mesh, multicast, ready / valid flow control, 192 B/cycle | ~2 h | — | ~6 |
+    | 20g | **Done 0.3.7 (prototype):** rtl/xcry_vpu.v. VPU: 64 lanes, transcendentals, VQUANT, VQRES (VQUANT.MX4 of D-014 still to add) | ~4 h | — | ~10 |
+    | 20h | **Done 0.3.7 (prototype):** rtl/xcry_stu.v. STU.GDN, W = 128 | ~3 h | — | ~10 |
     | 20i | Tile core: RISC-V core (e.g. CV32E40P) + Xcry decoder, semaphores, issue queue, CSRs | ~3 h | — | ~12 |
     | 20j | Chip top: 24 tiles, CVA6 controller, interfaces to bought LPDDR5X and PCIe IP (stubs in the prototype) | ~2 h | — | ~12 (IP integration) |
     | 20k | Verification environment: co-simulation for every unit, random tests | ~2 h | — | ~40 (UVM, coverage, formal) |
@@ -85,6 +85,25 @@
 43. **Drain epilogue pipeline.** rtl/xcry_drain.v is one combinational row with one register: about 30 FP32 operations deep for GELU or softmax. The product needs a pipeline of ~10–20 stages (xcrysim mx_drain_latency) and a shared exp / reciprocal unit; the area of 64 lanes is not synthesised yet (~1.5 h).
 44. **Agent search stopped at the first failure (fixed in 0.3.6).** swarm_sim.max_ok took the largest passing count, so past the memory limit, where few agents finish, a p95 dip could pass (D-64 Quad 64k showed 704 instead of 280). Now the first failure ends each criterion.
 
+## New from the RTL prototype, stage 1 (20b, 20e–20h; 11 December 2026)
+Co-simulation of every unit against xcrysim: rtl/cosim_units.py, results in rtl/results/cosim_units_stage1.md. Numbers 48–62 follow the 0.3.7 list (45–47).
+
+48. **FP32 output of MX.ST is 4 lines per row.** One drain port of 64 B writes a 64-wide FP32 row in 4 cycles; xcrysim charges M cycles per ST. FP8 / BF16 outputs fit (1 / 2 lines). Either a 256-B drain port (4 SRAM ports) or charge 4 cycles per FP32 row in xcrysim (~0.5 h).
+49. **FP4 weights in layout T need a transpose.** MX.LDW of MXFP4 N x K (D-013) arrives as rows of K; the array loads columns. The prototype uses a 64 x 64 transpose buffer: ~133 cycles per LDW instead of 64. Alternative: load weights horizontally (a weight chain along rows), no buffer. Decide before the product RTL (~1 h study).
+50. **SWAP as a token and skewed LDW are needed for xcrysim's timing.** Without them a SWAP waits for the array to drain. With them the array needs per-column delay lines (~46k flip-flops per 64 x 64 array, ~0.2 mm² per array at 22 nm). Put in the area model.
+51. **MX.MM operand rules.** RTL needs both operands of the same kind (FP8 with FP8, MXFP4 with MXFP4); xcrysim accepts BF16 and mixed. Prototype rules to state in the spec: an MX row inside one 64-B line, stat stride 16 B, OSM needs cols = 64 (the drain has no lane enable; same for xcry_drain_pipe.v).
+52. **DMA windows and conversion.** The prototype DMA does not convert types (same dt and layout on both sides, else trap), keeps GATHER / SCATTER tables in local SRAM (≤ 256 entries) and has no 8 windows yet. xcrysim converts on copy: say in the spec which side converts, or drop conversion from DMA (~1 h).
+53. **LPDDR5X reads run at half the xcrysim rate.** 24 tiles each reading 16 KB: RTL 658 cycles, xcrysim 358 (data equal). The 256-B controller granule is cut into flits of 192 + 64 B, so a read flit carries 128 B on average, and XY routing sends all north-controller data along row 0 first. Options: 256-B flits (data mesh W = 2,048), 192-B or 384-B granules, YX routing for edge-injected flits. Measure in RTL, then put the chosen one in xcrysim (~2 h).
+54. **xcrysim mesh model (noc_model = mesh) lacks the ejection port and multicast trees.** Hot spot: RTL 740 cycles, xcrysim 404; NOC.MCAST to 24 tiles: RTL 274, xcrysim 5,152 (it sends one copy per target). Model the ejection port and the multicast tree (~1 h).
+55. **ZERO is one row per cycle** (256 cycles per acc tile in RTL, 1 in xcrysim). Either a clear bit per row (one cycle) or charge it in xcrysim.
+56. **VREDSUM order.** The RTL reproduces numpy's pairwise order (8 partial sums, then a fixed tree) bit for bit. The spec says only "fixed tree order": write the order down.
+57. **GELU at large |x| (fixed).** xcry_drain.v overflowed exp for x below about −88 (saturated FP8 to 448) and gave +0 where xcrysim gives −0; fixed. VGELU of the VPU uses x·sigmoid(2u); xcrysim's tanh form rounds 1 + tanh to 0 earlier, so very negative inputs differ in the last bits (absolute error ≤ 2e-6).
+58. **VPU latency.** The prototype takes 2 cycles for a 1-cycle op (decode + execute) and VLD / VST of 64 FP32 elements 4–5 cycles (xcrysim 2); all lanes are combinational in one cycle. The product VPU needs pipelined transcendentals (xcrysim charges 4) and a register-file write port plan.
+59. **DRAM address hashing.** The controller of a granule is offset[10:8] (8 x 256 B interleave), as xcrysim. Contiguous 2-KB blocks touch all 8 controllers; strided rows of 2 KB hit one. Consider an XOR hash of higher bits (~0.5 h in xcrysim).
+60. **NoC acknowledgements.** The DMA completes on acknowledgements from the destination (a third, 8-bit mesh) so the semaphore comes after the data is visible. xcrysim assumes completion at the last byte sent. The difference is a few cycles per order; state it in the spec.
+61. **STU.GDN overlap.** The prototype reads g, k, v, q of a token and writes o after the 3 dv cycles of arithmetic, and loads / stores S row by row (2 SRAM ports): T = 8 at 128 x 128 is 4,131 cycles against xcrysim's 3,088. Prefetch the next token during the rows and overlap the S load with the first token (~1 h). The prototype also has 5 multipliers per lane (W = 128 lanes x 5), the product should share them over the 3 cycles of a row (128 multipliers + 2 adder trees, as the W = 128 decision).
+62. **FP16 state.** S of STU.GDN is FP16 in the examples: values below 6.1e-5 are FP16 subnormals and must round as numpy (fixed in the RTL during co-simulation). Check that the ISA text says FP16 with subnormals, not flush to zero.
+
 ## Time estimates for the open items (11 December 2026)
 | Item | Work | Estimate |
 |---|---|---|
@@ -97,7 +116,8 @@
 | 43 | Drain pipeline and area | ~1.5 h |
 | 32 | FP4 activation accuracy: needs a GPU run of Qwen3-Next with NVFP4 activations (outside this container) | ~2 h + GPU |
 | 31 | Compiler, 31a–31i: agent prototype; product 4–6 people, 9–12 months | ~13.5 h |
-| 20 | RTL, 20b, 20e–20m left (20a, 20c, 20d done): agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~24 h + outside |
+| 20 | RTL, 20i–20m left (20a–20h done): agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~11 h + outside |
+| 48–62 | RTL stage 1 findings: spec text, xcrysim models, two design studies (49, 53) | ~7 h |
 | 12 | Serbian translation of the spec | ~2 h |
 | 10 | Business plan: Duo memory size and agent count (EN, SR, RU) | ~1 h |
 | 26, 7, 8, 9, 11 | Need outside input or a product decision | — |

@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import xcrysim as X  # noqa: E402
 from xcrysim import fp  # noqa: E402
 
-SRC = ["tb_mx.v", "xcry_mx.v", "xcry_pe.v", "fp32.v"]
+SRC = ["tb_mx.v", "xcry_mx.v", "xcry_pe.v", "fp32.v", "xcry_drain.v"]  # 0.3.7: xcry_fmul_rn for RSCALE
 _built = {}
 
 
