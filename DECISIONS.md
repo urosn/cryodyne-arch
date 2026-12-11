@@ -179,6 +179,13 @@ pražnjenju (`epi_shared_cycles: 2`).
 *Posledice:* epilog ~67 mm² po čipu D-48 (162.500 µm² ASAP7 po nizu); u modelu agenata efikasnost atencije
 K1 0,80 → 0,76 (merenje +5 %). Odlučio Uroš na predlog (stavka 66).
 
+**D-017 · 11. dec 2026 · Port pražnjenja MX niza 128 B (2 SRAM linije po taktu)**
+`MX.ST` piše red akumulatora kroz port od 128 B po nizu, pa red od 64 FP32 vrednosti traje 2 takta (BF16 i FP8: 1).
+*Zašto:* sa portom od 64 B (RTL faze 1) FP32 red traje 4 takta i GDN chunked prefill je sporiji 11 % (108,8 → 121,0
+takta po tokenu); sa 128 B samo 0,9 % (109,8), uz jedan SRAM port više po nizu umesto tri za 256 B.
+*Posledice:* xcrysim `mx_drain_port_bytes: 128`; RTL drain (xcry_mxu.v) piše dve linije po taktu. Odlučio Uroš na
+predlog (stavka 50).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?

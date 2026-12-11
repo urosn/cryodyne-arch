@@ -774,6 +774,11 @@ class Chip:
             # (online softmax, NORM, SiLU, GELU) takes epi_shared_cycles (2) cycles in the drain instead of 1
             slow = rowop in (1, 2) or cfg["act"] in (1, 2)
             per = self.T.get("epi_shared_cycles", 2) if slow else 1
+            # task 50 (RTL stage 1): one drain port of mx_drain_port_bytes (64 B) per array writes a row of
+            # cols x element size in ceil(bytes / port) cycles: FP32 x 64 is 4 cycles per row, BF16 2, FP8 1
+            port = self.T.get("mx_drain_port_bytes", 0)
+            if port:
+                per = max(per, math.ceil(d.cols * fp.elem_bytes(d.dt) / port))
             st["mx_busy"][arr] += 0 if self.T["mx_pipelined"] else d.rows * per
             return max(1, d.rows * per) + (self.T["mx_drain_latency"] if (self.T["mx_pipelined"] and rowop) else 0)
         raise SimError(f"nepodrzan nalog {n}")
@@ -821,7 +826,11 @@ class Chip:
         elif s == d and s[0] == "sram":
             cyc = math.ceil(nbytes / self.T["sram_bytes_per_cycle"])
         else:
-            cyc = self.fabric.transfer(self.t, s, d, nbytes)
+            sh = None
+            if self.T.get("dram_ctrl_model", "uniform") == "address":     # task 61: shares from the addresses
+                from .noc import dram_shares
+                sh = dram_shares([r for r in o.reads + o.writes if r[0][0] == "dram"], self.T)
+            cyc = self.fabric.transfer(self.t, s, d, nbytes, sh)
         cyc += self.T["dma_setup_cycles"]
         tl.stats["dma_busy"] += cyc
         tl.stats["dma_bytes"] += nbytes
@@ -1059,7 +1068,7 @@ class Chip:
             if a["csr"] == "xcry_mcast":                    # 0.3.4: the NOC.MCAST mask is this CSR
                 tl.mcast = tl.xr(a["rs1"])
         elif op == "csrr":
-            v = {"xcry_tileid": tl.idx % self.tpc | (tl.idx // self.tpc) << 5,
+            v = {"xcry_tileid": tl.idx % self.tpc | (tl.idx // self.tpc) << 5 | (self.tpc & 0xFF) << 8,   # task 69: [15:8] NTILES as the spec and the RTL
                  "xcry_cyc": self.t, "xcry_hpm7": tl.stats["bank_conflict"]}.get(a["csr"], tl.csr.get(a["csr"], 0))
             tl.setx(a["rd"], v)
         else:
