@@ -183,3 +183,17 @@ def test_mlir_linalg_mlp_lowering():
     import mlir_lower
     r = mlir_lower.run(mlir_lower.MLP)
     assert r["err"] < 0.01 and "MX0.CFG" in r["src"]
+
+
+def test_rtl_mx_array_8x8_matches():
+    import shutil
+    if not shutil.which("iverilog"):
+        pytest.skip("iverilog not installed")
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "rtl"))
+    import cosim
+    for bf16, tol in ((False, 0.0), (True, 1e-4)):
+        W, A = cosim.data(5, bf16, N=8)
+        r, lat = cosim.run_rtl(W, A, bf16, 8)
+        ref = A.astype(np.float64) @ W.astype(np.float64)
+        assert np.max(np.abs(r - ref)) / np.max(np.abs(ref)) <= tol
+        assert lat == (2 * 5 if bf16 else 5) + 2 * 8

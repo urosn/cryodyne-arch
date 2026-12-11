@@ -1,8 +1,8 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.3.1"
-date: "2026-12-10"
+version: "0.3.2"
+date: "2026-12-11"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
   custom-0: 0x0B
@@ -14,7 +14,7 @@ opcodes:            # RISC-V prostori za nestandardna prosirenja
 formats:
   A:  # asinhroni nalog jedinici: ceka semafor w, na kraju javlja semafor s
     fields: {op: [31, 29], w: [28, 25], rs2: [24, 20], rs1: [19, 15], funct3: [14, 12], s: [11, 7], opcode: [6, 0]}
-    note: "w = semafor koji nalog ceka (0 = ne ceka); s = semafor koji javlja na kraju (0 = ne javlja). Za NOC.* je s semafor na ciljnom polju."
+    note: "w = semafor koji nalog ceka (0 = ne ceka, sem0-15); s = semafor koji javlja na kraju (0 = ne javlja, sem0-31; 0.3.2: 32 semafora po polju). Za NOC.* je s semafor na ciljnom polju."
   R:  # sinhrona instrukcija, jezgro ceka da se zavrsi
     fields: {funct7: [31, 25], rs2: [24, 20], rs1: [19, 15], funct3: [14, 12], rd: [11, 7], opcode: [6, 0]}
   I:  # sinhrona instrukcija sa konstantom; imm[11:8] bira operaciju
