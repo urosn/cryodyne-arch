@@ -349,24 +349,38 @@ class Chip:
             return [a + ".drain"]     # 0.3: accumulator port, does not hold the array
         return [a + ".pipe"]
 
+    def _acc_span(self, e):
+        """0.3.1: accumulator tile used by an order = (accumulator, first row, end row)."""
+        a = e.ins.args["_f"].get("rs2", 0)
+        off = (a >> 1) * 64
+        if e.ins.op.endswith(".ZERO"):
+            return a & 1, off, 256
+        d = getattr(e, "acc_rows", None)
+        return a & 1, off, off + (d if d is not None else 256 - off)
+
     def _acc_blocked(self, o):
         """0.3: hardware interlock per accumulator (pipelined mode only). MX.MM after MX.MM on the same
-        accumulator streams; anything else waits for in-flight users of that accumulator to finish."""
+        accumulator streams; anything else waits for in-flight users of that accumulator to finish.
+        0.3.1: accumulators are addressed in 64-row tiles; only overlapping rows interlock."""
         if not self.T["mx_pipelined"] or o.unit not in ("MX0", "MX1"):
             return False
         n = o.ins.op
-        if not n.endswith((".MM", ".ST", ".RSCALE", ".ZERO")):
+        ACC = (".MM", ".MMZ", ".ST", ".RSCALE", ".ZERO")
+        if not n.endswith(ACC):
             return False
-        acc = o.ins.args["_f"]["rs2"]
+        pa, r0, r1 = self._acc_span(o)
         tl = self.tiles[o.tile]
         older = [e for e in self.inflight if e.tile == o.tile] + tl.queues[o.unit] + tl.queues[o.unit + ".D"]
         for e in older:
             if e is o or e.id > o.id or e.unit != o.unit:
                 continue
             eop = e.ins.op
-            if not eop.endswith((".MM", ".ST", ".RSCALE", ".ZERO")) or e.ins.args["_f"].get("rs2") != acc:
+            if not eop.endswith(ACC):
                 continue
-            if n.endswith(".MM") and eop.endswith(".MM"):
+            qa, q0, q1 = self._acc_span(e)
+            if qa != pa or q1 <= r0 or r1 <= q0:
+                continue
+            if n.endswith(".MM") and eop.endswith((".MM", ".MMZ")):
                 continue
             return True
         return False
@@ -471,53 +485,69 @@ class Chip:
             W = np.zeros((64, 64), np.float32)
             W[:d.rows, :d.cols] = mem.read(d, i)
             o.reads = mem.regions(d, i)
-            o.apply = lambda: mx.__setitem__("shadow", W)
+            def ap_ldw():
+                mx["shadow"] = W
+                mx["shadow_dt"] = d.dt
+            o.apply = ap_ldw
             st["mx_busy"][arr] += self.T["mx_ldw_cycles"]
             return self.T["mx_ldw_cycles"]
         if n.endswith(".SWAP"):
-            o.apply = lambda: (mx.__setitem__("active", mx["shadow"]), mx.__setitem__("shadow", mx["active"]))
+            def ap_swap():
+                mx["active"], mx["shadow"] = mx["shadow"], mx["active"]
+                mx["active_dt"], mx["shadow_dt"] = mx.get("shadow_dt", 3), mx.get("active_dt", 3)
+            o.apply = ap_swap
             return 1
-        if n.endswith(".MM"):
-            d, acc = S["rs1"], f["rs2"]
+        if n.endswith((".MM", ".MMZ")):
+            d, a_ = S["rs1"], f["rs2"]
+            acc, off = a_ & 1, (a_ >> 1) * 64
             M, K = d.rows, d.cols
-            if M > 256 or K > 64:
-                raise SimError(f"{o}: blok aktivacija je najvise 256x64, dobijeno {M}x{K}")
+            if M > 256 or K > 64 or off + M > 256:
+                raise SimError(f"{o}: blok aktivacija je najvise 256x64 od reda {off} akumulatora, dobijeno {M}x{K}")
             A = mem.read(d, i)
             o.reads = mem.regions(d, i)
             Wa = mx["active"]
             prod = (A.astype(np.float32) @ Wa[:K, :]).astype(np.float32)
+            over = n.endswith(".MMZ")
 
             def ap():
-                mx["acc"][acc][:M] = (mx["acc"][acc][:M] + prod).astype(np.float32)
+                if over:     # 0.3.1: MX.MMZ overwrites the tile instead of accumulating
+                    mx["acc"][acc][off:off + M] = prod
+                else:
+                    mx["acc"][acc][off:off + M] = (mx["acc"][acc][off:off + M] + prod).astype(np.float32)
             o.apply = ap
             o.acc = acc
-            cyc = M + 127
+            # 0.3.1: 16-bit operands (BF16, FP16) take mx_16bit_passes passes through the array
+            wide = d.dt in (fp.BF16, fp.FP16, fp.FP32) or mx.get("active_dt", 3) in (fp.BF16, fp.FP16, fp.FP32)
+            Me = M * (self.T.get("mx_16bit_passes", 1) if wide else 1)
+            cyc = Me + 127
             if self.T["mx_pipelined"]:
-                o.hold = max(1, M)        # 0.3: the next MX.MM may enter after M cycles
+                o.hold = max(1, Me)       # 0.3: the next MX.MM may enter after M cycles
             st["mx_busy"][arr] += o.hold if o.hold else cyc
             st["mx_macs"][arr] += M * K * 64
             return cyc
         if n.endswith(".ZERO"):
-            acc = f["rs2"]
+            acc, off = f["rs2"] & 1, (f["rs2"] >> 1) * 64
             o.acc = acc
-            o.apply = lambda: mx["acc"][acc].fill(0)
+            o.apply = lambda: mx["acc"][acc][off:].fill(0)
             return 1
         if n.endswith(".RSCALE"):
-            d, acc = S["rs1"], f["rs2"]
+            d, acc, off = S["rs1"], f["rs2"] & 1, (f["rs2"] >> 1) * 64
             o.acc = acc
             stat = mem.read(d, i)
             o.reads = mem.regions(d, i)
             a = stat[:, 2].astype(np.float32)
 
             def ap_rs():
-                mx["acc"][acc][:d.rows] = (mx["acc"][acc][:d.rows] * a[:, None]).astype(np.float32)
+                mx["acc"][acc][off:off + d.rows] = (mx["acc"][acc][off:off + d.rows] * a[:, None]).astype(np.float32)
             o.apply = ap_rs
             return max(1, d.rows) + (self.T["mx_drain_latency"] if self.T["mx_pipelined"] else 0)
         if n.endswith(".ST"):
-            d, acc = S["rs1"], f["rs2"]
+            d, acc, off = S["rs1"], f["rs2"] & 1, (f["rs2"] >> 1) * 64
+            if off + d.rows > 256:
+                raise SimError(f"{o}: {d.rows} redova od reda {off} ne staje u akumulator")
             o.acc = acc
             cfg = mx["cfg"]
-            Y = mx["acc"][acc][:d.rows, :d.cols] * np.float32(cfg["scale"])
+            Y = mx["acc"][acc][off:off + d.rows, :d.cols] * np.float32(cfg["scale"])
             if cfg["bias"] is not None:
                 Y = Y + mem.read(cfg["bias"], i).reshape(1, -1)[:, :d.cols]
             if cfg.get("colscale") is not None:          # 0.3: skala po izlaznom kanalu (koloni)
@@ -527,6 +557,10 @@ class Chip:
             Y = Y.astype(np.float32)
             o.writes = mem.regions(d, i)
             rowop, sd = cfg.get("rowop", 0), cfg.get("stat")
+            if cfg.get("mask"):                          # 0.3.1: causal / triangular mask in the epilogue
+                r_, c_ = np.indices(Y.shape)
+                keep = (c_ <= r_) if cfg["mask"] == 1 else (c_ < r_)
+                Y = np.where(keep, Y, np.float32(-np.inf) if rowop == 1 else np.float32(0)).astype(np.float32)
             stat_out = None
             if rowop:
                 if sd is None or sd.cols != 4 or sd.dt != fp.FP32 or sd.rows < d.rows:
@@ -628,6 +662,8 @@ class Chip:
                 for k in ("rs1", "rs2"):
                     if k in f:
                         o.snap[k] = tl.td[f[k]].copy() if f[k] < 8 else None
+                if op.endswith((".MM", ".MMZ", ".ST", ".RSCALE")) and o.snap.get("rs1") is not None:
+                    o.acc_rows = o.snap["rs1"].rows       # 0.3.1: rows of the accumulator tile it touches
                 if op in ("DMA.GATHER",):
                     o.snap["rs1+1"] = tl.td[f["rs1"] + 1].copy()
                 if op == "STU.GDN":
@@ -643,7 +679,8 @@ class Chip:
                     o.snap["cfg"] = dict(act=c & 3, bias=tl.td[(c >> 3) & 7].copy() if c & 4 else None,
                                          scale=float(tl.f[f["rs2"]]) if c & 64 else 1.0,
                                          rowop=(c >> 7) & 3, stat=tl.td[(c >> 9) & 7].copy() if (c >> 7) & 3 else None,
-                                         colscale=tl.td[(c >> 13) & 7].copy() if c >> 12 & 1 else None)
+                                         colscale=tl.td[(c >> 13) & 7].copy() if c >> 12 & 1 else None,
+                                         mask=(c >> 16) & 3)   # 0.3.1: 1 keep col <= row, 2 keep col < row
                 q.append(o)
             else:
                 cost = self._exec_sync(tl, ins, f)

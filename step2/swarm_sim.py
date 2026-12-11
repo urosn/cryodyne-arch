@@ -52,7 +52,9 @@ OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 ska
                               # 0.85 za dva i vise; K1 atencija u dekodiranju 0.85 * 8q/64 (ograniceno memorijom)
            mm_eff=None,       # zamena za defaults.mm_eff (analiza osetljivosti)
            k1_fp4x2=False,    # K1: MAC niz radi FP4 x FP4 dvostrukom brzinom (aktivacije u NVFP4/MXFP4 pri GEMM-u)
-           gpu_fp4x2=False)   # GPU: isto (Blackwell to ima: FP4 2015 prema FP8 1008 TFLOPS)
+           gpu_fp4x2=False,   # GPU: isto (Blackwell to ima: FP4 2015 prema FP8 1008 TFLOPS)
+           k1_rec_pf=None)    # K1: rekurencija u obradi ulaza = k1_rec_pf * rec FLOP / mm (None = 3 / 0.3 = 10, pretpostavka);
+                              # ISA 0.3.1 izmereno u xcrysim (isa/xcc/gdn_prefill.py): 8.3
 
 # uredjaj: varijanta iz variants.yaml, PCIe (GB/s efektivno), fiksni trosak premestanja (s), ima_li_RAM_izbacivanje
 DEVICES = {
@@ -153,7 +155,7 @@ def prefill_s(vname, mem, T, ctx_bucket, okey):
         pairs = T * min(o["topk"], ctx_bucket + T / 2) + T * (ctx_bucket + T / 2) * o["idx_cost"]
     t_mm = 2 * act * T / (mm * D["mm_eff"])
     t_att = MX["att_per_ctx"] * pairs / (mm * ae)
-    t_rec = MX["rec_per_tok"] * T * 3 / (mm * 0.3)
+    t_rec = MX["rec_per_tok"] * T * ((o["k1_rec_pf"] if (k1 and o["k1_rec_pf"]) else 3 / 0.3)) / mm
     return max((w_all + kv_read) / bw, t_mm + t_att + t_rec) + MX["n_layers"] * v["layer_overhead_us"] * 4e-6
 
 
@@ -216,7 +218,7 @@ def iter_s(vname, mem, pf_items, n_gen, ctx_gen, okey):
     fp4 = 2.0 if ((k1 and o["k1_fp4x2"]) or (not k1 and vname.startswith("rtx") and o["gpu_fp4x2"])) else 1.0
     t_cmp = (2 * act * ntok / (mm * fp4 * _mm_eff(o, n_pass)) + f_att_pf / (mm * ae_pf)
              + (f_att_dec / (mm * ae_dec) if n_gen else 0)
-             + MX["rec_per_tok"] * tok_pf * 3 / (mm * 0.3) + MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff))
+             + MX["rec_per_tok"] * tok_pf * ((o["k1_rec_pf"] if (k1 and o["k1_rec_pf"]) else 3 / 0.3)) / mm + MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff))
     t = max(t_mem, t_cmp) + MX["n_layers"] * v["layer_overhead_us"] * 1e-6 * (4 if pf_items else 1)
     if n_gen:
         t += o["mtp_draft"] * (t / MX["n_layers"] + v["layer_overhead_us"] * 1e-6)

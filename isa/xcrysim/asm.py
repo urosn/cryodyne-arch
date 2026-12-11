@@ -195,7 +195,7 @@ def _xcry(d, ops, consts, ln, raw):
         elif kind.startswith("td"):
             v = _reg(tok, "td", 8)
         elif kind == "acc":
-            v = _reg(tok, "acc", 2)
+            v = _reg(tok, "acc", 8)      # 0.3.1: acc0..acc7 = accumulator (n & 1), first row 64 * (n >> 1)
         elif kind == "field":
             if tok not in TD_FIELDS:
                 raise AsmError(f"nepoznato polje deskriptora '{tok}'")
