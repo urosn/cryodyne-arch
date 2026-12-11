@@ -103,6 +103,15 @@ silicijuma: Duo kartica (128 GB) i Quad uređaj (256 GB, sa domaćinom). 64 GB p
 po dolaru rev D drži 1,0–1,7× nad tim GPU-om i 1,5–2,4× nad današnjim RTX PRO 6000 (16.000 USD, dec 2026).
 Zamenjuje K1-22 Duo na rev B iz P-002 kao prvu generaciju. Detalji: `step2/K1_REVD_22.md`.
 
+**D-009 · 11. dec 2026 · NoC čipa D-48: veze i portovi kontrolera od 192 B/takt**
+Veze mreže na čipu i port svakog od 8 LPDDR5X kontrolera prema mreži imaju po 192 bajta po taktu u svakom smeru
+(ISA 0.3.2; ranije 64 B/takt).
+*Zašto:* model zagušenja u `isa/xcrysim/noc.py`: sa 64 B/takt mreža propušta 509 B/takt kada svih 24 polja čita
+iz LPDDR5X, što je 42 % od 1.213 B/takt. Sa 192 B/takt propušta 1.199 B/takt (99 %). Bez toga GEMM pada sa 97 %
+na 66 % iskorišćenja, a MoE i dekodiranje bi bili oko 2,3 puta sporiji (`isa/CHANGES_v0.3.2.md`).
+*Posledice:* širi ruteri i žice; površinu treba proceniti sintezom i dodati u model površine.
+Odlučio Uroš na predlog.
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
