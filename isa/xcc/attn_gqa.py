@@ -28,13 +28,17 @@ RING = 4                     # K / V chunk slots in tile SRAM
 AHEAD = 2                    # chunks loaded ahead
 
 
-BANK_SKEW = {"V0": 512, "K1": 1024, "V2": 512, "STAT1": 1024, "P00": 128, "P01": 64, "O01": 64, "O11": 64, "STINIT": 128}   # 0.3.5 (task 30): from tune_banks(); bytes before each buffer
+PAD = {"KV": 64, "Q": 64, "O": 64}   # 0.3.6 (task 34): extra bytes per row of the K/V ring ("KV"), Q ("Q") and O ("O") buffers
+BANK_SKEW = {"V2": 256, "P00": 64, "STINIT": 128}   # 0.3.6 (task 34): from tune_banks(pad=PAD); 0.3.5 skews were for unpadded rows
 
 
-def layout(G, d, skew=None):
+def layout(G, d, skew=None, pad=None):
     A, off = {}, 0
 
     sk = BANK_SKEW if skew is None else skew
+    pd = PAD if pad is None else pad
+    kvs, qs, os_ = d * 2 + pd.get("KV", 0), d * 2 + pd.get("Q", 0), d * 4 + pd.get("O", 0)
+    A["_kvs"], A["_qs"], A["_os"] = kvs, qs, os_
 
     def take(nm, nb):
         nonlocal off
@@ -42,15 +46,15 @@ def layout(G, d, skew=None):
         A[nm] = off
         off += nb
     for r in range(RING):
-        take(f"K{r}", BLK * d * 2)
-        take(f"V{r}", BLK * d * 2)
+        take(f"K{r}", BLK * kvs)
+        take(f"V{r}", BLK * kvs)
     for b in (0, 1):
-        take(f"Q{b}", 2 * BLK * d * 2)          # Q of one work item: one query block, two heads (double buffer)
+        take(f"Q{b}", 2 * BLK * qs)          # Q of one work item: one query block, two heads (double buffer)
         take(f"STAT{b}", 2 * BLK * 16)
     for a in (0, 1):
         for p in (0, 1):
             take(f"P{a}{p}", BLK * BLK * 2)
-            take(f"O{a}{p}", BLK * d * 4)
+            take(f"O{a}{p}", BLK * os_)
     take("STINIT", 16)
     A["_end"] = off
     return A
@@ -69,10 +73,11 @@ def lp_layout(T, ctx, d, G, kvh=2):
     return L
 
 
-def gen_gqa(T, ctx, d, G, kv, items, L, skew=None):
+def gen_gqa(T, ctx, d, G, kv, items, L, skew=None, pad=None):
     """items: work items (query block i, head pair hp) of K/V head kv, in order."""
     assert d % 64 == 0 and d // 64 <= 4 and G % 2 == 0 and ctx % BLK == 0
-    A = layout(G, d, skew)
+    A = layout(G, d, skew, pad)
+    KS, QS, OS = A["_kvs"], A["_qs"], A["_os"]
     nb, cc = d // 64, ctx // BLK
     g = Gen()
     TD = {0: dict(ldw=0, mm=1, st=2, stat=3), 1: dict(ldw=4, mm=5, st=6, stat=7)}
@@ -112,13 +117,13 @@ def gen_gqa(T, ctx, d, G, kv, items, L, skew=None):
         if prev >= 0:                            # slot was used by seq[prev]: both arrays must release it
             e(f"SEM.WAIT sem{SFREE[0]}"); e(f"SEM.WAIT sem{SFREE[1]}")
         for nm in ("K", "V"):
-            dma(A[f"{nm}{r}"], L[f"{nm}{kv}"] + j * BLK * d * 2, BLK, d, d * 2, d * 2, BF16, s=SKV)
+            dma(A[f"{nm}{r}"], L[f"{nm}{kv}"] + j * BLK * d * 2, BLK, d, KS, d * 2, BF16, s=SKV)
 
     def load_q(bi, i, hp):
         b = bi % 2
         for a in (0, 1):
             q = kv * G + 2 * hp + a
-            dma(A[f"Q{b}"] + a * BLK * d * 2, L[f"Q{q}"] + i * BLK * d * 2, BLK, d, d * 2, d * 2, BF16, s=SQ)
+            dma(A[f"Q{b}"] + a * BLK * QS, L[f"Q{q}"] + i * BLK * d * 2, BLK, d, QS, d * 2, BF16, s=SQ)
         for a in (0, 1):                         # statistics of head 2 hp + a on array a: m = -inf, l = 0
             dma(A[f"STAT{b}"] + a * BLK * 16, A["STINIT"], BLK, 4, 16, 0, FP32, s=SI[a])
 
@@ -148,10 +153,10 @@ def gen_gqa(T, ctx, d, G, kv, items, L, skew=None):
             sacc = 2 * (j % 2)
             pb = A[f"P{a}{j % 2}"]
             for c in range(nb):                  # S = Q K_j^T
-                e(f"MX{a}.LDW {g.desc(TD[a]['ldw'], A[f'K{r}'] + c * 128, BLK, 64, d * 2, BF16, 1)}")
+                e(f"MX{a}.LDW {g.desc(TD[a]['ldw'], A[f'K{r}'] + c * 128, BLK, 64, KS, BF16, 1)}")
                 e(f"MX{a}.SWAP")
                 e(f"MX{a}.{'MMZ' if c == 0 else 'MM'} acc{sacc}, "
-                  f"{g.desc(TD[a]['mm'], A[f'Q{b}'] + a * BLK * d * 2 + c * 128, BLK, 64, d * 2, BF16)}")
+                  f"{g.desc(TD[a]['mm'], A[f'Q{b}'] + a * BLK * QS + c * 128, BLK, 64, QS, BF16)}")
             tds = g.desc(TD[a]["stat"], *stat)
             e(f"li t1, {64 | (1 << 7) | (TD[a]['stat'] << 9) | ((1 if j == last_j else 0) << 16)}")
             e(f"MX{a}.CFG t1, f1" + (f", w={SI[a]}" if j == 0 else ""))   # statistics initialised
@@ -160,7 +165,7 @@ def gen_gqa(T, ctx, d, G, kv, items, L, skew=None):
                 for c in range(nb):              # O *= alpha
                     e(f"MX{a}.RSCALE {tds}, acc{2 * c + 1}" + (f", w={SP[a]}" if c == 0 else ""))
             for c in range(nb):                  # O += P V_j
-                e(f"MX{a}.LDW {g.desc(TD[a]['ldw'], A[f'V{r}'] + c * 128, BLK, 64, d * 2, BF16)}")
+                e(f"MX{a}.LDW {g.desc(TD[a]['ldw'], A[f'V{r}'] + c * 128, BLK, 64, KS, BF16)}")
                 e(f"MX{a}.SWAP")
                 sem = ""
                 if c == 0 and j == 0:
@@ -175,8 +180,8 @@ def gen_gqa(T, ctx, d, G, kv, items, L, skew=None):
                 for c in range(nb):
                     s_ = f", s={SD[a]}" if c == nb - 1 else ""
                     w_ = f", w={OF[a]}" if c == 0 else ""
-                    e(f"MX{a}.ST {g.desc(TD[a]['st'], ob + c * 256, BLK, 64, d * 4, FP32)}, acc{2 * c + 1}{s_}{w_}")
-                dma(L[f"O{kv * G + h}"] + i * BLK * d * 4, ob, BLK, d, d * 4, d * 4, FP32, s=OF[a], w=SD[a])
+                    e(f"MX{a}.ST {g.desc(TD[a]['st'], ob + c * 256, BLK, 64, OS, FP32)}, acc{2 * c + 1}{s_}{w_}")
+                dma(L[f"O{kv * G + h}"] + i * BLK * d * 4, ob, BLK, d, d * 4, OS, FP32, s=OF[a], w=SD[a])
                 out_n[a] += 1
         for a in (0, 1):                         # MX queues run in order: these complete after the reads above
             e("li t1, 0")
@@ -215,14 +220,14 @@ def assign(T, ctx, tiles, G=8, kvh=2):
     return out
 
 
-def run_gqa(T=512, ctx=0, d=256, G=8, tiles=24, kvh=2, seed=3, timing=None, check=True, skew=None):
+def run_gqa(T=512, ctx=0, d=256, G=8, tiles=24, kvh=2, seed=3, timing=None, check=True, skew=None, pad=None):
     import xcrysim as X
     from xcrysim import fp
     rng = np.random.default_rng(seed)
     L = lp_layout(T, ctx, d, G, kvh)
     work = assign(T, ctx, tiles, G, kvh)
-    progs = [X.assemble(gen_gqa(T, ctx, d, G, kv, qb, L, skew)[0]) if qb else X.assemble("    wfi\n") for kv, qb in work]
-    A = layout(G, d, skew)
+    progs = [X.assemble(gen_gqa(T, ctx, d, G, kv, qb, L, skew, pad)[0]) if qb else X.assemble("    wfi\n") for kv, qb in work]
+    A = layout(G, d, skew, pad)
     chip = X.Chip(progs, dram_bytes=L["_bytes"], ntiles=tiles, timing=timing)
 
     def put(addr, arr, dt, tile=0):
@@ -252,13 +257,13 @@ def run_gqa(T=512, ctx=0, d=256, G=8, tiles=24, kvh=2, seed=3, timing=None, chec
     return dict(T=T, ctx=ctx, cycles=cyc, err=err, dma_bytes=dma, mx_busy=busy, chip=chip, sram=A["_end"])
 
 
-def tune_banks(T=256, ctx=256, d=256, G=4, tiles=2, timing=None):
+def tune_banks(T=256, ctx=256, d=256, G=4, tiles=2, timing=None, pad=None):
     """0.3.5 (task 30): bank pass for GQA prefill with streamed K/V (conflict cycles summed over tiles)."""
     from banks import tune_skew
     names = [k for k in layout(G, d) if not k.startswith("_")]
 
     def score(sk):
-        r = run_gqa(T, ctx, d, G, tiles, timing=timing, check=False, skew=sk)
+        r = run_gqa(T, ctx, d, G, tiles, timing=timing, check=False, skew=sk, pad=pad)
         return sum(tl.stats["bank_conflict"] for tl in r["chip"].tiles), r["cycles"]
     return tune_skew(names, score)
 

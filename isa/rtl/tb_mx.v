@@ -3,15 +3,20 @@
 module tb;
   parameter N = 64;
   parameter BF16 = 1;
+  parameter FP4X2 = 0;
+  localparam SB = (N < 16 ? 1 : N/16) * 8, GB = (FP4X2 == 2 ? N : N < 32 ? 1 : N/32) * 8;
   reg clk = 0, rst = 1;
   always #1 clk = ~clk;
-  reg mode;
+  reg mode, mode4;
+  reg [SB-1:0] w_scl, a_scl; reg [GB-1:0] w_gmax;
+  reg [SB-1:0] WS [0:N-1]; reg [SB-1:0] AS [0:255]; reg [GB-1:0] GM [0:0];
   reg w_valid = 0, w_first = 0, w_swap = 0, a_valid = 0, a_acc = 0, a_z = 1, st_valid = 0, st_acc = 0;
   reg [N*16-1:0] w_row, a_row;
   reg [7:0] a_idx, a_off, st_row;
   wire a_ready, st_ov;
   wire [N*32-1:0] st_data;
-  xcry_mx #(.N(N), .BF16(BF16)) u (.clk(clk), .rst(rst), .mode_bf16(mode), .w_valid(w_valid), .w_first(w_first),
+  xcry_mx #(.N(N), .BF16(BF16), .FP4X2(FP4X2)) u (.clk(clk), .rst(rst), .mode_bf16(mode), .mode_fp4(mode4),
+    .w_scl(w_scl), .w_gmax(w_gmax), .a_scl(a_scl), .w_valid(w_valid), .w_first(w_first),
     .w_row(w_row), .w_swap(w_swap), .a_valid(a_valid), .a_row(a_row), .a_rowidx(a_idx), .a_acc(a_acc),
     .a_off(a_off), .a_z(a_z), .a_ready(a_ready), .st_valid(st_valid), .st_acc(st_acc), .st_row(st_row),
     .st_data(st_data), .st_out_valid(st_ov));
@@ -25,7 +30,10 @@ module tb;
   initial begin
     cyc = 0; tlast = 0;
     if (!$value$plusargs("M=%d", M)) M = 64;
-    if (!$value$plusargs("MODE=%d", mode)) mode = 0;
+    if (!$value$plusargs("MODE=%d", i)) i = 0;
+    mode = (i == 1); mode4 = (i == 2);    // MODE: 0 FP8, 1 BF16, 2 MXFP4 x2
+    w_scl = 0; a_scl = 0; w_gmax = 0;
+    if (mode4) begin $readmemh("ws.hex", WS); $readmemh("as.hex", AS); $readmemh("gm.hex", GM); w_gmax = GM[0]; end
     if (!$value$plusargs("OFF=%d", off)) off = 0;
     if (!$value$plusargs("ACC=%d", acc)) acc = 0;
     if (!$value$plusargs("Z=%d", mmz)) mmz = 1;
@@ -37,6 +45,7 @@ module tb;
       @(negedge clk);
       w_valid = 1; w_first = (i == 0);
       for (j = 0; j < N; j = j + 1) w_row[j*16 +: 16] = W[(N-1-i)*N + j];
+      if (mode4) w_scl = WS[N-1-i];
     end
     @(negedge clk); w_valid = 0; w_swap = 1;
     @(negedge clk); w_swap = 0;
@@ -48,6 +57,7 @@ module tb;
       if (a_ready) begin
         a_valid = 1; a_idx = i; a_off = off; a_acc = acc; a_z = mmz;
         for (j = 0; j < N; j = j + 1) a_row[j*16 +: 16] = A[i*N + j];
+        if (mode4) a_scl = AS[i];
         if (t0 < 0) t0 = cyc;
         i = i + 1;
       end else a_valid = 0;

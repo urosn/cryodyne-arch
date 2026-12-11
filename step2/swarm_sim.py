@@ -59,6 +59,8 @@ OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 ska
            pf_policy="fixed",  # 0.3.5 (D-012, task 25): "adaptive" = granica pf_cap_tokens samo kada neki agent donosi
                                # >= pf_long_tokens novih tokena ili kada je poslednji korak dekodiranja duzi od pf_step_target_s
            pf_cap_tokens=2048, pf_long_tokens=2048, pf_step_target_s=0.05,
+           k1_rec_pf_fit=None,  # 0.3.6 (task 35): (c, k): faktor = c + k / T po prefill-u od T tokena, izmereno
+                                # u xcrysim (glava iz LPDDR5X, D-010, podeseno): 13.7 / 11.9 / 11.0 pri 256 / 512 / 1024
            k1_sparse=1.0,      # poluge po vatu (dec 2026): 2:4 retke tezine na K1, ubrzanje GEMM-a tezina (npr. 1.6); 1.0 = iskljuceno
            gpu_sparse=1.0,     # isto za GPU (Blackwell ima 2:4 retke tenzore)
            sparse_wbytes=0.75)  # udeo bajtova tezina eksperata pri 2:4 (FP4 vrednosti + metapodaci), pretpostavka
@@ -162,7 +164,7 @@ def prefill_s(vname, mem, T, ctx_bucket, okey):
         pairs = T * min(o["topk"], ctx_bucket + T / 2) + T * (ctx_bucket + T / 2) * o["idx_cost"]
     t_mm = 2 * act * T / (mm * D["mm_eff"])
     t_att = MX["att_per_ctx"] * pairs / (mm * ae)
-    t_rec = MX["rec_per_tok"] * T * ((o["k1_rec_pf"] if (k1 and o["k1_rec_pf"]) else 3 / 0.3)) / mm
+    t_rec = MX["rec_per_tok"] * T * _rec_pf(o, k1, T) / mm
     return max((w_all + kv_read) / bw, t_mm + t_att + t_rec) + MX["n_layers"] * v["layer_overhead_us"] * 4e-6
 
 
@@ -181,6 +183,14 @@ def _mm_eff(o, n_agents_in_pass):
     if o["measured"]:
         return 0.53 if n_agents_in_pass <= 1 else 0.85
     return D["mm_eff"]
+
+
+def _rec_pf(o, k1, T):
+    """Recurrent prefill factor (array time per recurrent FLOP at the FP8 peak) for a prefill of T tokens."""
+    if k1 and o.get("k1_rec_pf_fit"):
+        c, k = o["k1_rec_pf_fit"]
+        return c + k / max(T, 64)
+    return o["k1_rec_pf"] if (k1 and o["k1_rec_pf"]) else 3 / 0.3
 
 
 @lru_cache(maxsize=None)
@@ -227,7 +237,7 @@ def iter_s(vname, mem, pf_items, n_gen, ctx_gen, okey):
     fp4 = 2.0 if ((k1 and o["k1_fp4x2"]) or (not k1 and vname.startswith("rtx") and o["gpu_fp4x2"])) else 1.0
     t_cmp = (2 * act * ntok / (mm * fp4 * sp * _mm_eff(o, n_pass)) + f_att_pf / (mm * ae_pf)
              + (f_att_dec / (mm * ae_dec) if n_gen else 0)
-             + MX["rec_per_tok"] * tok_pf * ((o["k1_rec_pf"] if (k1 and o["k1_rec_pf"]) else 3 / 0.3)) / mm + MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff))
+             + MX["rec_per_tok"] * sum(T_ * _rec_pf(o, k1, T_) for T_, _ in pf_items) / mm + MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff))
     t = max(t_mem, t_cmp) + MX["n_layers"] * v["layer_overhead_us"] * 1e-6 * (4 if pf_items else 1)
     if n_gen:
         t += o["mtp_draft"] * (t / MX["n_layers"] + v["layer_overhead_us"] * 1e-6)
@@ -365,13 +375,19 @@ TURN_LIMIT_S = 10.0   # kriterijum 2 (pretpostavka): ceo krug (izlaz alata -> 30
 
 def max_ok(dev, ns):
     """Najveci broj agenata za dva kriterijuma: p95 odziva (prvi token) < 1 s, i p95 celog kruga < 10 s."""
-    b1 = b2 = 0; rows = []
+    # 0.3.6: the first failure ends each criterion. Past the memory limit few agents finish, so p95 can dip under
+    # the limit again (D-64 Quad 64k: 9.3 s at 704 agents after 25 s at 640); that is not a valid operating point.
+    b1 = b2 = 0; rows = []; f1 = f2 = False
     for n in ns:
         r = simulate(dev, n); rows.append(r)
-        if r["p95_ttft_s"] < 1.0:
+        if r["p95_ttft_s"] < 1.0 and not f1:
             b1 = n
-        if r["p95_turn_s"] < TURN_LIMIT_S:
+        else:
+            f1 = True
+        if r["p95_turn_s"] < TURN_LIMIT_S and not f2:
             b2 = n
+        else:
+            f2 = True
         if r["p95_ttft_s"] > 5 and r["p95_turn_s"] > 3 * TURN_LIMIT_S:
             break
     return b1, b2, rows
