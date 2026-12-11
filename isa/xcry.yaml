@@ -1,7 +1,7 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.3.7"
+version: "0.3.8"
 date: "2026-12-11"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
@@ -169,6 +169,7 @@ timing:
   bank_arb: cycle              # 0.3.7 (task 40): per-cycle arbitration as rtl/xcry_sram.v; "overlap" = 0.3.3-0.3.6 estimate
   mx_mm_cycles: "M + 127"      # M redova kroz niz 64x64 (provereno modelom step4)
   mx_pipelined: true           # 0.3: MX.MM occupies the array input for M cycles; results land at M + 127
+  epi_shared_cycles: 2         # 0.3.8 (D-016): drain cycles per row with online softmax, NORM, SiLU or GELU (32 shared exp / 1/x lanes)
   mx_drain_latency: 8          # 0.3: accumulator-port epilogue latency (exp, row max, row sum)
   mx_st_cycles: "M"
   dram_bytes_per_cycle: 50     # 1024 b x 8533 MT/s / 24 polja / 0.9 GHz, zaokruzeno

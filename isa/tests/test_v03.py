@@ -137,7 +137,7 @@ def test_32_tiles_barrier_and_mesh():
 
 def test_xcc_gemm_two_tiles_both_arrays():
     r = run_gemm(128, 256, 512, 2)
-    assert r["err"] == 0.0 and r["util"] > 0.5
+    assert r["err"] == 0.0 and r["util"] > 0.4      # 0.3.8 (D-016): SiLU rows drain in 2 cycles (0.50 -> 0.47 at K = 256)
 
 
 def test_strided_column_blocks_are_not_a_race():

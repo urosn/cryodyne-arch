@@ -770,8 +770,12 @@ class Chip:
                 if full is not None:
                     mem.write(sd, i, full)
             o.apply = ap_st
-            st["mx_busy"][arr] += 0 if self.T["mx_pipelined"] else d.rows
-            return max(1, d.rows) + (self.T["mx_drain_latency"] if (self.T["mx_pipelined"] and rowop) else 0)
+            # 0.3.8 (task 48, D-015 / D-016): exp / 1/x are shared by 32 of the 64 lanes, so a row that needs them
+            # (online softmax, NORM, SiLU, GELU) takes epi_shared_cycles (2) cycles in the drain instead of 1
+            slow = rowop in (1, 2) or cfg["act"] in (1, 2)
+            per = self.T.get("epi_shared_cycles", 2) if slow else 1
+            st["mx_busy"][arr] += 0 if self.T["mx_pipelined"] else d.rows * per
+            return max(1, d.rows * per) + (self.T["mx_drain_latency"] if (self.T["mx_pipelined"] and rowop) else 0)
         raise SimError(f"nepodrzan nalog {n}")
 
     def _tile_of(self, d, tile):
