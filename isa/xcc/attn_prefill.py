@@ -22,7 +22,7 @@ from gdn_prefill import Gen, BF16, FP32
 BLK = 64
 
 
-BANK_SKEW = {"Q": 128, "K": 512, "O": 512, "P10": 192, "P11": 128}   # 0.3.5 (task 30): from tune_banks(); bytes before each buffer
+BANK_SKEW = {"Q": 128, "O": 512, "P11": 512}   # 0.3.7 (task 40): tune_banks() with the per-cycle bank model
 
 
 def layout(T, d, skew=None):
