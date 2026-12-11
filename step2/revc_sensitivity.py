@@ -17,7 +17,8 @@ import swarm_sim as s
 
 NS = list(range(8, 321, 8)) + list(range(352, 1025, 32))
 BASE = dict(kv_bits=8, share=True, mtp_draft=3, mtp_accept=2.5, prefetch=0.5, fuse=True, measured=True,
-            k1_attn_eff=0.80, gpu_attn_eff=0.60, k1_fp4x2=False, gpu_fp4x2=True)
+            k1_attn_eff=0.80, gpu_attn_eff=0.60, k1_fp4x2=False, gpu_fp4x2=True,
+            k1_rec_pf=8.3)   # ISA 0.3.1: chunked GDN prefill measured in xcrysim (isa/xcc/gdn_prefill.py)
 # ISA 0.3 (ispravka): K1 niz mnozi FP4 istom brzinom kao FP8 (ISA 0.2, odeljak 3); GPU (Blackwell) ima FP4 2x.
 DEVS = ["K1-22 Duo 128 GB", "K1-16 Duo 256 GB", "K1-16C Duo 256 GB", "K1-16C-640 Duo 256 GB", "RTX PRO 6000 96 GB", "Mac M5 Ultra 256 GB"]
 SCEN = {"8k": dict(S0=8192, NEW=2048), "64k": dict(S0=65536, NEW=2048), "alati 512": dict(S0=8192, NEW=512)}

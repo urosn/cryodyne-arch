@@ -1,8 +1,8 @@
-# Xcry 0.2 — referenca instrukcija
+# Xcry 0.3.1 — referenca instrukcija
 
-Generisano iz `isa/xcry.yaml` (2026-12-09). Ne menjati rucno.
+Generisano iz `isa/xcry.yaml` (2026-12-10). Ne menjati rucno.
 
-Ukupno: **46 instrukcija** (11 asinhronih, 35 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
+Ukupno: **55 instrukcija** (14 asinhronih, 41 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
 
 ## Formati
 
@@ -44,12 +44,14 @@ Ukupno: **46 instrukcija** (11 asinhronih, 35 sinhronih). Sistolicki nalozi post
 
 | Instrukcija | Format | Kod | Operandi | Vrsta | Semantika |
 | --- | --- | --- | --- | --- | --- |
-| `MXn.CFG` | A | 0 | x(rs1), f(rs2) | asinhrona (MX) | `P(w); epilog = {act = x[rs1][1:0] (0 nista, 1 SiLU, 2 GELU, 3 ReLU), bias = x[rs1][2] ? td[x[rs1][5:3]] : 0, scale = x[rs1][6] ? f[rs2] : 1.0}; V(s)   # vrednosti se citaju pri izdavanju` |
+| `MXn.CFG` | A | 0 | x(rs1), f(rs2) | asinhrona (MX) | `P(w); epilog = {act = x[1:0] (0 none, 1 SiLU, 2 GELU, 3 ReLU), bias = x[2] ? td[x[5:3]] : 0, scale = x[6] ? f[rs2] : 1.0, rowop = x[8:7] (0 none, 1 OSM online softmax, 2 NORM divide by l, 3 ROWSCALE by stat[r].col2), stat = td[x[11:9]], colscale = x[12] ? td[x[15:13]] (1 x N FP32, per output channel) : 1, mask = x[17:16] (0.3.1: 0 none, 1 keep col <= row, 2 keep col < row; masked = 0, or -inf with OSM)}; V(s)   # values captured at issue` |
 | `MXn.LDW` | A | 1 | td_w(rs1) | asinhrona (MX) | `P(w); senka = dekvant(td_w) dopunjeno nulama do 64x64; V(s)   # radi uporedo sa MX.MM` |
 | `MXn.SWAP` | A | 2 |  | asinhrona (MX) | `P(w); ceka da se zavrse MX.LDW i MX.MM pre njega; aktivne, senka = senka, aktivne; V(s)` |
-| `MXn.MM` | A | 3 | acc(rs2), td_a(rs1) | asinhrona (MX) | `P(w); A = dekvant(td_a) (M x K, M <= 256, K <= 64); acc[rs2][0:M, :] += A @ aktivne[0:K, :] u FP32; V(s)` |
+| `MXn.MM` | A | 3 | acc(rs2), td_a(rs1) | asinhrona (MX) | `P(w); A = dekvant(td_a) (M x K, M <= 256, K <= 64); acc[rs2][0:M, :] += A @ aktivne[0:K, :] u FP32; V(s)   # 0.3.1: acc0..acc7 = accumulator n & 1 from row 64 * (n >> 1); BF16/FP16 operands take two passes` |
 | `MXn.ZERO` | A | 4 | acc(rs2) | asinhrona (MX) | `P(w); acc[rs2] = 0; V(s)` |
-| `MXn.ST` | A | 5 | td_dst(rs1), acc(rs2) | asinhrona (MX) | `P(w); Y = act(acc[rs2][0:M, 0:N] * scale + bias); dst = cvt(Y, td_dst.dt), M x N iz td_dst; V(s)` |
+| `MXn.ST` | A | 5 | td_dst(rs1), acc(rs2) | asinhrona (MX) | `P(w); Y = acc[rs2][0:M, 0:N] * scale * colscale + bias; if rowop==OSM: m' = max(m, rowmax Y); P = exp(Y - m'); a = exp(m - m'); l = l*a + rowsum P; stat = (m', l, a); Y = P; if rowop==NORM: Y = Y / stat.l; dst = cvt(act(Y), td_dst.dt); V(s)   # 0.3: drains through the accumulator port, does not block MX.MM` |
+| `MXn.MMZ` | A | 7 | acc(rs2), td_a(rs1) | asinhrona (MX) | `P(w); acc[rs2] tile rows 0:M = dekvant(td_a) @ aktivne[0:K, :] (overwrite, no accumulate); V(s)   # 0.3.1` |
+| `MXn.RSCALE` | A | 6 | td_stat(rs1), acc(rs2) | asinhrona (MX) | `P(w); for r < td_stat.rows: acc[rs2][r, :] *= stat[r].alpha; V(s)   # 0.3: online-softmax rescale of the output accumulator` |
 
 ## Vektorska jedinica: aritmetika i funkcije (custom-1, funct3 = 0)
 
@@ -70,17 +72,23 @@ Ukupno: **46 instrukcija** (11 asinhronih, 35 sinhronih). Sistolicki nalozi post
 | `VRCP` | R | 18 | v(rd), v(rs1) | sinhrona | `v[rd] = 1/v[rs1]` |
 | `VSILU` | R | 19 | v(rd), v(rs1) | sinhrona | `v[rd] = v[rs1] * sigmoid(v[rs1])` |
 | `VGELU` | R | 20 | v(rd), v(rs1) | sinhrona | `v[rd] = gelu_tanh(v[rs1])` |
+| `VCMPLT` | R | 21 | v(rd), v(rs1), v(rs2) | sinhrona | `v[rd][i] = v[rs1][i] < v[rs2][i] ? 1.0 : 0.0   # 0.3` |
+| `VCMPEQ` | R | 22 | v(rd), v(rs1), v(rs2) | sinhrona | `v[rd][i] = v[rs1][i] == v[rs2][i] ? 1.0 : 0.0   # 0.3` |
+| `VSEL` | R | 23 | v(rd), v(rs1), v(rs2) | sinhrona | `v[rd][i] = v[0][i] != 0 ? v[rs1][i] : v[rs2][i]   # 0.3, mask in v0` |
 
 ## Vektorska jedinica: memorija i redukcije (custom-1, funct3 = 1)
 
 | Instrukcija | Format | Kod | Operandi | Vrsta | Semantika |
 | --- | --- | --- | --- | --- | --- |
-| `VLD` | R | 0 | v(rd), td(rs1), x(rs2) | sinhrona | `v[rd][i] = cvt_fp32(elem(td[rs1], x[rs2] + i)), i < 16   # elementi redom po redovima` |
-| `VST` | R | 1 | v(rd), td(rs1), x(rs2) | sinhrona | `elem(td[rs1], x[rs2] + i) = cvt(v[rd][i], td.dt), i < 16   # rd je ovde izvor` |
-| `VREDMAX` | R | 2 | f(rd), v(rs1) | sinhrona | `f[rd] = max_i v[rs1][i]` |
-| `VREDSUM` | R | 3 | f(rd), v(rs1) | sinhrona | `f[rd] = sum_i v[rs1][i]  (FP32, stablo redom)` |
-| `VBCAST` | R | 4 | v(rd), f(rs1) | sinhrona | `v[rd][i] = f[rs1]` |
-| `VQUANT.NV4` | R | 5 | v(rd), td(rs1), x(rs2) | sinhrona | `blok od 16 elemenata v[rd] -> NVFP4 u td[rs1] na elementu x[rs2]: skala = FP8(max\|v\|/6), elementi = FP4(v/skala)` |
+| `VLD` | R | 0 | v(rd), td(rs1), x(rs2) | sinhrona | `v[rd][i] = cvt_fp32(elem(td[rs1], x[rs2] + i)), i < vl   # 0.3: vl <= 64 lanes` |
+| `VST` | R | 1 | v(rd), td(rs1), x(rs2) | sinhrona | `elem(td[rs1], x[rs2] + i) = cvt(v[rd][i], td.dt), i < vl   # rd is the source here` |
+| `VREDMAX` | R | 2 | f(rd), v(rs1) | sinhrona | `f[rd] = max_{i<vl} v[rs1][i]` |
+| `VREDSUM` | R | 3 | f(rd), v(rs1) | sinhrona | `f[rd] = sum_{i<vl} v[rs1][i]  (FP32, fixed tree order)` |
+| `VBCAST` | R | 4 | v(rd), f(rs1) | sinhrona | `v[rd][i] = f[rs1], all 64 lanes` |
+| `VQUANT.NV4` | R | 5 | v(rd), td(rs1), x(rs2) | sinhrona | `each block of 16 lanes of v[rd][0:vl] -> NVFP4 in td[rs1] at element x[rs2]: scale = FP8(max\|v\|/6), elems = FP4(v/scale)` |
+| `VSETVL` | R | 6 | x(rd), x(rs1) | sinhrona | `vl = min(x[rs1], 64); x[rd] = vl   # 0.3` |
+| `VREDARGMAX` | R | 7 | x(rd), v(rs1) | sinhrona | `x[rd] = first i < vl with v[rs1][i] = max   # 0.3` |
+| `VTOPK` | R | 8 | v(rd), v(rs1), x(rs2) | sinhrona | `merge (v[rs1][i], x[rs2]+i), i < vl, into the sorted top-16 list (values v[rd], indices v[rd+1] as exact FP32 integers); 4 cycles   # 0.3` |
 
 ## Jedinica stanja (STU) (custom-2, funct3 = 0)
 
@@ -100,7 +108,7 @@ Ukupno: **46 instrukcija** (11 asinhronih, 35 sinhronih). Sistolicki nalozi post
 | `SEM.WAIT` | I | 0 | sem(arg) | sinhrona | `P(sem): jezgro ceka dok sem > 0, pa sem -= 1` |
 | `SEM.SIGNAL` | I | 1 | sem(arg) | sinhrona | `V(sem): sem += 1 (lokalno)` |
 | `SEM.SIGNAL.R` | I | 2 | sem(arg), x(rs1) | sinhrona | `sem += 1 na polju x[rs1]` |
-| `BAR` | I | 3 | x(rs1) | sinhrona | `ceka dok sva polja iz maske x[rs1] (24 bita) ne stignu do BAR sa istom maskom` |
+| `BAR` | I | 3 | x(rs1) | sinhrona | `waits until every tile in mask x[rs1] (NTILES bits, <= 32) reaches BAR with the same mask; 0.3: barrier id = mask, generation counter, reusable` |
 | `FENCE.ACC` | I | 4 |  | sinhrona | `ceka da svi redovi jedinica polja budu prazni i svi nalozi zavrseni` |
 
 ## Mreza na cipu (NoC) (custom-2, funct3 = 2)
@@ -119,6 +127,8 @@ Ukupno: **46 instrukcija** (11 asinhronih, 35 sinhronih). Sistolicki nalozi post
 | issue_queue_depth | 8 |
 | mx_ldw_cycles | 64 |
 | mx_mm_cycles | M + 127 |
+| mx_pipelined | True |
+| mx_drain_latency | 8 |
 | mx_st_cycles | M |
 | dram_bytes_per_cycle | 50 |
 | sram_bytes_per_cycle | 64 |
@@ -128,3 +138,10 @@ Ukupno: **46 instrukcija** (11 asinhronih, 35 sinhronih). Sistolicki nalozi post
 | vpu_cycles | 1 |
 | vpu_transcendental_cycles | 4 |
 | stu_elems_per_cycle | 64 |
+| stu_macs_per_cycle | 128 |
+| mx_16bit_passes | 2 |
+| stu_latency | 16 |
+| vpu_lanes | 64 |
+| vpu_sram_bytes_per_cycle | 128 |
+| ntiles | 24 |
+| mesh_cols | 6 |

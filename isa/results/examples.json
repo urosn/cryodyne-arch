@@ -64,7 +64,7 @@
  {
   "name": "9.3 Gated DeltaNet (STU) v0.3",
   "shape": "16 tokena, stanje 128x128 FP16",
-  "cycles": 12305,
+  "cycles": 6161,
   "mx_util": null,
   "err": 0.00024630542611703277,
   "tol": 0.001,

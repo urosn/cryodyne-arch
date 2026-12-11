@@ -1,16 +1,18 @@
-# Xcry 0.2 — skup instrukcija čipa K1-22rD-48 i simulator
+# Xcry 0.3.1 — skup instrukcija čipa K1-22rD-48 i simulator
 
 | Fajl | Šta je |
 | --- | --- |
 | `xcry.yaml` | **jedini izvor istine**: formati, kodovi, operandi, pseudokod, vremenski model |
 | `XCRY_REFERENCA.md` | referenca instrukcija, generisana iz YAML-a (`python3 gen_ref.py`) |
 | `xcrysim/` | simulator: asembler, jezgro (podskup RV32IMF), DMA, MX0/MX1, VPU, STU, NoC, semafori |
-| `examples/*.s` | četiri primera iz ISA dokumenta + greška iz nacrta 0.1 |
+| `examples/*.s` | četiri primera iz nacrta 0.2, njihove verzije za 0.3 (`*_v03.s`) i greška iz nacrta 0.1 |
 | `examples/run_examples.py` | pokreće primere i poredi ih sa NumPy-jem |
 | `results/examples.md` | poslednji rezultati |
-| `tests/` | 22 testa (`python3 -m pytest -q tests`) |
+| `xcc/` | generatori koda: GEMM preko polja (`gemm.py`), chunked prefill Gated DeltaNet (`gdn_prefill.py`) |
+| `pdf/` | specifikacija: `CRYODYNE_K1-22rD-48_Xcry_ISA_v0.3.1.pdf` (gradi je `build_v031.py`, svaki broj ponovo meri) |
+| `tests/` | 47 testova (`python3 -m pytest -q tests`) |
 
-ISA dokument (nacrt 0.2): https://claude.ai/artifact/7xg3rnRYYcBRCqCeieJnWo
+Važeći nacrt je 0.3.1 (`pdf/`). Nacrt 0.2: https://claude.ai/artifact/7xg3rnRYYcBRCqCeieJnWo
 
 ## Šta simulator proverava
 
