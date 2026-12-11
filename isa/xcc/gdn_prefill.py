@@ -278,15 +278,20 @@ def gen_prefill_basic(T):
 # (last consumer signals, first writer waits; starts at the number of buffers).
 MX1_BIAS = 1.0      # merge weight of the MX1 stream (tuned in tests/benchmarks)
 F_L, R_L, DONE0, DONE1, F_T, R_T, F_ED, R_ED, F_S, R_S, S_WN, S_E, S_AQK, S_P, S_X = range(1, 16)
+S_TX = S_P            # 0.3.4: S_P is free (P and X share S_X); with share it marks [Tb | Tbg] stored
+# 0.3.4 (task 27): bank skews from tune_banks(256) (bytes before each buffer); layout() uses them by default
+BANK_SKEW = {"I": 128, "V": 512, "g": 64, "Ln0": 1024, "Aqk0": 512, "Tb0": 64, "Ln1": 64, "Tb1": 192, "Ed0": 64, "Sbuf0": 1024, "P8_0": 1024, "P16_0": 64, "P32_0": 64, "X_0": 192, "Sbuf1": 512, "P2_1": 192, "Wn": 512, "E": 1024, "CSgb1": 512, "STgb2": 512, "STd2": 1024, "STg3": 192}
 
 
-def layout(T, dv=D):
-    """dv: state rows (value dim) on this tile; 0.3.3 splits a head over two tiles with dv = 64 each."""
+def layout(T, dv=D, share=False, skew=None):
+    """dv: state rows (value dim) on this tile; 0.3.3 splits a head over two tiles with dv = 64 each.
+    skew (0.3.4, task 27): extra bytes (multiples of 64, one SRAM bank each) before a buffer, from tune_banks."""
     A, off = {}, 0
+    skew = BANK_SKEW if skew is None else skew
 
     def take(name, nbytes, align=256):
         nonlocal off
-        off = (off + align - 1) // align * align
+        off = (off + align - 1) // align * align + skew.get(name, 0)
         A[name] = off
         off += nbytes
     take("I", C * C * 2)                        # 0.3.3: constants first, at the same place for every dv
@@ -297,8 +302,8 @@ def layout(T, dv=D):
     take("g", T * 4); take("beta", T * 4)
     take("S0", dv * D * 2); take("O", T * dv * 4); take("Sout", dv * D * 4)
     for p in range(4):
-        for nm in ("L", "Ln", "Aqk", "Tb", "Tbg"):
-            take(f"{nm}{p}", C * C * 2)
+        for nm in ("L", "Ln", "Aqk", "Tb", "Tbg"):    # Tbg right after Tb: share multicasts [Tb | Tbg] at once
+            take(f"{nm}{p}", C * C * 2, align=1 if nm == "Tbg" else 256)
     for p in (0, 1):
         take(f"Ed{p}", C * dv * 2)
         take(f"Sbuf{p}", dv * D * 2)
@@ -306,6 +311,9 @@ def layout(T, dv=D):
             take(f"{nm}_{p}", C * C * 2)
     take("Wn", C * D * 2)
     take("E", C * dv * 2)
+    if share:                                   # 0.3.4: received inverses [Tb | Tbg] of every chunk, 8 slots
+        for p in range(8):
+            take(f"RX{p}", 2 * C * C * 2)
     take("G", C * 4)
     for p in range(4):
         for nm in ("STg", "STgb", "STd"):
@@ -317,14 +325,18 @@ def layout(T, dv=D):
     return A
 
 
-def gen_prefill(T, prio=None, io=None, dv=D):
+def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
+    """share (0.3.4, task 23): dict(h = 0 / 1, mask = NOC.MCAST mask of the two tiles). The two tiles of a
+    split head (dv = 64) invert alternate chunks (chunk c on tile c % 2) and multicast [Tb | Tbg] to both;
+    every chunk's U, W, E, O read the received copy. Q K^T is computed on both tiles."""
     """Pipelined schedule: MX1 keeps the state (rows 0-127 of both accumulators) and inverts (I + L)
     two chunks ahead in its free tiles (acc4, acc5); MX0 computes U, W, E, O and the next K K^T.
     io: None = inputs already in tile SRAM (host put them there). io = dict of LPDDR5X addresses
     (K, V, Q, g, beta, S0, O, Sout) streams every chunk in with DMA.2D, PF chunks ahead (sem16 counts
     input DMAs, sem17 the S0 load, sem18 the final stores; 0.3.2 has 32 semaphores)."""
     assert T % C == 0 and dv in (64, 128)
-    A = layout(T, dv)
+    A = layout(T, dv, share is not None, skew)
+    own = (lambda c: True) if share is None else (lambda c: c % 2 == share["h"])
     NB = dv // 64                               # 0.3.3: 64-wide blocks of the value dimension on this tile
     n = T // C
     g = Gen()
@@ -398,6 +410,12 @@ def gen_prefill(T, prio=None, io=None, dv=D):
     def rscale(arr, acc, stat):
         e(f"MX{arr}.RSCALE {D_('rs', A[stat], dv if stat.startswith('STs') else C, 4, 16, FP32)}, acc{acc}")
 
+    def TB(c):                                   # 0.3.4: with share, the received copy
+        return cc(f"Tb{c % 4}") if share is None else (A[f"RX{c % 8}"], C, C, C * 2)
+
+    def TBG(c):
+        return cc(f"Tbg{c % 4}") if share is None else (A[f"RX{c % 8}"] + C * C * 2, C, C, C * 2)
+
     def kc(c):
         return A["K"] + c * C * D * 2, A["V"] + c * C * dv * 2, A["Q"] + c * C * D * 2
 
@@ -440,6 +458,15 @@ def gen_prefill(T, prio=None, io=None, dv=D):
         use(0)
         p, q = c % 4, c % 4
         Kc, _, Qc = kc(c)
+        if not own(c):                           # 0.3.4: the partner inverts this chunk; only Q K^T here
+            g.L.append(f"# MX0: Q K^T of chunk {c}")
+            for j in (0, 1):
+                ldw(0, Kc + j * 128, C, C, D * 2, 1)
+                mm(0, 1, Qc + j * 128, C, C, D * 2, z=(j == 0))
+            cfg(0, rowscale=f"STg{q}", colscale=f"CSi{q}", mask=1)
+            st(0, 1, *cc(f"Aqk{p}"), s=S_AQK)
+            cfg(0)
+            return
         g.L.append(f"# MX0: K K^T, Q K^T of chunk {c}")
         for j in (0, 1):
             ldw(0, Kc + j * 128, C, C, D * 2, 1)
@@ -466,22 +493,26 @@ def gen_prefill(T, prio=None, io=None, dv=D):
         for c, q, k, tp, tx in ch:
             ldw(1, *cc(f"L{q}"))
             mm(1, tp, *cc(f"L{q}"), z=True, s=R_L)              # P2 = L L
-            st(1, tp, *cc(f"P2_{k}"), s=S_P)
-            st(1, tx, *cc(f"X_{k}"), s=S_X)
+            st(1, tp, *cc(f"P2_{k}"))
+            st(1, tx, *cc(f"X_{k}"), s=S_X)                    # 0.3.4: the drain is in order, one semaphore for both
         for cur, nxt in (("P2", "P4"), ("P4", "P8"), ("P8", "P16"), ("P16", "P32"), ("P32", None)):
             for c, q, k, tp, tx in ch:
-                ldw(1, *cc(f"{cur}_{k}"), w=S_P)
+                ldw(1, *cc(f"{cur}_{k}"), w=S_X)
                 if nxt:
                     mm(1, tp, *cc(f"{cur}_{k}"), z=True)
-                mm(1, tx, *cc(f"X_{k}"), w=S_X)                 # X += X P
+                mm(1, tx, *cc(f"X_{k}"))                        # X += X P
                 if nxt:
-                    st(1, tp, *cc(f"{nxt}_{k}"), s=S_P)
+                    st(1, tp, *cc(f"{nxt}_{k}"))
                     st(1, tx, *cc(f"X_{k}"), s=S_X)
         for c, q, k, tp, tx in ch:
             cfg(1, colscale=f"CSb{q}")
             st(1, tx, *cc(f"Tb{q}"), w=R_T)
             cfg(1, colscale=f"CSgb{q}")
-            st(1, tx, *cc(f"Tbg{q}"), s=F_T)
+            if share is None:
+                st(1, tx, *cc(f"Tbg{q}"), s=F_T)
+            else:                                # 0.3.4: [Tb | Tbg] to both tiles; F_T is raised on each
+                st(1, tx, *cc(f"Tbg{q}"), s=S_TX)
+                op(f"NOC.MCAST {D_(6, A[f'RX{c % 8}'], 2 * C, C, C * 2)}, {D_(5, A[f'Tb{q}'], 2 * C, C, C * 2)}", F_T, S_TX)   # MX1-stream registers
         cfg(1)
 
     def uweo(c):                                 # MX0: U, W, E, O of chunk c
@@ -492,11 +523,11 @@ def gen_prefill(T, prio=None, io=None, dv=D):
         g.L.append(f"# MX0: U, W, E, O of chunk {c}")
         for i in range(NB):
             ldw(0, Vc + i * 128, C, C, dv * 2)
-            mm(0, 2 + i, *cc(f"Tb{p}"), z=True, w=F_T if i == 0 else None)     # U_i = Tb V_i
+            mm(0, 2 + i, *TB(c), z=True, w=F_T if i == 0 else None)           # U_i = Tb V_i
         ldw(0, Kc, C, C, D * 2)
-        mm(0, 6, *cc(f"Tbg{p}"), z=True)                        # W_0 = Tbg K_0
+        mm(0, 6, *TBG(c), z=True)                               # W_0 = Tbg K_0
         ldw(0, Kc + 128, C, C, D * 2)
-        mm(0, 7, *cc(f"Tbg{p}"), z=True, s=R_T)
+        mm(0, 7, *TBG(c), z=True, s=R_T)
         cfg(0, neg=True)
         st(0, 6, A["Wn"], C, C, D * 2)
         st(0, 7, A["Wn"] + 128, C, C, D * 2, s=S_WN)
@@ -602,11 +633,21 @@ def gen_prefill(T, prio=None, io=None, dv=D):
     st(1, 0, A["Sbuf1"], dv, C, D * 2, w=R_S)
     st(1, 1, A["Sbuf1"] + 128, dv, C, D * 2, s=F_S)
     first = list(range(min(2, n)))
+    if share is not None:
+        e(f"li t0, {share['mask']}")
+        e("csrw xcry_mcast, t0")
     for c in first:
         io_in(c)
         stats(c)
         kk(c)
-    inv(first)
+    def inv_share(cs):
+        if [x for x in cs if own(x)]:
+            inv([x for x in cs if own(x)])
+        for x in cs:                             # merge order: the partner's multicast of chunk x arrives about now
+            if not own(x):
+                use(1)
+                g.L.append(f"# partner inverse of chunk {x} (F_T, s={F_T})")
+    inv_share(first)
     for c in range(n):
         uweo(c)
         if io is not None and c >= OL:           # O of chunk c - OL is final: store it
@@ -625,7 +666,7 @@ def gen_prefill(T, prio=None, io=None, dv=D):
                 io_in(x)
                 stats(x)
                 kk(x)
-            inv(nxt)
+            inv_share(nxt)
     # merge the two streams in estimated time order (each keeps its own order)
     def units(lst):
         out, curu = [], []
@@ -712,7 +753,7 @@ def reference(S0, k, v, q, g, beta):
     return np.array(O), S
 
 
-def run_prefill(T=256, seed=5, timing=None, basic=False, prio=None):
+def run_prefill(T=256, seed=5, timing=None, basic=False, prio=None, skew=None):
     """Assemble, run, compare with the float64 recurrence. Returns dict with cycles and errors."""
     import xcrysim as X
     from xcrysim import fp
@@ -723,7 +764,7 @@ def run_prefill(T=256, seed=5, timing=None, basic=False, prio=None):
     q = fp.round_to(rng.standard_normal((T, D)) / np.sqrt(D), fp.BF16)
     gl = np.log(rng.uniform(0.85, 0.999, T)).astype(np.float32)
     beta = rng.uniform(0.1, 0.9, T).astype(np.float32)
-    src, A = gen_prefill_basic(T) if basic else gen_prefill(T, prio)
+    src, A = gen_prefill_basic(T) if basic else gen_prefill(T, prio, skew=skew)
     prog = X.assemble(src)
     chip = X.Chip([prog], timing=timing, trace=True)
 
@@ -769,23 +810,23 @@ def profile(chip):
     return obs
 
 
-def tune_prefill(T=512, iters=4, seed=5, timing=None, shift=0.0):
+def tune_prefill(T=512, iters=4, seed=5, timing=None, shift=0.0, skew=None):
     """Profile-guided merge: run, read each unit's start time, re-merge by it; keep the best."""
-    best = run_prefill(T, seed, timing)
+    best = run_prefill(T, seed, timing, skew=skew)
     best["prio"] = None
     r = best
     for _ in range(iters):
         pr = profile(r["chip"])
         if shift:
             pr = {k: v - (shift if k[0] == 1 else 0) for k, v in pr.items()}
-        r = run_prefill(T, seed, timing, prio=pr)
+        r = run_prefill(T, seed, timing, prio=pr, skew=skew)
         r["prio"] = pr
         if r["cycles"] < best["cycles"]:
             best = r
     return best
 
 
-def run_split(T=512, seed=5, timing=None, prios=(None, None)):
+def run_split(T=512, seed=5, timing=None, prios=(None, None), share=False):
     """0.3.3 (task 17): one head on two tiles, each with half of the value dimension (dv = 64): the state
     rows are independent. Both tiles compute K K^T and the inverse (duplicated); U, E, O and the state halve."""
     import xcrysim as X
@@ -799,7 +840,7 @@ def run_split(T=512, seed=5, timing=None, prios=(None, None)):
     beta = rng.uniform(0.1, 0.9, T).astype(np.float32)
     progs, As = [], []
     for h in (0, 1):
-        src, A = gen_prefill(T, prios[h], dv=64)
+        src, A = gen_prefill(T, prios[h], dv=64, share=dict(h=h, mask=0b11) if share else None)
         progs.append(X.assemble(src)); As.append(A)
     chip = X.Chip(progs, timing=timing, trace=True)
     for h, A in enumerate(As):
@@ -821,12 +862,33 @@ def run_split(T=512, seed=5, timing=None, prios=(None, None)):
                 mx_busy=[tl.stats["mx_busy"] for tl in chip.tiles[:2]])
 
 
-def tune_split(T=512, iters=4, seed=5, timing=None):
+def tune_split(T=512, iters=4, seed=5, timing=None, share=False):
     """Profile-guided merge for run_split (both tiles run the same schedule)."""
-    best = r = run_split(T, seed, timing)
+    best = r = run_split(T, seed, timing, share=share)
     for _ in range(iters):
         pr = profile(r["chip"])
-        r = run_split(T, seed, timing, prios=(pr, pr))
+        r = run_split(T, seed, timing, prios=(pr, pr), share=share)
         if r["cycles"] < best["cycles"]:
             best = r
     return best
+
+
+def tune_banks(T=256, seed=5, timing=None, cands=(0, 64, 128, 192, 256, 512, 1024), rounds=1):
+    """0.3.4 (task 27): bank pass for the prefill layout, guided by the simulator's bank-conflict counter
+    (xcry_hpm7): for every buffer in turn keep the skew (bytes before it) that gives the fewest conflict cycles,
+    then the fewest cycles. Returns (skew, conflicts before, conflicts after)."""
+    names = [k for k in layout(T) if not k.startswith("_")]
+
+    def score(sk):
+        r = run_prefill(T, seed, timing, skew=sk)
+        return r["chip"].tiles[0].stats["bank_conflict"], r["cycles"]
+    best, sk = score({}), {}
+    first = best
+    for _ in range(rounds):
+        for nm in names:
+            for c in cands[1:]:
+                trial = dict(sk, **{nm: c})
+                sc = score(trial)
+                if sc < best:
+                    best, sk = sc, trial
+    return sk, first, best

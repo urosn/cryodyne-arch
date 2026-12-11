@@ -1007,6 +1007,8 @@ class Chip:
             if a["csr"] in ("xcry_part", "xcry_trap", "xcry_epc"):
                 raise Trap("ILLEGAL", f"{a['csr']} is read-only for the tile")
             tl.csr[a["csr"]] = tl.xr(a["rs1"])
+            if a["csr"] == "xcry_mcast":                    # 0.3.4: the NOC.MCAST mask is this CSR
+                tl.mcast = tl.xr(a["rs1"])
         elif op == "csrr":
             v = {"xcry_tileid": tl.idx % self.tpc | (tl.idx // self.tpc) << 5,
                  "xcry_cyc": self.t, "xcry_hpm7": tl.stats["bank_conflict"]}.get(a["csr"], tl.csr.get(a["csr"], 0))

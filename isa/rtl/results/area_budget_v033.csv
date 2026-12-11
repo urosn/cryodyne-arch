@@ -3,5 +3,5 @@ Model 0.3.2 (step2/revd_22nm.py),384.5,384.5,384.5,"MAC 163, tile overhead 41, S
 "NoC routers, 24 x 1536 bits (D-009)",3.3,3.3,5.2,"synthesis, inside the 25 % tile overhead of the model; 2- or 4-flit input FIFOs"
 "Accumulator storage, 6 MB",19.2,25.2,36.0,"two-port register files, 3.2 / 4.2 / 6.0 mm2 per MB (assumption)"
 "Accumulator ports, 48 x 64 columns",5.3,5.3,5.3,synthesis (0.3.2)
-PE: FP8 cell of D-010 instead of the model's 96.6 um2,-36.1,-36.1,0.0,synthesis 75.2 um2 (0.3.2); high case keeps the model
-"Die, 0.3.3 budget (routers inside the overhead)",372.9,378.9,425.8,
+PE: FP8-only cell (75.2 um2) would save,-36.1,-36.1,-36.1,not taken: D-011 keeps the FP8 + FP4 x2 cell (96.6 um2) of the model
+"Die, 0.3.3 budget (routers inside the overhead)",409.0,415.0,425.8,

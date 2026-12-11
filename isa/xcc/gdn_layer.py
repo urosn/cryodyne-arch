@@ -60,11 +60,13 @@ def item_io(it, T):
     return io, 64
 
 
-def gen_tile(T, hs, prio=None, prio_half=None):
+def gen_tile(T, hs, prio=None, prio_half=None, masks=None):
+    """masks (0.3.4): head -> NOC.MCAST mask of the two tiles of a split head; given, the halves share the inverse."""
     parts, A, As = [], None, []
     for i, it in enumerate(hs):
         io, dv = item_io(it, T)
-        src, A = gen_prefill(T, prio=prio if dv == D else prio_half, io=io, dv=dv)
+        sh = dict(h=it[1], mask=masks[it[0]]) if (masks and dv != D) else None
+        src, A = gen_prefill(T, prio=prio if dv == D else prio_half, io=io, dv=dv, share=sh)
         As.append(A)
         for lab in set(re.findall(r"^(\w+):", src, re.M)):      # labels are per head
             src = re.sub(rf"\b{lab}\b", f"h{i}_{lab}", src)
@@ -89,14 +91,21 @@ def tune_head(T, iters=4, timing=None):
     return prio, best
 
 
-def run_layer(T=512, heads=NV, tiles=24, seed=7, timing=None, check=True, prio=None, split=False, prio_half=None):
+def run_layer(T=512, heads=NV, tiles=24, seed=7, timing=None, check=True, prio=None, split=False, prio_half=None,
+              share=False):
     import xcrysim as X
     from xcrysim import fp
     rng = np.random.default_rng(seed)
     per = assign(heads, tiles, split)
+    masks = {}
+    if share:                                    # 0.3.4: the two halves of a head share its inverse
+        for t, hs in enumerate(per):
+            for it in hs:
+                if isinstance(it, tuple):
+                    masks[it[0]] = masks.get(it[0], 0) | 1 << (t % 32)
     progs, As = [], []
     for hs in per:
-        src, A_ = gen_tile(T, hs, prio, prio_half)
+        src, A_ = gen_tile(T, hs, prio, prio_half, masks)
         As.append(A_)
         progs.append(X.assemble(src))
     chip = X.Chip(progs, dram_bytes=heads * (4 << 20), ntiles=tiles, timing=timing, trace=prio is None and heads == 1)

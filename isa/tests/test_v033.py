@@ -88,3 +88,22 @@ def test_bank_conflicts_charged_and_counted():
     assert out[0][1] > 0 and out[64][1] == 0
     assert out[0][2] == out[0][1]                # csrr xcry_hpm7
     assert out[0][0] > out[64][0]
+
+
+def test_split_head_shares_inverse():
+    """0.3.4 (task 23): the two tiles invert alternate chunks and multicast them; same result, fewer cycles."""
+    from gdn_prefill import run_split
+    a = run_split(256)
+    b = run_split(256, share=True)
+    assert b["err_o"] == a["err_o"] and b["err_s"] == a["err_s"]
+    assert b["cycles"] < a["cycles"]
+    assert b["mx_busy"][0][1] < a["mx_busy"][0][1]          # MX1 does half the inverses
+
+
+def test_prefill_bank_skew():
+    """0.3.4 (task 27): the tuned buffer skews cut the counted bank conflicts of the prefill."""
+    from gdn_prefill import run_prefill
+    a = run_prefill(256, skew={})
+    b = run_prefill(256)
+    assert b["chip"].tiles[0].stats["bank_conflict"] < a["chip"].tiles[0].stats["bank_conflict"] / 2
+    assert b["cycles"] < a["cycles"] and b["err_o"] == a["err_o"]

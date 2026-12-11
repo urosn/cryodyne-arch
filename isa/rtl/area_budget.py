@@ -7,7 +7,7 @@ Base: step2/revd_22nm.py die_area(48, 1024 bits). Added here:
     register-file macros (read-modify-write of one 256-byte row per cycle, plus the drain port). No memory
     compiler for 22 nm is at hand, so the density is an assumption with a range.
   - Accumulator ports (int -> FP32 add, one per column): measured in 0.3.2 (results/area_asap7.csv).
-  - PE: the model uses 96.6 um2 (step3, FP8 + FP4 x2); 0.3.2 synthesis of the FP8-only cell of D-010 gives 75.2.
+  - PE: the model uses 96.6 um2 (step3, FP8 + FP4 x2), kept by decision D-011; an FP8-only cell would be 75.2.
 python3 area_budget.py        # writes results/area_budget_v033.csv
 """
 import csv
@@ -47,9 +47,9 @@ def budget():
     ports = 48 * 64 * ACC_PORT_UM2_22 / 1e6
     rows.append(("Accumulator ports, 48 x 64 columns", ports, ports, ports, "synthesis (0.3.2)"))
     pe_delta = base["mac"] * (75.2 / 96.6 - 1)
-    rows.append(("PE: FP8 cell of D-010 instead of the model's 96.6 um2", pe_delta, pe_delta, 0.0,
-                 "synthesis 75.2 um2 (0.3.2); high case keeps the model"))
-    new = [tot + acc[i] + ports + (pe_delta if i < 2 else 0) for i in range(3)]
+    rows.append(("PE: FP8-only cell (75.2 um2) would save", pe_delta, pe_delta, pe_delta,
+                 "not taken: D-011 keeps the FP8 + FP4 x2 cell (96.6 um2) of the model"))
+    new = [tot + acc[i] + ports for i in range(3)]
     rows.append(("Die, 0.3.3 budget (routers inside the overhead)", new[0], new[1], new[2], ""))
     return rows, new, R
 
