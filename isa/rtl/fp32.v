@@ -3,6 +3,7 @@
 module xcry_int2fp #(parameter W = 46) (input signed [W-1:0] v, input signed [10:0] x, output reg [31:0] f);
   reg [W-1:0] m; integer i, msb; reg signed [12:0] e; reg [W-1:0] n;
   always @* begin
+    m = 0; msb = 0; e = 0; n = 0;   // temporaries: no latch (20m lint)
     m = v[W-1] ? -v : v;
     msb = -1;
     for (i = 0; i < W; i = i + 1) if (m[i]) msb = i;
@@ -20,6 +21,7 @@ module xcry_fadd (input [31:0] a, input [31:0] b, output reg [31:0] y);
   reg [7:0] ea, eb, e; reg [26:0] ma, mb, ms; reg sa, sb, s; reg [8:0] d; integer i, msb;
   reg [27:0] sum;
   always @* begin
+    e = 0; ma = 0; mb = 0; ms = 0; sa = 0; sb = 0; s = 0; d = 0; msb = 0; sum = 0;   // temporaries: no latch (20m lint)
     ea = a[30:23]; eb = b[30:23];
     if (ea == 0) y = b;
     else if (eb == 0) y = a;

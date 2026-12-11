@@ -9,6 +9,7 @@
 module xcry_fmul_rn (input [31:0] a, input [31:0] b, output reg [31:0] y);
   reg [47:0] p; reg signed [10:0] e; reg [23:0] m; reg g, st;
   always @* begin
+    p = 0; e = 0; m = 0; g = 0; st = 0;   // temporaries: no latch (20m lint)
     if (a[30:23] == 0 || b[30:23] == 0) y = {a[31] ^ b[31], 31'd0};
     else begin
       p = {1'b1, a[22:0]} * {1'b1, b[22:0]};
@@ -29,6 +30,7 @@ module xcry_fadd_rn (input [31:0] a, input [31:0] b, output reg [31:0] y);
   reg [31:0] x, z; reg [26:0] mx, mz, sh; reg [27:0] s; reg [8:0] d; reg signed [10:0] e; integer i, msb;
   reg [23:0] m; reg g, rs;
   always @* begin
+    x = 0; z = 0; mx = 0; mz = 0; sh = 0; s = 0; d = 0; e = 0; m = 0; g = 0; rs = 0; msb = 0;   // temporaries: no latch (20m lint)
     if (a[30:23] == 0) y = (b[30:23] == 0) ? 32'd0 : b;
     else if (b[30:23] == 0) y = a;
     else begin
@@ -143,6 +145,7 @@ module xcry_exp (input [31:0] x, output reg [31:0] y);
   endfunction
   reg signed [10:0] et, ip; reg signed [40:0] fx; reg [19:0] fr; reg [24:0] t0, t1; reg [38:0] m; reg [24:0] mm;
   always @* begin
+    et = 0; ip = 0; fx = 0; fr = 0; t0 = 0; t1 = 0; m = 0; mm = 0;   // temporaries: no latch (20m lint)
     et = $signed({3'b0, t[30:23]}) - 11'sd127;
     if (t[30:23] == 0 || et < -20) y = 32'h3F800000;            // |t| < 2^-20: 2^t = 1
     else if (et >= 8) y = t[31] ? 32'd0 : 32'h7F800000;

@@ -147,17 +147,19 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
     .stat_out(dro_stat));
 
   // ================= LD engine (MX.LDW)
-  reg [127:0] ld_td; reg [4:0] ld_s; reg ld_f4; reg [1:0] ld_ph; reg [7:0] ld_k, ld_kr; reg [5:0] ld_sh;
+  reg [127:0] ld_td; reg [4:0] ld_s; reg ld_f4, ld_t8; reg [1:0] ld_ph; reg [7:0] ld_k, ld_kr; reg [5:0] ld_sh;
   reg [7:0] ld_ns;                            // FP4 scale lines
   reg [5*512-1:0] ld_sb;                      // FP4 scale table (<= 256 bytes, any alignment)
   reg [511:0] ld_tb [0:N-1];                  // FP4 transpose buffer: stored row j (= weight column j)
   wire [15:0] ld_K = f_rows(ld_td), ld_C = f_cols(ld_td);
   wire [39:0] ld_sa = f_base(ld_td) + f_soff(ld_td);
   wire [39:0] ld_ra = f_base(ld_td) + ld_k * f_str(ld_td);           // FP8: row k, FP4: stored row (column) k
-  wire [15:0] ld_rb = ld_f4 ? ld_K / 2 : ld_C;                       // bytes per stored row
+  wire [15:0] ld_rb = ld_f4 ? ld_K / 2 : ld_t8 ? ld_K : ld_C;       // bytes per stored row
+  wire ld_tr = ld_f4 || ld_t8;                // stored rows are weight columns (layout T)
   integer jj, kb;
   reg [7:0] gm, sc;
   always @* begin                             // FP4: per column maximum of its K / 32 scales
+    gm = 0; sc = 0;   // temporaries: no latch (20m lint)
     w_gmax = {(N*8){1'b0}};
     for (jj = 0; jj < N; jj = jj + 1) begin
       gm = 8'd0;
@@ -219,7 +221,7 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
     // port W: LDW rows / FP4 scales
     if (ld_busy) begin
       if (ld_f4 && ld_ph == 2'd0 && ld_k < ld_ns) begin m_req[1] = 1'b1; m_addr[63:32] = (ld_sa >> 6) + ld_k; end
-      else if (ld_ph == 2'd1 && ld_k < (ld_f4 ? ld_C : ld_K)) begin m_req[1] = 1'b1; m_addr[63:32] = ld_ra >> 6; end
+      else if (ld_ph == 2'd1 && ld_k < (ld_tr ? ld_C : ld_K)) begin m_req[1] = 1'b1; m_addr[63:32] = ld_ra >> 6; end
     end
     // port D: prefetch (bias, colscale, stat), output rows, stat write-back
     if (dr_busy) begin
@@ -291,10 +293,10 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
             ld_td <= hm_td; ld_s <= mq_s[0]; ld_k <= 0; ld_kr <= 0;
             if (f_dt(hm_td) == DT_FP4 && hm_td[100] && f_rows(hm_td) <= 2 * N && f_cols(hm_td) <= N &&
                 f_rows(hm_td) % 32 == 0) begin
-              ld_f4 <= 1'b1; ld_ph <= 2'd0; ld_busy <= 1'b1;
+              ld_f4 <= 1'b1; ld_t8 <= 1'b0; ld_ph <= 2'd0; ld_busy <= 1'b1;
               ld_ns <= (((f_base(hm_td) + f_soff(hm_td)) & 63) + f_rows(hm_td) * f_cols(hm_td) / 32 + 63) / 64;
-            end else if (f_dt(hm_td) == DT_FP8 && !hm_td[100] && f_rows(hm_td) <= N && f_cols(hm_td) <= N) begin
-              ld_f4 <= 1'b0; ld_ph <= 2'd1; ld_busy <= 1'b1;
+            end else if (f_dt(hm_td) == DT_FP8 && f_rows(hm_td) <= N && f_cols(hm_td) <= N) begin
+              ld_f4 <= 1'b0; ld_t8 <= hm_td[100]; ld_ph <= 2'd1; ld_busy <= 1'b1;   // 20i: FP8 layout T too
             end else begin trap_v <= 1'b1; trap_code <= T_SHAPE; end
           end
           OP_SWAP: begin
@@ -371,15 +373,15 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
           if (m_rvalid[1]) begin
             lnw = m_rdata[1023:512] >> (ld_sh * 8);
             for (c = 0; c < 64; c = c + 1) if (c >= ld_rb) lnw[c*8 +: 8] = 8'd0;
-            if (ld_f4) ld_tb[ld_kr] <= lnw;
+            if (ld_tr) ld_tb[ld_kr] <= lnw;
             else begin
               w_valid <= 1'b1; w_fp4 <= 1'b0; w_krow <= ld_kr;
               for (c = 0; c < N; c = c + 1) w_row[c*16 +: 16] <= {8'd0, lnw[c*8 +: 8]};
             end
             ld_kr <= ld_kr + 1;
           end
-          if ((ld_f4 ? ld_C : ld_K) == ld_kr + m_rvalid[1] && ld_k >= (ld_f4 ? ld_C : ld_K)) begin
-            ld_ph <= 2'd2; ld_k <= ld_f4 ? 8'd0 : ld_K;
+          if ((ld_tr ? ld_C : ld_K) == ld_kr + m_rvalid[1] && ld_k >= (ld_tr ? ld_C : ld_K)) begin
+            ld_ph <= 2'd2; ld_k <= ld_tr ? 8'd0 : ld_K;
           end
         end else begin                                         // feed: FP4 cell rows / FP8 zero rows
           if (ld_k < N) begin
@@ -387,6 +389,7 @@ module xcry_mxu #(parameter N = 64, parameter QD = 8, parameter PD = 8) (
             for (c = 0; c < N; c = c + 1)
               if (ld_f4 && c < ld_C && ld_k < ld_K / 2)
                 w_row[c*16 +: 16] <= {ld_sb[(ld_sa[5:0] + c * (ld_K / 32) + ld_k / 16) * 8 +: 8], ld_tb[c][ld_k*8 +: 8]};
+              else if (ld_t8 && c < ld_C && ld_k < ld_K) w_row[c*16 +: 16] <= {8'd0, ld_tb[c][ld_k*8 +: 8]};
               else w_row[c*16 +: 16] <= 16'd0;
             ld_k <= ld_k + 1;
           end else begin

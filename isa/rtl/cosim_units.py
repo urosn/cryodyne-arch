@@ -825,6 +825,336 @@ def stu_all():
         print(stu_case(**kw), flush=True)
 
 
+# ============================================================ 20i / 20j / 20k: tile core and chip top
+CHIP_SRC = ["tb_chip.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v", "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v",
+            "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_nif.v", "xcry_noc.v", "xcry_mc_stub.v", "xcry_vpu.v",
+            "xcry_stu.v"]
+CHIP_DEPTH = 256                     # lines per bank in simulation: 512 KB per tile
+
+
+def _td_prologue(tds):
+    out = ""
+    for n, d in sorted(tds.items()):
+        for fld, v in (("base", d.base & 0xFFFFFFFF), ("basehi", d.base >> 32), ("rows", d.rows), ("cols", d.cols),
+                       ("stride", d.stride), ("dt", d.dt), ("layout", d.layout), ("scaleoff", d.scaleoff & 0xFFFFFF)):
+            out += f"    li x31, {v}\n    TD.SET td{n}, x31, {fld}\n"
+    return out + "    li x31, 0\n" if out else ""
+
+
+FPGA_SRC = ["tb_fpga.v", "xcry_fpga_top.v", "xcry_mc_axi.v"] + CHIP_SRC[1:]
+FPGA_TILES = (0, 1, 6, 7)            # the 4 tiles of xcry_fpga_top (20l)
+
+
+def chip_case(name, progs, setup, consts=None, regs=None, maxc=200000, tds=None, fpga=False):
+    """progs: {tile: source}; regs: {tile: {x register: value}} set by a prologue of li instructions (the host's
+    job in xcrysim). Runs xcrysim (24 tiles) and the RTL chip from the same machine code; compares every tile's
+    SRAM and LPDDR5X."""
+    import xcry_enc
+    from xcrysim import asm
+    srcs = {}
+    for t, s in progs.items():
+        pro = _td_prologue((tds or {}).get(t, {}))
+        pro += "".join(f"    li x{r}, {v}\n" for r, v in sorted((regs or {}).get(t, {}).items()))
+        srcs[t] = pro + s
+    asmd = {t: X.assemble(s, consts or {}) for t, s in srcs.items()}
+    ch = X.Chip([asmd.get(t) for t in range(24)], ntiles=24, dram_bytes=8 * MC_SIZE, trace=True)
+    setup(ch)
+    srams0 = [bytes(s) for s in ch.mem.sram]
+    dram0 = bytes(ch.mem.dram)
+    ch.run()
+    tb = CHIP_DEPTH * 32 * 64
+    want = []
+    for t in range(24):
+        a = np.frombuffer(srams0[t][:tb], np.uint8).reshape(-1, 64).any(1)
+        b = np.frombuffer(bytes(ch.mem.sram[t][:tb]), np.uint8).reshape(-1, 64).any(1)
+        want.append(np.nonzero(a | b)[0].tolist())
+    full = sum(1 << t for t in progs)
+    if fpga:
+        assert set(progs) <= set(FPGA_TILES), "the FPGA build has tiles 0, 1, 6, 7"
+        # MX0 only where a program runs (simulation speed; the build has MX0 on tiles 0 and 1)
+        cmd = runner("tb_fpga", FPGA_SRC, dict(DEPTH=CHIP_DEPTH, DSIZE=8 * MC_SIZE, MXM=full & 0x003))
+    else:
+        cmd = runner("tb_chip", CHIP_SRC, dict(FULL=full, DEPTH=CHIP_DEPTH, MCSIZE=MC_SIZE))
+    d = tempfile.mkdtemp()
+    nprog = 0
+    with open(os.path.join(d, "prog.hex"), "w") as f:
+        for t, p in asmd.items():
+            words, _ = xcry_enc.encode(p[0] if isinstance(p, tuple) else p)
+            for k, w in enumerate(words):
+                f.write(f"{t:02x}{k:06x}{w:08x}\n"); nprog += 1
+    ninit = 0
+    with open(os.path.join(d, "init.hex"), "w") as f:
+        for t in range(24):
+            img = srams0[t][:tb]
+            for ln in range(tb // 64):
+                if any(img[ln * 64:(ln + 1) * 64]):
+                    f.write(f"{t:02x}{ln:06x}" + img[ln * 64:(ln + 1) * 64][::-1].hex() + "\n"); ninit += 1
+    dump = [(t << 24) | ln for t in range(24) for ln in want[t]]
+    with open(os.path.join(d, "dump.hex"), "w") as f:
+        f.write("\n".join(f"{x:08x}" for x in dump) + "\n")
+    mc = [bytearray(MC_SIZE) for _ in range(8)]
+    for o in range(0, min(len(dram0), 8 * MC_SIZE), 256):
+        k, la = (o >> 8) & 7, ((o >> 11) << 8)
+        mc[k][la:la + 256] = dram0[o:o + 256]
+    for k in range(8):
+        with open(os.path.join(d, f"mc{k}.hex"), "w") as f:
+            f.write("\n".join(f"{b:02x}" for b in mc[k]) + "\n")
+    with open(os.path.join(d, "dram.hex"), "w") as f:     # FPGA: one linear AXI memory, AXI address = offset
+        f.write("\n".join(f"{b:02x}" for b in dram0[:8 * MC_SIZE]) + "\n")
+    r = subprocess.run(cmd + [f"+NPROG={nprog}", f"+NINIT={ninit}", f"+NDUMP={len(dump)}", f"+RUN={full:x}",
+                              f"+MAXC={maxc}"], cwd=d, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stdout[-2000:] + r.stderr[-2000:])
+    globals()["_chip_stdout"] = r.stdout
+    globals()["_chip_diff"] = []
+    cyc = [int(x.split()[1]) for x in r.stdout.splitlines() if x.startswith("CYCLES")]
+    notes = [x for x in r.stdout.splitlines() if x.startswith(("TRAP", "NOT HALTED"))]
+    lines = open(os.path.join(d, "out.hex")).read().split()
+    sd = 0
+    for x, ln in zip(dump, lines):
+        t, l = x >> 24, x & 0xFFFFFF
+        got = bytes.fromhex(ln.translate(str.maketrans("xXzZ", "0000")))[::-1]
+        exp = bytes(ch.mem.sram[t][l * 64:(l + 1) * 64])
+        nd = sum(1 for a_, b_ in zip(got, exp) if a_ != b_)
+        if nd:
+            globals().setdefault("_chip_diff", []).append((t, hex(l * 64), got.hex(), exp.hex()))
+        sd += nd
+    dr = bytearray(8 * MC_SIZE)
+    if fpga:                                            # one linear AXI memory
+        vals = [int(v.replace("x", "0"), 16) for v in open(os.path.join(d, "dram_out.hex")).read().splitlines()
+                if v.strip() and not v.startswith("//")]
+        dr[:len(vals)] = bytes(vals[:8 * MC_SIZE])
+    for k in ([] if fpga else range(8)):
+        vals = [int(v.replace("x", "0"), 16) for v in open(os.path.join(d, f"mc{k}_out.hex")).read().splitlines()
+                if v.strip() and not v.startswith("//")]
+        b = bytes(vals)
+        for la in range(0, MC_SIZE, 256):
+            o = ((la >> 8) << 11) | (k << 8)
+            dr[o:o + 256] = b[la:la + 256]
+    dd = int(np.count_nonzero(np.frombuffer(bytes(ch.mem.dram), np.uint8) != np.frombuffer(bytes(dr), np.uint8)))
+    changed = sum(int(np.count_nonzero(np.frombuffer(srams0[t][:tb], np.uint8) !=
+                                       np.frombuffer(bytes(ch.mem.sram[t][:tb]), np.uint8))) for t in range(24))
+    return dict(case=name, sram_diff_bytes=sd, dram_diff_bytes=dd, sram_changed_bytes=changed,
+                sim_cycles=ch.t, rtl_cycles=cyc[0] if cyc else None, notes=notes)
+
+
+def chip_cases():
+    out = []
+    # 1: core only: integer, memory, branches, FP, CSR, TD.LD + VPU
+    s1 = """
+    li t0, 0x1000
+    li t1, 7
+    li t2, -3
+    mul t3, t1, t2
+    sw t3, 0(t0)
+    div t4, t3, t1
+    sw t4, 4(t0)
+    rem t5, t3, t1
+    sw t5, 8(t0)
+    sub s2, t1, t2
+    slli s2, s2, 3
+    sw s2, 12(t0)
+    li s3, 0
+    li s4, 10
+loop:
+    addi s3, s3, 3
+    addi s4, s4, -1
+    bnez s4, loop
+    sw s3, 16(t0)
+    lw s5, 0(t0)
+    srai s5, s5, 1
+    sw s5, 20(t0)
+    fli f1, 1.5
+    fli f2, -0.25
+    fmul.s f3, f1, f2
+    fadd.s f4, f3, f1
+    fdiv.s f5, f1, f2
+    fsw f3, 32(t0)
+    fsw f4, 36(t0)
+    fsw f5, 40(t0)
+    flt.s s6, f3, f1
+    sw s6, 44(t0)
+    fcvt.w.s s7, f5
+    sw s7, 48(t0)
+    fcvt.s.w f6, t3
+    fsw f6, 52(t0)
+    li s8, 0x30C
+    csrw xcry_mcast, s8
+    csrr s9, xcry_mcast
+    sw s9, 56(t0)
+    li t0, 0x2000
+    TD.LD td0, t0
+    li t1, 0
+    VLD v1, td0, t1
+    VMUL v2, v1, v1
+    VREDSUM f7, v1
+    VBCAST v3, f7
+    VADD v4, v2, v3
+    li t0, 0x3000
+    TD.SET td1, t0, base
+    VST v4, td1, t1
+    wfi
+"""
+    def su1(ch):
+        m = ch.mem.sram[0]
+        d = (0x2400 | (1 << 40) | (64 << 56) | (256 << 72) | (0 << 96))
+        m[0x2000:0x2010] = d.to_bytes(16, "little")
+        m[0x2400:0x2500] = (np.random.default_rng(1).standard_normal(64).astype(np.float32)).tobytes()
+        ch.tiles[0].td[1].dt = 0
+    # td1 of the RTL starts at 0 too: set the rest by TD.SET in the program
+    s1 = s1.replace("    TD.SET td1, t0, base\n", "    TD.SET td1, t0, base\n    li t2, 1\n    TD.SET td1, t2, rows\n    li t2, 64\n    TD.SET td1, t2, cols\n    li t2, 256\n    TD.SET td1, t2, stride\n")
+    out.append(("core + VPU: integer, memory, branches, FP, CSR, TD.LD, VLD / VST", {0: s1}, su1, {}, {}, {}))
+    # 2: matmul_v03.s (DMA from LPDDR5X, MX0 double buffer, ST with SiLU to BF16)
+    M, K, N = 128, 128, 128
+    rng = np.random.default_rng(11)
+    Am = fp.round_to(rng.standard_normal((M, K)), fp.FP8E4M3)
+    Wm = fp.round_to(rng.standard_normal((K, N)) * 0.1, fp.FP8E4M3)
+
+    def su2(ch):
+        ch.mem.put(0, fp.to_bytes(Am.reshape(-1), fp.FP8E4M3), 0)
+        ch.mem.put(machine.DRAM_BASE, fp.to_bytes(Wm.reshape(-1), fp.FP8E4M3), 0)
+    src = open(os.path.join(HERE, "..", "examples", "matmul_v03.s")).read()
+    out.append(("examples/matmul_v03.s 128 x 128 x 128 (DMA, MX0, SiLU, BF16)", {0: src}, su2, dict(M=M, K=K, N=N),
+                {0: {10: 0, 11: 0, 12: 0x20000, 13: 0x10000, 14: 0x11000}}, {}))
+    # 3: gdn_v03.s (STU.GDN, T = 8, 128 x 128, as run_examples.ex_gdn)
+    T, D = 8, 128
+    g = np.random.default_rng(12)
+    S0 = fp.round_to(g.standard_normal((D, D)) * 0.05, fp.FP16)
+    kk = g.standard_normal((T, D)); kk /= np.linalg.norm(kk, axis=1, keepdims=True)
+    kk = fp.round_to(kk, fp.BF16); vv = fp.round_to(g.standard_normal((T, D)), fp.BF16)
+    qq = fp.round_to(g.standard_normal((T, D)) / np.sqrt(D), fp.BF16)
+    ga = np.stack([g.uniform(0.85, 0.999, T), g.uniform(0.1, 0.9, T)], 1).astype(np.float32)
+    a = dict(S=0x0, K=0x10000, V=0x12000, Q=0x14000, O=0x16000, G=0x18200)
+
+    def su3(ch):
+        for nm, arr, dt in (("S", S0, fp.FP16), ("K", kk, fp.BF16), ("V", vv, fp.BF16), ("Q", qq, fp.BF16), ("G", ga, fp.FP32)):
+            ch.mem.put(a[nm], fp.to_bytes(arr.reshape(-1), dt), 0)
+        t = ch.tiles[0]
+    Dd = machine.Desc
+    tds3 = {0: Dd(a["S"], D, D, D * 2, fp.FP16), 1: Dd(a["K"], T, D, D * 2, fp.BF16), 2: Dd(a["V"], T, D, D * 2, fp.BF16),
+            3: Dd(a["Q"], T, D, D * 2, fp.BF16), 4: Dd(a["O"], T, D, D * 4, fp.FP32), 5: Dd(a["G"], T, 2, 8, fp.FP32)}
+    out.append(("examples/gdn_v03.s T = 8, 128 x 128 (STU.GDN)", {0: open(os.path.join(HERE, "..", "examples", "gdn_v03.s")).read()},
+                su3, {}, {}, {0: tds3}))
+    # 4: attn_decode_v03.s (GATHER of K / V pages from LPDDR5X, MX0 with online softmax, RSCALE, NORM)
+    G, D, L, P = 8, 64, 128, 16
+    nch, npage = L // 64, L // P
+    A = dict(Q=0x0000, KTAB=0x1000, VTAB=0x1100, BUFK=0x2000, BUFV=0x3000, SBUF=0x4000, PBUF=0x5000,
+             OBUF=0x6000, OACC=0x7000, MROW=0x8000, LROW=0x8100, AROW=0x8200, OUT=0x9000,
+             KPOOL=0x0, VPOOL=0x20000, G=G, D=D, NCH=nch, STAT=0xA000)
+    g = np.random.default_rng(13)
+    Q = fp.round_to(g.standard_normal((G, D)), fp.FP8E4M3)
+    Kc = fp.round_to(g.standard_normal((L, D)), fp.FP8E4M3)
+    Vc = fp.round_to(g.standard_normal((L, D)), fp.FP8E4M3)
+    slots = g.permutation(64)[:npage]
+
+    def su4(ch):
+        for p in range(npage):
+            ch.mem.put(machine.DRAM_BASE + A["KPOOL"] + int(slots[p]) * P * D, fp.to_bytes(Kc[p * P:(p + 1) * P].reshape(-1), fp.FP8E4M3), 0)
+            ch.mem.put(machine.DRAM_BASE + A["VPOOL"] + int(slots[p]) * P * D, fp.to_bytes(Vc[p * P:(p + 1) * P].reshape(-1), fp.FP8E4M3), 0)
+        ch.mem.put(A["KTAB"], fp.to_bytes((slots * P * D).astype(np.float32), fp.U32), 0)
+        ch.mem.put(A["VTAB"], fp.to_bytes((slots * P * D).astype(np.float32), fp.U32), 0)
+        ch.mem.put(A["Q"], fp.to_bytes(Q.reshape(-1), fp.FP8E4M3), 0)
+        ch.mem.put(A["MROW"], fp.to_bytes(np.full(G, -np.inf, np.float32), fp.FP32), 0)
+        st = np.zeros((G, 4), np.float32); st[:, 0] = -np.inf
+        ch.mem.put(A["STAT"], fp.to_bytes(st.reshape(-1), fp.FP32), 0)
+    out.append(("examples/attn_decode_v03.s G = 8, d = 64, 128 tokens (GATHER, OSM, RSCALE, NORM)",
+                {0: open(os.path.join(HERE, "..", "examples", "attn_decode_v03.s")).read()}, su4, A, {}, {}))
+    # 5: two tiles: tile 5 sends a block to tile 17 with NOC.SEND; tile 17 waits, adds it to its own data with the
+    # VPU and writes the sum to LPDDR5X
+    out.append(two_tile_case(5, 17))
+    # 6: random integer / FP program on the core (every register stored at the end)
+    out.append(("random core program, 400 instructions (RV32IM + F subset)", {0: random_core_prog(400, seed=21)},
+                lambda ch: None, {}, {}, {}))
+    return out
+
+
+def two_tile_case(a, b):
+    """Tile a sends a 4 x 64 FP32 block to tile b with NOC.SEND; tile b waits on sem3, adds it to its own block with
+    the VPU and writes the sum to LPDDR5X by DMA."""
+    RB, RS = machine.REMOTE_BASE, machine.REMOTE_STRIDE
+    pa = (_desc(1, base=0x4000, rows=4, cols=64, stride=256, dt=0) +
+          _desc(2, base=RB + b * RS + 0x8000, rows=4, cols=64, stride=256, dt=0) + "    NOC.SEND td2, td1, s=3\n    wfi\n")
+    pb = ("    SEM.WAIT sem3\n" + _desc(1, base=0x8000, rows=4, cols=64, stride=256, dt=0) +
+          _desc(2, base=0x9000, rows=4, cols=64, stride=256, dt=0) +
+          "    li t1, 0\n    li t2, 4\nrow:\n    VLD v1, td1, t1\n    VLD v2, td2, t1\n    VADD v3, v1, v2\n    VST v3, td2, t1\n"
+          "    addi t1, t1, 64\n    addi t2, t2, -1\n    bnez t2, row\n" +
+          _desc(3, base=machine.DRAM_BASE + 0x3000, rows=4, cols=64, stride=256, dt=0) +
+          "    DMA.2D td3, td2, s=1\n    SEM.WAIT sem1\n    wfi\n")
+    g = np.random.default_rng(14)
+
+    def su(ch):
+        ch.mem.sram[a][0x4000:0x4400] = g.standard_normal(256).astype(np.float32).tobytes()
+        ch.mem.sram[b][0x9000:0x9400] = g.standard_normal(256).astype(np.float32).tobytes()
+    return (f"two tiles: NOC.SEND {a} -> {b}, semaphore, VPU add, DMA to LPDDR5X", {a: pa, b: pb}, su, {}, {}, {})
+
+
+def fpga_all():
+    """20l: the 4-tile FPGA top (AXI4 memory ports on a behavioural AXI memory, host through AXI4-Lite) against
+    xcrysim: matmul on tile 0 (weights spread over all 8 memory ports), two tiles 1 -> 6 across the mesh, and the
+    core + VPU case on tile 0."""
+    cs = chip_cases()
+    res = []
+    for name, progs, setup, consts, regs, tds in (cs[1], two_tile_case(1, 6), cs[0]):
+        r = chip_case("FPGA: " + name, progs, setup, consts, regs, tds=tds, fpga=True)
+        print(r, flush=True)
+        res.append(r)
+    return res
+
+
+def random_core_prog(n, seed=0):
+    """Random straight-line code with forward branches over RV32IM and the F subset; ends by storing x1..x30 and
+    f0..f15 at 0x1000 (x31 is the encoder's scratch register for fli)."""
+    g = np.random.default_rng(seed)
+    regs = [f"x{i}" for i in range(1, 31)]
+    L = ["    li x1, 0x1000"] + [f"    li {r}, {int(g.integers(-2**31, 2**31))}" for r in regs[1:]]
+    L += [f"    fli f{i}, {float(np.float32(g.standard_normal() * 10.0 ** int(g.integers(-3, 4))))!r}" for i in range(16)]
+    rr = ["add", "sub", "mul", "and", "or", "xor", "sll", "srl", "sra", "slt", "sltu", "div", "divu", "rem", "remu"]
+    ii = ["addi", "andi", "ori", "xori", "slli", "srli", "srai", "slti"]
+    ff = ["fadd.s", "fsub.s", "fmul.s", "fdiv.s", "fmax.s", "fmin.s"]
+    lab = 0
+    for k in range(n):
+        u = g.random()
+        d = regs[1 + int(g.integers(0, 29))]                   # never x1 (the store base)
+        a, b = regs[int(g.integers(0, 30))], regs[int(g.integers(0, 30))]
+        if u < 0.45:
+            L.append(f"    {rr[int(g.integers(0, len(rr)))]} {d}, {a}, {b}")
+        elif u < 0.7:
+            op = ii[int(g.integers(0, len(ii)))]
+            im = int(g.integers(0, 32)) if op in ("slli", "srli", "srai") else int(g.integers(-2048, 2048))
+            L.append(f"    {op} {d}, {a}, {im}")
+        elif u < 0.85:
+            fd, fa, fb = (f"f{int(g.integers(0, 16))}" for _ in range(3))
+            L.append(f"    {ff[int(g.integers(0, len(ff)))]} {fd}, {fa}, {fb}")
+        elif u < 0.9:
+            fa, fb = (f"f{int(g.integers(0, 16))}" for _ in range(2))
+            L.append(f"    {['flt.s', 'fle.s', 'feq.s'][int(g.integers(0, 3))]} {d}, {fa}, {fb}")
+        elif u < 0.95:
+            br = ["beq", "bne", "blt", "bge", "bltu", "bgeu"][int(g.integers(0, 6))]
+            L.append(f"    {br} {a}, {b}, L{lab}")
+            L.append(f"    addi {d}, {d}, 1")
+            L.append(f"L{lab}:")
+            lab += 1
+        else:
+            off = 4 * int(g.integers(64, 128))
+            L.append(f"    sw {a}, {off}(x1)")
+            L.append(f"    lw {d}, {off}(x1)")
+    L += [f"    sw {r}, {4 * i}(x1)" for i, r in enumerate(regs)]
+    L += [f"    fsw f{i}, {128 + 4 * i}(x1)" for i in range(16)]
+    L.append("    wfi")
+    return "\n".join(L) + "\n"
+
+
+def chip_all(which=None):
+    res = []
+    for k, (name, progs, setup, consts, regs, tds) in enumerate(chip_cases()):
+        if which is not None and k not in which:
+            continue
+        r = chip_case(name, progs, setup, consts, regs, tds=tds)
+        print(r, flush=True)
+        res.append(r)
+    return res
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "mxu"
-    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all}[what]()
+    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "chip": chip_all, "fpga": fpga_all}[what]()

@@ -31,11 +31,11 @@
     | 20f | **Done 0.3.7 (prototype):** rtl/xcry_noc.v. NoC: 6x4 mesh, multicast, ready / valid flow control, 192 B/cycle | ~2 h | — | ~6 |
     | 20g | **Done 0.3.7 (prototype):** rtl/xcry_vpu.v. VPU: 64 lanes, transcendentals, VQUANT, VQRES (VQUANT.MX4 of D-014 still to add) | ~4 h | — | ~10 |
     | 20h | **Done 0.3.7 (prototype):** rtl/xcry_stu.v. STU.GDN, W = 128 | ~3 h | — | ~10 |
-    | 20i | Tile core: RISC-V core (e.g. CV32E40P) + Xcry decoder, semaphores, issue queue, CSRs | ~3 h | — | ~12 |
-    | 20j | Chip top: 24 tiles, CVA6 controller, interfaces to bought LPDDR5X and PCIe IP (stubs in the prototype) | ~2 h | — | ~12 (IP integration) |
-    | 20k | Verification environment: co-simulation for every unit, random tests | ~2 h | — | ~40 (UVM, coverage, formal) |
-    | 20l | FPGA build: reduced chip (e.g. 4 tiles), constraints, V80 DDR / HBM instead of LPDDR5X, PCIe through QDMA, timing at ~200–300 MHz | ~2 h scripts | ~2–3 weeks, 1 engineer, Vivado licence + V80 | ~6 |
-    | 20m | Handoff to the DSP: lint, CDC, DFT scan, synthesis on the real library (14 or 22 nm) | ~1 h scripts (ASAP7 only) | — | ~12 |
+    | 20i | **Done (prototype, stage 2):** rtl/xcry_core.v, xcry_tile.v, xcry_enc.py. Tile core: multi-cycle RV32IM + F subset with the Xcry decoder, TDs, CSRs, 32 semaphores; tile with MX0, DMA, NIF, VPU, STU on 22 SRAM ports (product core: tasks 68, 70) | ~3 h | — | ~12 |
+    | 20j | **Done (prototype, stage 2):** rtl/xcry_chip.v. 6 x 4 tiles on three meshes, 8 LPDDR5X controller ports (behavioural stub or exposed), host bus for the CVA6 controller and PCIe (CVA6 itself is bought / open IP, not instantiated) | ~2 h | — | ~12 (IP integration) |
+    | 20k | **Done (prototype, stage 2):** rtl/cosim_units.py chip. The same machine code on xcrysim and the RTL chip: core, matmul, GDN, attention, two tiles, random core program; results in rtl/results/cosim_units_stage2.md | ~2 h | — | ~40 (UVM, coverage, formal) |
+    | 20l | **Done (scripts, not run in Vivado):** rtl/xcry_fpga_top.v, xcry_mc_axi.v, fpga/. 4 tiles (0, 1, 6, 7), 8 AXI4 memory ports, AXI4-Lite host; simulated against xcrysim (cosim_units.py fpga). Fit: tasks 71, 73 | ~2 h scripts | ~2–3 weeks, 1 engineer, Vivado licence + V80 | ~6 |
+    | 20m | **Done (open tools):** rtl/lint_cdc.py, results/lint_cdc_20m.md. Verilator lint 0 errors, one clock domain (no CDC inside), Yosys maps without latches. DFT scan and the real library are for the DSP | ~1 h scripts (ASAP7 only) | — | ~12 |
     Total: (1) about 30.5 h of agent work for a prototype that runs in simulation; (2) about 3 weeks on the V80; (3) about 140 person-weeks, i.e. a team of 5–6 for 9–12 months to tape-out quality. The agent prototype is a starting point that shortens (3); it does not replace it.
 21. **Done:** spec PDF 0.3.2 (isa/pdf/build_v032.py, appendix B; results in isa/pdf/results_v032.json).
 
@@ -115,6 +115,19 @@ Co-simulation of every unit against xcrysim: rtl/cosim_units.py, results in rtl/
 63. **STU.GDN overlap.** The prototype reads g, k, v, q of a token and writes o after the 3 dv cycles of arithmetic, and loads / stores S row by row (2 SRAM ports): T = 8 at 128 x 128 is 4,131 cycles against xcrysim's 3,088. Prefetch the next token during the rows and overlap the S load with the first token (~1 h). The prototype also has 5 multipliers per lane (W = 128 lanes x 5), the product should share them over the 3 cycles of a row (128 multipliers + 2 adder trees, as the W = 128 decision).
 64. **FP16 state.** S of STU.GDN is FP16 in the examples: values below 6.1e-5 are FP16 subnormals and must round as numpy (fixed in the RTL during co-simulation). Check that the ISA text says FP16 with subnormals, not flush to zero.
 
+## New from the RTL prototype, stage 2 (20i–20m; 11 December 2026)
+Results in rtl/results/cosim_units_stage2.md and rtl/results/lint_cdc_20m.md. Numbers 68 onward (65–67 are 0.3.8).
+
+68. **Core ops not in the prototype.** SEM.SIGNAL.R, BAR and the synchronous STU ops (STU.LD / ST / SCALE / RANK1 / DELTA / QRY) trap ILLEGAL in rtl/xcry_core.v. BAR and SIGNAL.R need a chip-level barrier / remote semaphore message on the request mesh (~1.5 h); the STU ops need the STU's register interface (~1 h).
+69. **tileid CSR.** The RTL returns tile | NTILES << 8, xcrysim returns the tile number only. Pick one in the spec (recommended: with NTILES, so code does not hard-wire 24) and align xcrysim (~0.2 h).
+70. **Core speed.** The prototype core is multi-cycle: ~2.4 cycles per instruction (random program: RTL 1,266 cycles, xcrysim 521). The chip examples are slower than xcrysim mostly for this reason (matmul 1.30×, GDN 1.36×, attention 1.92×, xcrysim with D-016). The product core needs a pipeline (CV32E40P / CVE2 class) with the Xcry decoder in its decode stage, or xcrysim should charge ~2 cycles per scalar instruction for a small core.
+71. **FPGA fit (V80).** One 64 x 64 MX array maps to ~0.8 M LUTs (Yosys xcup mapping: ~195 LUTs + 80 flip-flops per PE, FP8 + MXFP4 x2); the XCV80 has 2.6 M LUTs. The 4-tile build therefore has MX0 on tiles 0 and 1 only (MXM). For 4 arrays: put the FP8 products on DSP58 (10,848 on the XCV80), or a 32 x 32 array mode for the FPGA (changes timing, not the ISA). Decide before the V80 work (~0.5 h study).
+72. **AXI bridge throughput.** rtl/xcry_mc_axi.v keeps one AXI transaction per controller port in flight (write, then response; read, then data). HBM needs many outstanding transactions with IDs to come near 192 B/cycle per port; add 8–16 outstanding per port before measuring bandwidth on the V80 (~1 h).
+73. **Vivado run.** fpga/build.tcl, v80_bd.tcl, xcry_v80.xdc are written but not run (no Vivado here). Names of the AVED shell cells (CIPS, AXI master on the PCIe BAR, HBM NoC) are parameters to check; first run the out-of-context synthesis for utilisation and timing at 100 MHz.
+74. **Attention output 7 BF16 ulp.** In attn_decode_v03 the RTL and xcrysim agree to 1 ulp except OUT (up to 7 BF16 ulp, 58 bytes) and STAT (~1.6e-5): the exp approximations differ by ~1e-5 and that moves the FP8 rounding of P. Either make the RTL exp table identical to xcrysim's model or accept and state a tolerance for P in FP8.
+75. **D-016 in the RTL drain.** rtl/xcry_drain.v computes a whole row in one cycle; D-016 shares exp and 1/x over 32 lanes (2 cycles per slow row). Add the sharing to the drain (with task 43's pipeline) and rerun the MXU co-simulation with epi_shared_cycles 2 (~1.5 h).
+76. **FP8 weights in layout T.** Like task 51 for FP4: MX.LDW of FP8 weights stored N x K goes through the transpose buffer in the prototype (now supported, ~2x LDW time). The compiler should store FP8 weights K x N where it can.
+
 ## Time estimates for the open items (11 December 2026)
 | Item | Work | Estimate |
 |---|---|---|
@@ -127,7 +140,8 @@ Co-simulation of every unit against xcrysim: rtl/cosim_units.py, results in rtl/
 | 67 | done (per-watt PDF version 2) | — |
 | 32 | FP4 activation accuracy: needs a GPU run of Qwen3-Next with NVFP4 activations (outside this container) | ~2 h + GPU |
 | 31 | Compiler, 31a–31i: agent prototype; product 4–6 people, 9–12 months | ~13.5 h |
-| 20 | RTL, 20i–20m left (20a–20h done): agent prototype; V80 ~3 weeks; product ~140 person-weeks | ~11 h + outside |
+| 20 | RTL prototype done (20a–20m); V80 bring-up ~3 weeks; product ~140 person-weeks | outside |
+| 68–76 | RTL stage 2 findings: core ops, tileid, core pipeline, FPGA fit, AXI bridge, Vivado run, exp tolerance, D-016 drain, FP8 layout T | ~6 h + Vivado |
 | 50–64 | RTL stage 1 findings: spec text, xcrysim models, two design studies (51, 55) | ~7 h |
 | 12 | Serbian translation of the spec | ~2 h |
 | 10 | Business plan: Duo memory size and agent count (EN, SR, RU) | ~1 h |
