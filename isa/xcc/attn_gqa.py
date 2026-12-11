@@ -29,7 +29,7 @@ AHEAD = 2                    # chunks loaded ahead
 
 
 PAD = {"KV": 64, "Q": 64, "O": 64}   # 0.3.6 (task 34): extra bytes per row of the K/V ring ("KV"), Q ("Q") and O ("O") buffers
-BANK_SKEW = {"V2": 256, "P00": 64, "STINIT": 128}   # 0.3.6 (task 34): from tune_banks(pad=PAD); 0.3.5 skews were for unpadded rows
+BANK_SKEW = {"V0": 192, "P00": 192, "P01": 192, "O01": 1024, "P10": 512, "P11": 192, "O11": 1024}   # 0.3.7 (task 40): tune_banks(pad=PAD) with the per-cycle bank model
 
 
 def layout(G, d, skew=None, pad=None):

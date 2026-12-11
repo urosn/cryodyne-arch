@@ -527,13 +527,47 @@ class Chip:
         tl.bank_act = [(s, x) for s, x in tl.bank_act if s + len(x) > t]
         if m is None:
             return 0
-        extra = 0
+        if self.T.get("bank_arb", "cycle") == "overlap":      # 0.3.3-0.3.6 estimate: overlap at aligned starts
+            extra = 0
+            for s, x in tl.bank_act:
+                a0, b0 = (0, t - s) if t >= s else (s - t, 0)
+                n = min(len(m) - a0, len(x) - b0)
+                if n > 0:
+                    extra += int(np.count_nonzero(m[a0:a0 + n] & x[b0:b0 + n]))
+            tl.bank_act.append((t + extra, m))
+            return extra
+        # 0.3.7 (task 40): per-cycle arbitration as in rtl/xcry_sram.v. Orders already running keep their banks;
+        # the new order waits a cycle whenever one of its banks is taken, so it can shift out of lockstep with
+        # another stream (a stall delays the rest of the stream, it does not repeat every cycle).
+        # Round robin per bank: a waiting order wins the bank after the other contenders had one turn each, so it
+        # waits at most (number of running orders that hold one of its banks) cycles in a row.
+        L = max((s + len(x) - t for s, x in tl.bank_act), default=0)
+        live = []
         for s, x in tl.bank_act:
-            a0, b0 = (0, t - s) if t >= s else (s - t, 0)      # aligned starts in m and in x
-            n = min(len(m) - a0, len(x) - b0)
-            if n > 0:
-                extra += int(np.count_nonzero(m[a0:a0 + n] & x[b0:b0 + n]))
-        tl.bank_act.append((t + extra, m))
+            a = max(s, t)
+            row = np.zeros(max(L, 0), np.int64)
+            row[a - t:s + len(x) - t] = x[a - s:]
+            live.append(row.tolist())
+        real, c, extra, run = [], 0, 0, 0
+        ml = m.tolist()
+        i, n = 0, len(ml)
+        while i < n:
+            if c >= L:                                   # past every running order: the rest goes through
+                real.extend(ml[i:])
+                break
+            k = sum(1 for r in live if r[c] & ml[i])
+            if k and run < k:
+                real.append(0)
+                extra += 1
+                run += 1
+            else:
+                if k:                                    # won by round robin: the order it overtook loses this cycle;
+                    extra += 1                           # running orders keep their end, so charge it here
+                real.append(ml[i])
+                i += 1
+                run = 0
+            c += 1
+        tl.bank_act.append((t, np.array(real, np.int64)))
         return extra
 
     def _check_hazard(self, reads, writes, me, who):
@@ -613,7 +647,8 @@ class Chip:
         if n.endswith(".LDW"):
             d = S["rs1"]
             # 0.3.5 (task 28, D-011): an FP4 cell holds two weights, so an FP4 block may be 128 x 64
-            kmax = 128 if (self.T.get("mx_fp4_x2", True) and fp.is_packed(d.dt)) else 64
+            # 0.3.7 (D-014): two weights per cell only for MXFP4; NVFP4 is converted to MXFP4 by the compiler
+            kmax = 128 if (self.T.get("mx_fp4_x2", True) and d.dt == fp.MXFP4) else 64
             # 0.3.6 (D-013): FP4 weight scale blocks run along K, so the block is stored N x K (layout T)
             if fp.is_packed(d.dt) and self.T.get("mx_fp4_kblocks", True) and not d.T:
                 raise SimError(f"{o}: FP4 tezine idu u rasporedu T (N x K, blokovi skala duz K, D-013)")
@@ -641,7 +676,7 @@ class Chip:
             acc, off = a_ & 1, (a_ >> 1) * 64
             M, K = d.rows, d.cols
             # 0.3.5 (task 28): FP4 x FP4 runs two MACs per cell per cycle, so K <= 128 in the same cycles
-            kmax = 128 if (self.T.get("mx_fp4_x2", True) and fp.is_packed(d.dt) and fp.is_packed(mx.get("active_dt", 3))) else 64
+            kmax = 128 if (self.T.get("mx_fp4_x2", True) and d.dt == fp.MXFP4 and mx.get("active_dt", 3) == fp.MXFP4) else 64   # D-014
             if M > 256 or K > kmax or off + M > 256:
                 raise SimError(f"{o}: blok aktivacija je najvise 256x{kmax} od reda {off} akumulatora, dobijeno {M}x{K}")
             A = mem.read(d, i)
@@ -1136,7 +1171,7 @@ class Chip:
             d = tl.td[f["rs1"]]
             idx0 = tl.xr(f["rs2"])
             if fp.is_packed(d.dt):
-                raise SimError("VLD/VST ne rade sa FP4; za upis koristi VQUANT.NV4")
+                raise SimError("VLD/VST ne rade sa FP4; za upis koristi VQUANT.NV4 / VQUANT.MX4")
             eb = int(fp.elem_bytes(d.dt))
             vl = tl.vl
             addrs = [mem.elem_addr(d, idx0 + k) for k in range(vl)]
@@ -1158,23 +1193,25 @@ class Chip:
                     buf[o:o + eb] = q[k * eb:(k + 1) * eb]
             tl.stats["vpu"] += 1
             return max(1, math.ceil(vl * eb / self.T["vpu_sram_bytes_per_cycle"]))
-        if op == "VQUANT.NV4":
+        if op in ("VQUANT.NV4", "VQUANT.MX4"):     # 0.3.7 (task 39): MX4 writes MXFP4 (blocks of 32, E8M0 scales)
+            dtq = fp.NVFP4 if op == "VQUANT.NV4" else fp.MXFP4
+            bk = fp.BLOCK[dtq]
             d = tl.td[f["rs1"]]
-            if d.dt != fp.NVFP4 or d.T:
-                raise SimError("VQUANT.NV4 trazi deskriptor tipa NVFP4")
+            if d.dt != dtq or d.T:
+                raise SimError(f"{op} trazi deskriptor tipa {fp.NAMES[dtq]}")
             idx0 = tl.xr(f["rs2"])
-            if idx0 % 16:
-                raise SimError("VQUANT.NV4: element mora biti poravnat na blok od 16")
-            if tl.vl % 16:
-                raise SimError("VQUANT.NV4: vl mora biti umnozak 16")
-            for b in range(tl.vl // 16):
-                r, c = divmod(idx0 + 16 * b, d.cols)
-                e, s = fp.pack_fp4(V[f["rd"]][16 * b:16 * b + 16], fp.NVFP4)
+            if idx0 % bk:
+                raise SimError(f"{op}: element mora biti poravnat na blok od {bk}")
+            if tl.vl % bk:
+                raise SimError(f"{op}: vl mora biti umnozak {bk}")
+            for b in range(tl.vl // bk):
+                r, c = divmod(idx0 + bk * b, d.cols)
+                e, s = fp.pack_fp4(V[f["rd"]][bk * b:bk * b + bk], dtq)
                 key, buf, off = mem.resolve(d.base, i)
                 eo = off + r * d.stride + c // 2
-                so = off + d.scaleoff + (r * d.cols + c) // 16
-                self._core_access(tl, writes=[(key, eo, eo + 8), (key, so, so + 1)], what=ins.text)
-                buf[eo:eo + 8] = e
+                so = off + d.scaleoff + (r * d.cols + c) // bk
+                self._core_access(tl, writes=[(key, eo, eo + bk // 2), (key, so, so + 1)], what=ins.text)
+                buf[eo:eo + bk // 2] = e
                 buf[so:so + 1] = s
             tl.stats["vpu"] += 1
             return 2

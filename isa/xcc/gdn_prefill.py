@@ -276,6 +276,7 @@ def gen_prefill_basic(T):
 # ======================================================================= pipelined schedule (0.3.1)
 # Semaphore roles. F_* = data ready (producer signals, first consumer waits), R_* = buffer free
 # (last consumer signals, first writer waits; starts at the number of buffers).
+RING = 8            # 0.3.7 (task 42): chunks of streamed input / output kept in tile SRAM
 MX1_BIAS = 1.0      # merge weight of the MX1 stream (tuned in tests/benchmarks)
 F_L, R_L, DONE0, DONE1, F_T, R_T, F_ED, R_ED, F_S, R_S, S_WN, S_E, S_AQK, S_P, S_X = range(1, 16)
 S_TX = S_P            # 0.3.4: S_P is free (P and X share S_X); with share it marks [Tb | Tbg] stored
@@ -287,9 +288,9 @@ S_CR = 12
 S_RXF = 16
 RX_SLOTS = 8
 # 0.3.4 (task 27): bank skews from tune_banks(256) (bytes before each buffer); layout() uses them by default
-BANK_SKEW = {"I": 128, "V": 512, "g": 64, "Ln0": 1024, "Aqk0": 512, "Tb0": 64, "Ln1": 64, "Tb1": 192, "Ed0": 64, "Sbuf0": 1024, "P8_0": 1024, "P16_0": 64, "P32_0": 64, "X_0": 192, "Sbuf1": 512, "P2_1": 192, "Wn": 512, "E": 1024, "CSgb1": 512, "STgb2": 512, "STd2": 1024, "STg3": 192}
+BANK_SKEW = {"I": 128, "V": 1024, "g": 512, "Tb0": 64, "Tbg0": 1024, "L3": 64, "Wn": 192, "E": 512, "CSi1": 512, "CSb2": 512, "STs3": 192}   # 0.3.7 (task 40): tune_banks(256) with the per-cycle bank model (I kept at 128: same place as the half head; 64 was -0.01 %); 0.3.4 skews were tuned on the overlap estimate
 
-BANK_SKEW_HALF = {"Q": 1024, "V": 64, "g": 64, "L0": 64, "L1": 64, "Ln1": 512, "Aqk1": 1024, "L2": 192, "Ln2": 64, "Aqk2": 512, "Tb2": 1024, "L3": 128, "Ln3": 64, "Aqk3": 512, "Tb3": 1024, "RX4": 512, "CSi0": 512, "STs2": 128, "I": 128}   # 0.3.5 (task 30): half head (dv = 64) with share, from tune_banks_half(256)
+BANK_SKEW_HALF = {"K": 192, "Ln3": 64, "Aqk3": 512, "Ed0": 64, "Sbuf0": 1024, "P2_0": 512, "P4_0": 256, "Sbuf1": 1024, "P2_1": 64, "P4_1": 512, "E": 192, "RX0": 1024, "RX4": 1024, "CSi1": 1024, "I": 128}   # 0.3.7 (task 40): tune_banks_half(256) with the per-cycle bank model; I = 128 in both layouts (I and cst sit at the same place)
 
 
 def layout(T, dv=D, share=False, skew=None):
@@ -345,7 +346,13 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
     (K, V, Q, g, beta, S0, O, Sout) streams every chunk in with DMA.2D, PF chunks ahead (sem16 counts
     input DMAs, sem17 the S0 load, sem18 the final stores; 0.3.2 has 32 semaphores)."""
     assert T % C == 0 and dv in (64, 128)
-    A = layout(T, dv, share is not None, skew)
+    # 0.3.7 (task 42): streamed from LPDDR5X, K / Q / V / g / beta / O live in a ring of RING chunks, so the tile
+    # SRAM no longer grows with T (2,048 tokens needed 3 MB); at T <= RING * C the layout is unchanged
+    ring = io is not None and T > RING * C
+    A = layout(RING * C if ring else T, dv, share is not None, skew)
+
+    def slot(c):
+        return c % RING if ring else c
     own = (lambda c: True) if share is None else (lambda c: c % 2 == share["h"])
     NB = dv // 64                               # 0.3.3: 64-wide blocks of the value dimension on this tile
     n = T // C
@@ -427,13 +434,14 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
         return cc(f"Tbg{c % 4}") if share is None else (A[f"RX{c % 8}"] + C * C * 2, C, C, C * 2)
 
     def kc(c):
+        c = slot(c)
         return A["K"] + c * C * D * 2, A["V"] + c * C * dv * 2, A["Q"] + c * C * D * 2
 
     def stats(c):
         q = c % 4
         if c >= 4:
             pass
-        r0 = c * C
+        r0 = slot(c) * C
         use(0)
         g.L.append(f"# stats for chunk {c} (slot {q})")
         e(f"li a0, {A['g'] + r0 * 4}"); e(f"li a1, {A['G']}"); e(f"li a2, {C}")
@@ -564,7 +572,7 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
         for i in range(NB):
             ldw(0, A["E"] + i * 128, C, C, dv * 2, w=S_E if i == 0 else None)
             mm(0, 4 + i, *cc(f"Aqk{p}"), w=S_AQK if i == 0 else None)
-        r0 = c * C
+        r0 = slot(c) * C
         for i in range(NB):
             st(0, 4 + i, A["O"] + r0 * dv * 4 + i * 256, C, C, dv * 4, FP32, s=DONE0 if i == NB - 1 else None)
         if not own(c):                           # 0.3.5 (task 29): slot RX[c % 8] was read long ago (the E chain followed): tell the partner
@@ -602,12 +610,12 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
         dmas[0] += 1
 
     def io_load(x):                              # input rows of chunk x: K, V, Q (BF16), g, beta (FP32)
-        r0 = x * C
+        r0, a0 = x * C, slot(x) * C
         for nm in ("g", "beta"):                 # in order of first use: stats, K K^T / Q K^T, U
-            dma(A[nm] + r0 * 4, io[nm] + r0 * 4, 1, C, C * 4, C * 4, FP32, s=SEM_IN)
+            dma(A[nm] + a0 * 4, io[nm] + r0 * 4, 1, C, C * 4, C * 4, FP32, s=SEM_IN)
         for nm in ("K", "Q", "V"):            # 0.3.3: V is dv wide here, D wide in LPDDR5X (io["V"] points at this tile's columns)
             w_ = dv if nm == "V" else D
-            dma(A[nm] + r0 * w_ * 2, io[nm] + r0 * D * 2, C, w_, w_ * 2, D * 2, BF16, s=SEM_IN)
+            dma(A[nm] + a0 * w_ * 2, io[nm] + r0 * D * 2, C, w_, w_ * 2, D * 2, BF16, s=SEM_IN)
 
     def io_in(x):                                # wait for chunk x, then prefetch chunk x + PF
         if io is None:
@@ -624,7 +632,7 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
             return
         r0 = x * C
         done_out.add(x)
-        dma(io["O"] + r0 * D * 4, A["O"] + r0 * dv * 4, C, dv, D * 4, dv * 4, FP32, s=SEM_OUT)
+        dma(io["O"] + r0 * D * 4, A["O"] + slot(x) * C * dv * 4, C, dv, D * 4, dv * 4, FP32, s=SEM_OUT)
 
     use(None)
     pro.append(f"# xcc gdn_prefill (pipelined, 0.3.1): one Gated DeltaNet head, {T} tokens, chunks of {C}, d = {D}")
@@ -748,7 +756,7 @@ def gen_prefill(T, prio=None, io=None, dv=D, share=None, skew=None):
         use(None); g.L = out
         for x in [x for x in range(n) if x not in done_out]:
             g.L.append(f"    SEM.WAIT sem{DONE0}"); wt[DONE0] += 1
-            dma(io["O"] + x * C * D * 4, A["O"] + x * C * dv * 4, C, dv, D * 4, dv * 4, FP32, s=SEM_OUT)
+            dma(io["O"] + x * C * D * 4, A["O"] + slot(x) * C * dv * 4, C, dv, D * 4, dv * 4, FP32, s=SEM_OUT)
     g.L.append("    FENCE.ACC")
     for r in range(1, 32):
         for _ in range(sig[r] - wt[r]):

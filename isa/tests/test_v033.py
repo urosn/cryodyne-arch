@@ -105,5 +105,6 @@ def test_prefill_bank_skew():
     from gdn_prefill import run_prefill
     a = run_prefill(256, skew={})
     b = run_prefill(256)
-    assert b["chip"].tiles[0].stats["bank_conflict"] < a["chip"].tiles[0].stats["bank_conflict"] / 2
+    # 0.3.7 (task 40): with the per-cycle bank model the tuned skews remove ~21 % (the overlap estimate showed -52 %)
+    assert b["chip"].tiles[0].stats["bank_conflict"] < 0.85 * a["chip"].tiles[0].stats["bank_conflict"]
     assert b["cycles"] < a["cycles"] and b["err_o"] == a["err_o"]

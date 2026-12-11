@@ -27,8 +27,8 @@ def test_gqa_rows_padded():
 def test_rec_pf_measured_fit():
     import swarm_sim as s
     import revc_sensitivity as r
-    assert abs(s._rec_pf(r.BASE, True, 512) - 11.93) < 0.01
-    assert abs(s._rec_pf(r.BASE, True, 1024) - 11.04) < 0.01
+    assert abs(s._rec_pf(r.BASE, True, 512) - 11.96) < 0.01
+    assert abs(s._rec_pf(r.BASE, True, 1024) - 11.01) < 0.01
     assert s._rec_pf(r.BASE, False, 512) == pytest.approx(10.0)          # GPU keeps 3 / 0.3
 
 
@@ -89,3 +89,19 @@ def test_fp4_weights_need_layout_t():
     ch.tiles[0].td[1] = Desc(0x10000, 64, 64, 32, fp.MXFP4, scaleoff=0x4000)
     with pytest.raises(X.SimError):
         ch.run()
+
+
+def test_vquant_mx4():
+    """0.3.7 (task 39): VQUANT.MX4 writes MXFP4 activations (blocks of 32) that MX.MM reads at 2x."""
+    import xcrysim as X
+    from xcrysim import fp
+    from xcrysim.machine import Desc
+    rng = np.random.default_rng(2)
+    x = rng.standard_normal(64).astype(np.float32)
+    ch = X.Chip([X.assemble("li t0, 64\nVSETVL t0, t0\nli t1, 0\nVLD v1, td0, t1\nVQUANT.MX4 v1, td1, t1\nwfi")])
+    t = ch.tiles[0]
+    t.td[0] = Desc(0x0, 1, 64, 256, fp.FP32)
+    t.td[1] = Desc(0x1000, 1, 64, 32, fp.MXFP4, scaleoff=0x100)
+    ch.mem.write(t.td[0], 0, x.reshape(1, 64))
+    ch.run()
+    assert np.array_equal(ch.mem.read(t.td[1], 0).reshape(-1), fp.round_to(x, fp.MXFP4))

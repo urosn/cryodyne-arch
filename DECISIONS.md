@@ -152,6 +152,15 @@ površine (D-011) i pretpostavlja. Taj raspored je i standard za MX formate, pa 
 (`isa/rtl/cosim.py check_fp4`). Kompajler (stavka 31) pakuje FP4 težine kao N × K. Odlučio Claude na Uroševo
 ovlašćenje („odluči kako misliš da je najbolje“, stavka 38).
 
+**D-014 · 11. dec 2026 · Dvostruka brzina FP4 samo za MXFP4; NVFP4 se prevodi u MXFP4**
+`MX.LDW` sa 128 × 64 FP4 težina i `MX.MM` sa K ≤ 128 rade samo kada su oba operanda MXFP4 (skale E8M0, blok 32).
+NVFP4 ostaje na brzini FP8 (K ≤ 64) i nije u RTL ćeliji; kompajler unapred prevodi NVFP4 težine u MXFP4, a
+aktivacije piše nova instrukcija `VQUANT.MX4`.
+*Zašto:* NVFP4 skale su E4M3, pa bi ćelija množila i mantise skala: 145–155 µm² (ASAP7) umesto 96,8 µm² (+50–60 %,
+oko +82 do +99 mm² po čipu D-48 na 22 nm). Kod MXFP4 skala je samo pomeranje.
+*Posledice:* stavka 32 meri tačnost MXFP4 (a ne NVFP4) aktivacija; ako MXFP4 izgubi previše, ponovo otvoriti.
+Odlučio Uroš na predlog (stavka 39).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
