@@ -1,0 +1,882 @@
+[
+{
+"a": 6969,
+"b": 6977,
+"line": 176,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 6982,
+"b": 6990,
+"line": 176,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 7255,
+"b": 7263,
+"line": 185,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 7279,
+"b": 7284,
+"line": 185,
+"pieces": [
+"\"err\""
+],
+"isf": false,
+"content": "err"
+},
+{
+"a": 7400,
+"b": 7408,
+"line": 187,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 7424,
+"b": 7429,
+"line": 187,
+"pieces": [
+"\"err\""
+],
+"isf": false,
+"content": "err"
+},
+{
+"a": 9594,
+"b": 9609,
+"line": 243,
+"pieces": [
+"\"MX0 · weights\""
+],
+"isf": false,
+"content": "MX0 · weights"
+},
+{
+"a": 9876,
+"b": 9884,
+"line": 246,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 9934,
+"b": 9940,
+"line": 248,
+"pieces": [
+"\"chip\""
+],
+"isf": false,
+"content": "chip"
+},
+{
+"a": 10105,
+"b": 10111,
+"line": 250,
+"pieces": [
+"\"chip\""
+],
+"isf": false,
+"content": "chip"
+},
+{
+"a": 10548,
+"b": 10563,
+"line": 254,
+"pieces": [
+"\"MX0 · weights\""
+],
+"isf": false,
+"content": "MX0 · weights"
+},
+{
+"a": 10847,
+"b": 10853,
+"line": 257,
+"pieces": [
+"\"chip\""
+],
+"isf": false,
+"content": "chip"
+},
+{
+"a": 10880,
+"b": 10888,
+"line": 257,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 11778,
+"b": 11792,
+"line": 272,
+"pieces": [
+"\"measured 8.3\""
+],
+"isf": false,
+"content": "measured 8.3"
+},
+{
+"a": 12518,
+"b": 12551,
+"line": 283,
+"pieces": [
+"\"instructions\\n(46 in draft 0.2)\""
+],
+"isf": false,
+"content": "instructions\\n(46 in draft 0.2)"
+},
+{
+"a": 13420,
+"b": 13485,
+"line": 289,
+"pieces": [
+"\"isa/xcry.yaml (version 0.3.5) in github.com/urosn/cryodyne-arch\""
+],
+"isf": false,
+"content": "isa/xcry.yaml (version 0.3.5) in github.com/urosn/cryodyne-arch"
+},
+{
+"a": 15304,
+"b": 15319,
+"line": 302,
+"pieces": [
+"\"bit-identical\""
+],
+"isf": false,
+"content": "bit-identical"
+},
+{
+"a": 15574,
+"b": 15621,
+"line": 305,
+"pieces": [
+"\"9.3 Gated DeltaNet, 1 token (decode), W = 128\""
+],
+"isf": false,
+"content": "9.3 Gated DeltaNet, 1 token (decode), W = 128"
+},
+{
+"a": 15789,
+"b": 15829,
+"line": 307,
+"pieces": [
+"\"9.3 Gated DeltaNet, 16 tokens, W = 128\""
+],
+"isf": false,
+"content": "9.3 Gated DeltaNet, 16 tokens, W = 128"
+},
+{
+"a": 16063,
+"b": 16109,
+"line": 309,
+"pieces": [
+"f\"{gd[(16, 128)][0] / 16:.0f} cyc/token (STU)\""
+],
+"isf": true,
+"content": "{gd[(16, 128)][0] / 16:.0f} cyc/token (STU)"
+},
+{
+"a": 16111,
+"b": 16155,
+"line": 309,
+"pieces": [
+"f\"{pfp['per_token']:.0f} cyc/token (arrays)\""
+],
+"isf": true,
+"content": "{pfp['per_token']:.0f} cyc/token (arrays)"
+},
+{
+"a": 16497,
+"b": 16512,
+"line": 312,
+"pieces": [
+"\"bit-identical\""
+],
+"isf": false,
+"content": "bit-identical"
+},
+{
+"a": 27197,
+"b": 27215,
+"line": 365,
+"pieces": [
+"\"weights (OCP MX)\""
+],
+"isf": false,
+"content": "weights (OCP MX)"
+},
+{
+"a": 30822,
+"b": 30835,
+"line": 389,
+"pieces": [
+"\"32 × 32 bit\""
+],
+"isf": false,
+"content": "32 × 32 bit"
+},
+{
+"a": 30922,
+"b": 30935,
+"line": 390,
+"pieces": [
+"\"32 × 32 bit\""
+],
+"isf": false,
+"content": "32 × 32 bit"
+},
+{
+"a": 31013,
+"b": 31040,
+"line": 391,
+"pieces": [
+"\"32 × 2048 bit (64 × FP32)\""
+],
+"isf": false,
+"content": "32 × 2048 bit (64 × FP32)"
+},
+{
+"a": 31135,
+"b": 31142,
+"line": 392,
+"pieces": [
+"\"7 bit\""
+],
+"isf": false,
+"content": "7 bit"
+},
+{
+"a": 31226,
+"b": 31239,
+"line": 393,
+"pieces": [
+"\"8 × 128 bit\""
+],
+"isf": false,
+"content": "8 × 128 bit"
+},
+{
+"a": 31746,
+"b": 31758,
+"line": 397,
+"pieces": [
+"\"16 × 8 bit\""
+],
+"isf": false,
+"content": "16 × 8 bit"
+},
+{
+"a": 32312,
+"b": 32318,
+"line": 402,
+"pieces": [
+"\"cols\""
+],
+"isf": false,
+"content": "cols"
+},
+{
+"a": 32333,
+"b": 32339,
+"line": 402,
+"pieces": [
+"\"rows\""
+],
+"isf": false,
+"content": "rows"
+},
+{
+"a": 32354,
+"b": 32369,
+"line": 402,
+"pieces": [
+"\"base (40 bit)\""
+],
+"isf": false,
+"content": "base (40 bit)"
+},
+{
+"a": 32672,
+"b": 32684,
+"line": 406,
+"pieces": [
+"\"rows, cols\""
+],
+"isf": false,
+"content": "rows, cols"
+},
+{
+"a": 32861,
+"b": 32936,
+"line": 409,
+"pieces": [
+"\"bit 0 = T (element (r, c) at base + c·stride + r·size); bits 3:1 reserved\""
+],
+"isf": false,
+"content": "bit 0 = T (element (r, c) at base + c·stride + r·size); bits 3:1 reserved"
+},
+{
+"a": 33964,
+"b": 34019,
+"line": 415,
+"pieces": [
+"\"0.3: [4:0] tile, [7:5] chip, [15:8] NTILES; read-only\""
+],
+"isf": false,
+"content": "0.3: [4:0] tile, [7:5] chip, [15:8] NTILES; read-only"
+},
+{
+"a": 37999,
+"b": 38039,
+"line": 450,
+"pieces": [
+"\"6.1 Descriptors (synchronous, 1 cycle)\""
+],
+"isf": false,
+"content": "6.1 Descriptors (synchronous, 1 cycle)"
+},
+{
+"a": 38387,
+"b": 38419,
+"line": 454,
+"pieces": [
+"\"td[rd].base += x[rs1] (40-bit)\""
+],
+"isf": false,
+"content": "td[rd].base += x[rs1] (40-bit)"
+},
+{
+"a": 40743,
+"b": 40795,
+"line": 471,
+"pieces": [
+"\"0.3, new: acc[r, :] *= stat[r].alpha; M + 8 cycles\""
+],
+"isf": false,
+"content": "0.3, new: acc[r, :] *= stat[r].alpha; M + 8 cycles"
+},
+{
+"a": 43652,
+"b": 43666,
+"line": 488,
+"pieces": [
+"\"all 64 lanes\""
+],
+"isf": false,
+"content": "all 64 lanes"
+},
+{
+"a": 44709,
+"b": 44720,
+"line": 496,
+"pieces": [
+"\"as in 0.2\""
+],
+"isf": false,
+"content": "as in 0.2"
+},
+{
+"a": 44832,
+"b": 45563,
+"line": 498,
+"pieces": [
+"f\"\"\"<b>Zašto radi jedan prolaz.</b> Red i novog stanja zavisi samo od reda i starog stanja: u<sub>i</sub> = S<sub>i</sub>·k, S'<sub>i</sub> = α S<sub>i</sub> + β (v<sub>i</sub> − α u<sub>i</sub>) kᵀ, o<sub>i</sub> = S'<sub>i</sub>·q. STU dovodi redove iz SRAM-a, primeni svih T tokena na red dok je u jedinici i vrati ga. Skaliranje α čuva se kao tekući faktor reda i primenjuje jednom pri upisu, pa token košta 3 množenja-sabiranja po elementu stanja (S·k, S·q, ažuriranje ranga 1) umesto 4, a stanje prelazi port SRAM-a jednom po instrukciji, ne dvaput po tokenu. Širina STU-a W je broj FP32 traka za množenje-sabiranje po polju (odluka 1: W = 128); vreme po instrukciji = T · ⌈3·d<sub>k</sub>·d<sub>v</sub> / W⌉ + 16 taktova.\"\"\""
+],
+"isf": true,
+"content": "<b>Zašto radi jedan prolaz.</b> Red i novog stanja zavisi samo od reda i starog stanja: u<sub>i</sub> = S<sub>i</sub>·k, S'<sub>i</sub> = α S<sub>i</sub> + β (v<sub>i</sub> − α u<sub>i</sub>) kᵀ, o<sub>i</sub> = S'<sub>i</sub>·q. STU dovodi redove iz SRAM-a, primeni svih T tokena na red dok je u jedinici i vrati ga. Skaliranje α čuva se kao tekući faktor reda i primenjuje jednom pri upisu, pa token košta 3 množenja-sabiranja po elementu stanja (S·k, S·q, ažuriranje ranga 1) umesto 4, a stanje prelazi port SRAM-a jednom po instrukciji, ne dvaput po tokenu. Širina STU-a W je broj FP32 traka za množenje-sabiranje po polju (odluka 1: W = 128); vreme po instrukciji = T · ⌈3·d<sub>k</sub>·d<sub>v</sub> / W⌉ + 16 taktova."
+},
+{
+"a": 48332,
+"b": 48369,
+"line": 524,
+"pieces": [
+"\"0x01_0000_0000 + tile × 0x0100_0000\""
+],
+"isf": false,
+"content": "0x01_0000_0000 + tile × 0x0100_0000"
+},
+{
+"a": 48463,
+"b": 48521,
+"line": 525,
+"pieces": [
+"\"0x02_0000_0000 + chip × 0x2000_0000 + tile × 0x0100_0000\""
+],
+"isf": false,
+"content": "0x02_0000_0000 + chip × 0x2000_0000 + tile × 0x0100_0000"
+},
+{
+"a": 48523,
+"b": 48543,
+"line": 525,
+"pieces": [
+"\"8 chips × 32 tiles\""
+],
+"isf": false,
+"content": "8 chips × 32 tiles"
+},
+{
+"a": 48731,
+"b": 48771,
+"line": 527,
+"pieces": [
+"\"0x90_0000_0000 + chip × 0x10_0000_0000\""
+],
+"isf": false,
+"content": "0x90_0000_0000 + chip × 0x10_0000_0000"
+},
+{
+"a": 58458,
+"b": 58470,
+"line": 588,
+"pieces": [
+"\"as NOC_ERR\""
+],
+"isf": false,
+"content": "as NOC_ERR"
+},
+{
+"a": 68637,
+"b": 68644,
+"line": 658,
+"pieces": [
+"\"chips\""
+],
+"isf": false,
+"content": "chips"
+},
+{
+"a": 72906,
+"b": 73324,
+"line": 706,
+"pieces": [
+"f\"\"\"Rezultat je bit po bit isti kao referenca koja prati isti postupak; prema tačnom float64 attention-u razlika je {at03['err_exact'] * 100:.1f} %, od zaokruživanja P na FP8, kao u nacrtu 0.2. Jedan agent i dalje daje samo 8 redova, pa je niz zauzet {pct(at03['mx_util'])} vremena; vreme po koraku palo je sa {n0(at02['cycles'])} na {n0(at03['cycles'])} taktova jer softmax 8 × 64 više ne ide po 16 traka na VPU-u.\"\"\""
+],
+"isf": true,
+"content": "Rezultat je bit po bit isti kao referenca koja prati isti postupak; prema tačnom float64 attention-u razlika je {at03['err_exact'] * 100:.1f} %, od zaokruživanja P na FP8, kao u nacrtu 0.2. Jedan agent i dalje daje samo 8 redova, pa je niz zauzet {pct(at03['mx_util'])} vremena; vreme po koraku palo je sa {n0(at02['cycles'])} na {n0(at03['cycles'])} taktova jer softmax 8 × 64 više ne ide po 16 traka na VPU-u."
+},
+{
+"a": 76005,
+"b": 76018,
+"line": 722,
+"pieces": [
+"\"STU TF/chip\""
+],
+"isf": false,
+"content": "STU TF/chip"
+},
+{
+"a": 76020,
+"b": 76032,
+"line": 722,
+"pieces": [
+"\"8k context\""
+],
+"isf": false,
+"content": "8k context"
+},
+{
+"a": 76034,
+"b": 76047,
+"line": 722,
+"pieces": [
+"\"64k context\""
+],
+"isf": false,
+"content": "64k context"
+},
+{
+"a": 76094,
+"b": 76133,
+"line": 723,
+"pieces": [
+"\"model as in repo (vec = TF/8, FP4 2x)\""
+],
+"isf": false,
+"content": "model as in repo (vec = TF/8, FP4 2x)"
+},
+{
+"a": 76327,
+"b": 76366,
+"line": 725,
+"pieces": [
+"\"model as in repo (vec = TF/8, FP4 2x)\""
+],
+"isf": false,
+"content": "model as in repo (vec = TF/8, FP4 2x)"
+},
+{
+"a": 76462,
+"b": 76490,
+"line": 726,
+"pieces": [
+"\"… with FP4 at the FP8 rate\""
+],
+"isf": false,
+"content": "… with FP4 at the FP8 rate"
+},
+{
+"a": 76524,
+"b": 76560,
+"line": 727,
+"pieces": [
+"\"ISA 0.2 STU, 64 lanes (as drafted)\""
+],
+"isf": false,
+"content": "ISA 0.2 STU, 64 lanes (as drafted)"
+},
+{
+"a": 76582,
+"b": 76606,
+"line": 727,
+"pieces": [
+"\"ISA 0.2 STU, 128 lanes\""
+],
+"isf": false,
+"content": "ISA 0.2 STU, 128 lanes"
+},
+{
+"a": 76641,
+"b": 76665,
+"line": 728,
+"pieces": [
+"\"ISA 0.2 STU, 256 lanes\""
+],
+"isf": false,
+"content": "ISA 0.2 STU, 256 lanes"
+},
+{
+"a": 79337,
+"b": 79420,
+"line": 749,
+"pieces": [
+"f\"{W * 24 * area_lane:.0f} mm² ({W * 24 * area_lane / 384 * 100:.1f} % of 384 mm²)\""
+],
+"isf": true,
+"content": "{W * 24 * area_lane:.0f} mm² ({W * 24 * area_lane / 384 * 100:.1f} % of 384 mm²)"
+},
+{
+"a": 80141,
+"b": 80160,
+"line": 754,
+"pieces": [
+"\"ISA 0.2, 64 lanes\""
+],
+"isf": false,
+"content": "ISA 0.2, 64 lanes"
+},
+{
+"a": 80248,
+"b": 80260,
+"line": 755,
+"pieces": [
+"\"8k context\""
+],
+"isf": false,
+"content": "8k context"
+},
+{
+"a": 80850,
+"b": 80856,
+"line": 760,
+"pieces": [
+"\"none\""
+],
+"isf": false,
+"content": "none"
+},
+{
+"a": 80858,
+"b": 80864,
+"line": 760,
+"pieces": [
+"\"none\""
+],
+"isf": false,
+"content": "none"
+},
+{
+"a": 85504,
+"b": 85519,
+"line": 795,
+"pieces": [
+"\"bit-identical\""
+],
+"isf": false,
+"content": "bit-identical"
+},
+{
+"a": 86796,
+"b": 86813,
+"line": 805,
+"pieces": [
+"\"measured; tests\""
+],
+"isf": false,
+"content": "measured; tests"
+},
+{
+"a": 87358,
+"b": 87368,
+"line": 808,
+"pieces": [
+"\"16 lanes\""
+],
+"isf": false,
+"content": "16 lanes"
+},
+{
+"a": 88816,
+"b": 88826,
+"line": 816,
+"pieces": [
+"\"estimate\""
+],
+"isf": false,
+"content": "estimate"
+},
+{
+"a": 89380,
+"b": 89421,
+"line": 819,
+"pieces": [
+"\"measured: prefill 112 → 66 cycles/token\""
+],
+"isf": false,
+"content": "measured: prefill 112 → 66 cycles/token"
+},
+{
+"a": 89576,
+"b": 89601,
+"line": 820,
+"pieces": [
+"\"FP8 only; FP32 operands\""
+],
+"isf": false,
+"content": "FP8 only; FP32 operands"
+},
+{
+"a": 92117,
+"b": 92198,
+"line": 840,
+"pieces": [
+"\"<b>0.3.2: section 8 with Chip(traps=True); watchdog; Chip.recover / restart</b>\""
+],
+"isf": false,
+"content": "<b>0.3.2: section 8 with Chip(traps=True); watchdog; Chip.recover / restart</b>"
+},
+{
+"a": 95141,
+"b": 95172,
+"line": 859,
+"pieces": [
+"\"0.3.1 (tiles, MMZ, pipelined)\""
+],
+"isf": false,
+"content": "0.3.1 (tiles, MMZ, pipelined)"
+},
+{
+"a": 95188,
+"b": 95196,
+"line": 859,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 96288,
+"b": 96809,
+"line": 868,
+"pieces": [
+"f\"\"\"<b>Rezultat.</b> Glava od 512 tokena traje {n0(pfp['cycles'])} taktova, {pfp['per_token']:.0f} po tokenu, prema {gd[(16, 128)][0] / 16:.0f} po tokenu token po token na STU-u (W = 128, 16 tokena po instrukciji): {gd[(16, 128)][0] / 16 / pfp['per_token']:.1f}× brže, a STU ostaje slobodan za dekodiranje. Oba niza su zauzeta oko pola vremena; ostatak je kašnjenje lanca kvadriranja. Dve inverzije isprepletane na MX1 (dve pločice više) trebalo bi da dovedu blizu 45 taktova po tokenu; to je sledeći korak kompajlera.\"\"\""
+],
+"isf": true,
+"content": "<b>Rezultat.</b> Glava od 512 tokena traje {n0(pfp['cycles'])} taktova, {pfp['per_token']:.0f} po tokenu, prema {gd[(16, 128)][0] / 16:.0f} po tokenu token po token na STU-u (W = 128, 16 tokena po instrukciji): {gd[(16, 128)][0] / 16 / pfp['per_token']:.1f}× brže, a STU ostaje slobodan za dekodiranje. Oba niza su zauzeta oko pola vremena; ostatak je kašnjenje lanca kvadriranja. Dve inverzije isprepletane na MX1 (dve pločice više) trebalo bi da dovedu blizu 45 taktova po tokenu; to je sledeći korak kompajlera."
+},
+{
+"a": 105363,
+"b": 105369,
+"line": 980,
+"pieces": [
+"\"head\""
+],
+"isf": false,
+"content": "head"
+},
+{
+"a": 106064,
+"b": 106087,
+"line": 989,
+"pieces": [
+"f\"{T_} tokens, d = {d}\""
+],
+"isf": true,
+"content": "{T_} tokens, d = {d}"
+},
+{
+"a": 106094,
+"b": 106102,
+"line": 989,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 106382,
+"b": 106388,
+"line": 993,
+"pieces": [
+"\"rows\""
+],
+"isf": false,
+"content": "rows"
+},
+{
+"a": 106440,
+"b": 106448,
+"line": 994,
+"pieces": [
+"\"cycles\""
+],
+"isf": false,
+"content": "cycles"
+},
+{
+"a": 106583,
+"b": 106983,
+"line": 997,
+"pieces": [
+"f\"\"\"<b>Qwen3-Next (48 slojeva: 36 GDN, 12 attention), prefill od 512 tokena na jednom čipu:</b> {n0(q['model_cycles'])} taktova = {q['model_ms']:.0f} ms, {n0(int(q['tok_per_s']))} tokena u sekundi. MoE uzima {q['moe_share'] * 100:.0f} %: svaki ekspert vidi oko 10 tokena, pa se njegove težine (1,6 GB po sloju) čitaju jednom za malo posla. Poluga je grupisanje prefill-a više agenata (zadatak 16).\"\"\""
+],
+"isf": true,
+"content": "<b>Qwen3-Next (48 slojeva: 36 GDN, 12 attention), prefill od 512 tokena na jednom čipu:</b> {n0(q['model_cycles'])} taktova = {q['model_ms']:.0f} ms, {n0(int(q['tok_per_s']))} tokena u sekundi. MoE uzima {q['moe_share'] * 100:.0f} %: svaki ekspert vidi oko 10 tokena, pa se njegove težine (1,6 GB po sloju) čitaju jednom za malo posla. Poluga je grupisanje prefill-a više agenata (zadatak 16)."
+},
+{
+"a": 107007,
+"b": 107464,
+"line": 998,
+"pieces": [
+"f\"\"\"<b>Banke.</b> Prolaz kompajlera isa/xcc/banks.py raspoređuje bafere u 32 banke SRAM-a od 80 KB (preplitanje na 64 bajta). Za primer attention-a smanjuje prebrojane sukobe banaka sa {n0(R['banks']['before'])} na {n0(R['banks']['after'])}. <b>MLIR.</b> isa/xcc/mlir_lower.py spušta linalg.matmul i operacije po elementima (MLIR Python veze iz IREE) na xcc; MLP blok radi za {n0(R['mlir']['cycles'])} taktova, {R['mlir']['err'] * 100:.2f} % od NumPy-ja.\"\"\""
+],
+"isf": true,
+"content": "<b>Banke.</b> Prolaz kompajlera isa/xcc/banks.py raspoređuje bafere u 32 banke SRAM-a od 80 KB (preplitanje na 64 bajta). Za primer attention-a smanjuje prebrojane sukobe banaka sa {n0(R['banks']['before'])} na {n0(R['banks']['after'])}. <b>MLIR.</b> isa/xcc/mlir_lower.py spušta linalg.matmul i operacije po elementima (MLIR Python veze iz IREE) na xcc; MLP blok radi za {n0(R['mlir']['cycles'])} taktova, {R['mlir']['err'] * 100:.2f} % od NumPy-ja."
+},
+{
+"a": 107627,
+"b": 107645,
+"line": 1001,
+"pieces": [
+"\"1 tile (B/cycle)\""
+],
+"isf": false,
+"content": "1 tile (B/cycle)"
+},
+{
+"a": 107647,
+"b": 107667,
+"line": 1001,
+"pieces": [
+"\"24 tiles (B/cycle)\""
+],
+"isf": false,
+"content": "24 tiles (B/cycle)"
+},
+{
+"a": 110726,
+"b": 110747,
+"line": 1030,
+"pieces": [
+"\"xcrysim MM (cycles)\""
+],
+"isf": false,
+"content": "xcrysim MM (cycles)"
+},
+{
+"a": 110891,
+"b": 110902,
+"line": 1033,
+"pieces": [
+"\"bit-exact\""
+],
+"isf": false,
+"content": "bit-exact"
+},
+{
+"a": 112666,
+"b": 112689,
+"line": 1053,
+"pieces": [
+"\"3 passes, FP32 output\""
+],
+"isf": false,
+"content": "3 passes, FP32 output"
+},
+{
+"a": 114092,
+"b": 114104,
+"line": 1064,
+"pieces": [
+"\"512 tokens\""
+],
+"isf": false,
+"content": "512 tokens"
+},
+{
+"a": 114106,
+"b": 114120,
+"line": 1064,
+"pieces": [
+"\"1,024 tokens\""
+],
+"isf": false,
+"content": "1,024 tokens"
+},
+{
+"a": 115896,
+"b": 115908,
+"line": 1078,
+"pieces": [
+"\"512 tokens\""
+],
+"isf": false,
+"content": "512 tokens"
+},
+{
+"a": 116246,
+"b": 116283,
+"line": 1081,
+"pieces": [
+"\"GQA, context 2,048, 2 tiles (0.3.5)\""
+],
+"isf": false,
+"content": "GQA, context 2,048, 2 tiles (0.3.5)"
+}
+]

@@ -17,7 +17,7 @@ R('"Instruction set, draft 0.3.2", date="11 December 2026",\n                 ve
 R('P("Draft 0.3.2 · execution model', 'P("Draft 0.3.5 · execution model')
 R('"examples, measurements and first RTL"', '"examples, measurements, first RTL and FP4 at twice the FP8 rate"')
 R('["Document", "Draft 0.3.2 · 11 December 2026 · supersedes draft 0.3.1 and draft 0.3',
-  '["Document", "Draft 0.3.5 · 11 December 2026 · supersedes drafts 0.3.4 to 0.3 of 10–11 December 2026')
+  '["Document", "Draft 0.3.5 · 11 December 2026 · supersedes drafts 0.3.4 to 0.3')
 R('"isa/xcry.yaml (version 0.3.2) in github.com/urosn/cryodyne-arch"', '"isa/xcry.yaml (version 0.3.5) in github.com/urosn/cryodyne-arch"')
 R('"xcrysim simulator, 64 tests, 8 example programs', '"xcrysim simulator, 77 tests, 8 example programs')
 # summary: one more bullet
@@ -64,6 +64,10 @@ R('''    s += appendix_b()
     s += appendix_c()
     doc.build(s)''')
 R('os.path.join(HERE, "CRYODYNE_K1-22rD-48_Xcry_ISA_v0.3.2.pdf")', 'os.path.join(HERE, "CRYODYNE_K1-22rD-48_Xcry_ISA_v0.3.5.pdf")')
+
+R('shadow = dequant(td_w), zero-padded to 64×64; 64 cycles on the weight port', 'shadow = dequant(td_w), zero-padded to 64×64 (FP4: up to 128×64, two weights per cell, 0.3.5); 64 cycles on the weight port')
+R('acc[0:M] += dequant(A) @ active (M ≤ 256, K ≤ 64);', 'acc[0:M] += dequant(A) @ active (M ≤ 256, K ≤ 64; 0.3.5: K ≤ 128 when both operands are FP4);')
+R('MX.MM M > 256 or K > 64, LDW > 64 × 64,', 'MX.MM M > 256 or K > 64 (128 for FP4 × FP4), LDW > 64 × 64 (128 × 64 for FP4),')
 
 APPC = r'''
 

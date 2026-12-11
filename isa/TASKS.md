@@ -66,7 +66,7 @@
 33. **Mixed FP4 weights x FP8 activations (W4A8) runs at the FP8 rate.** It is the common inference format. A cell that does FP4 x FP8 at 2x would cost area; decide only after task 32.
 34. **GQA bank conflicts remain about 9 % of cycles** (133,780 of 1.456 M at 512 tokens, 2,048 context) after the skew pass. The K/V ring needs row-stride padding (banks.assign has it), not only skews.
 35. **The recurrent prefill factor 8.75 is scaled, not measured.** Measure it directly from the agent prefill shape (many short rounds), with split heads and the shared inverse, to replace the ratio.
-36. **Spec PDF 0.3.5 in English, then the Serbian translation (task 12, decided by Uroš 11 December 2026).**
+36. **Done:** spec PDF 0.3.5 in English (isa/pdf/build_v035.py) and in Serbian (build_v035_sr.py, task 12, decided by Uroš 11 December 2026).
 
 37. **C2C interconnect between chips (Duo, Quad).** Same three columns as 20 and 31: (1) agent prototype, (2) tools and hardware, (3) product, person-weeks. A test chip needs one C2C port; Duo and Quad need the three x8 32G ports of the interconnect report.
     | Sub | Work | (1) Agent, prototype | (2) Tools + hardware | (3) Product, person-weeks |
@@ -80,7 +80,6 @@
 | Item | Work | Estimate |
 |---|---|---|
 | 22, 25, 28, 29, 30 | done in 0.3.5 | — |
-| 36 | Spec PDF 0.3.5 (EN), then Serbian translation (task 12) | ~1 h + ~2 h |
 | 37 | C2C, 37a–37c: agent prototype; board ~2 months; product ~22 person-weeks | ~4 h + outside |
 | 34 | GQA stride padding | ~0.5 h |
 | 35 | Measure the recurrent prefill factor directly | ~0.5 h |
@@ -100,4 +99,4 @@
 ## Documents and business plan
 10. Business plan v12 says the Duo card has 128 GB and serves about 136 agents at 8k; the model now gives 144 for a Duo with 256 GB. Check which memory size the Duo has and update the plan (EN, SR, RU).
 11. D-48 Duo reaches 0.41× / 0.43× / 0.38× of the 2029 GPU (8k / 64k / tools); D-64 Duo 0.52×, D-96 Duo 0.77×, D-64 Quad 1.09×. Product decision: which chip size to aim for.
-12. Serbian translation of the ISA spec, if needed (draft 0.2 was in Serbian).
+12. **Done 0.3.5:** Serbian translation of the ISA spec (CRYODYNE_K1-22rD-48_Xcry_ISA_v0.3.5_SR.pdf, isa/pdf/build_v035_sr.py).

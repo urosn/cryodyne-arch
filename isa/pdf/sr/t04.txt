@@ -1,0 +1,130 @@
+490	Opcija
+491	Šta daje
+492	Hardver (procena)
+493	Cena u kašnjenju
+494	Odgovara za
+495	A. Jedan korisnik, bez zaštite
+496	jedan kupac ili jedan model po kartici; greška može prepisati bilo šta od 64 GB
+497	radna stanica sa jednim korisnikom
+498	B. Particije + DMA prozori (preporučeno)
+499	do 8 particija po čipu, svaka sa svojim poljima, redovima i LPDDR prozorima; izolacija od grešaka i od drugih korisnika na nivou particije
+500	8 prozora × 2 × 40-bitna komparatora po polju, ~3 kGE, ~0,01 mm² po polju, ~0,2 mm² po čipu
+501	nema: provera pri izdavanju iz raspona deskriptora
+502	više vlasnika agenata na jednoj kartici; delovi u oblaku
+503	C. Pun IOMMU sa tabelama stranica
+504	zaštita po stranici i virtuelna memorija za svakog korisnika, kao na GPU-u
+505	TLB od 64 stavke + šetač tabela po polju, ~0,05–0,1 mm² po polju, 1,2–2,4 mm² po čipu
+506	promašaj TLB-a košta šetnju tabelom u LPDDR5X (stotine taktova); kvari fiksno vreme
+507	javni oblak sa nepoverljivim korisnicima
+508	B ne košta skoro ništa i čuva fiksno vreme; A se dobija iz B podešavanjem jedne particije. C se može dodati u kasnijoj reviziji ako ga kupac u oblaku traži. Izolacija na strani domaćina (SR-IOV) je van ovog ISA-a.
+509	Ko upravlja čipom: upravljačko polje ili poseban kontroler CVA6
+510	poseban kontroler CVA6 (opcija B); sva polja ista
+511	Opcija
+512	Kako radi
+513	Površina (procena)
+514	Uticaj na polja i kompajler
+515	Druge dužnosti koje može da preuzme
+516	A. Upravljačko polje (nacrt 0.2)
+517	jedno od 24 jezgra polja čita komande domaćina pored svog posla
+518	upravljačko polje je sporije i manje predvidljivo; kompajler mora drugačije da ga tretira; ~0,3 % jednog jezgra pri 6.000 pokretanja u sekundi
+519	nijedna dobro: pokretanje, ECC i upravljanje vezama tražili bi firmver na računskom polju
+520	RV64 jezgro CVA6 sa 64 KB SRAM-a čita komande, pokreće kernele, podešava particije
+521	~0,5 mm² sa SRAM-om; već uračunato u 45 mm² za ostalo u modelu
+522	sva polja ista; ne gubi se računanje
+523	pokretanje (odeljak 9.2), RAS, drugi nivo watchdog-a, particije, veze između čipova, ažuriranje firmvera, Linux po potrebi
+524	C. Malo RV32 upravljačko jezgro
+525	jezgro klase Snitch samo za komande
+526	sva polja ista
+527	samo komande; pokretanje i RAS tražili bi drugi kontroler
+528	CVA6 je već u planu dosijea i u modelu površine, a specifikacije pokretanja, watchdog-a, oporavka i particija iz odeljaka 7–9 ionako traže kontroler. Samo putanja komandi odlazi sa polja.
+529	13.1 Stavke koje čekaju spoljne podatke
+530	Stavka
+531	Šta treba
+532	Od koga
+533	Do tada
+534	SerDes od 32 Gb/s za tri x8 porta veze između čipova; dostupnost, PPA i licenca
+535	ponuda partnera za dizajn (DSP)
+536	vrednosti za 22FDX iz studije međuveza
+537	23. Površina SerDes-a pored LPDDR5X (Q-022)
+538	dužina ivice i površina SerDes-a i LPDDR5X PHY na istoj ivici čipa
+539	floorplan i sinteza sa pravim bibliotekama
+540	procena u BOM modelu (ostalo 45 mm²)
+541	Kompajler: prvi korak
+542	Pregled je ocenio kompajler kao najveći rizik posle samog čipa: 24 programa, semafori, banke, kao kod Tenstorrent-a. Nacrt 0.3 počinje kompajler uporedo sa specifikacijom, pa svaku promenu ISA-e proverava generisani kod, a ne samo ručno pisani primeri.
+543	isa/xcc je generator koda za jedan operator, C = act(A × W), sa A u SRAM-u polja i W u LPDDR5X. Deli izlazne kolone na P polja, koristi oba niza u svakom polju (blokovi kolona 2p na MX0 i 2p+1 na MX1), dvostruko baferuje težine svakog niza sa njegova četiri semafora, smenjuje akumulatore između prolaza i završava barijerom preko polja. Izbacuje običan Xcry asembler; simulator ga izvršava, a rezultat se poredi sa NumPy-jem.
+544	Polja
+545	Oblik
+546	Taktovi
+547	Iskorišćenje nizova (oba niza)
+548	Rezultat
+549	Sa podrazumevanim vremenskim modelom svako polje dobija fiksni udeo propusnog opsega LPDDR5X (50 bajtova po taktu); model mreže iz 0.3.2 (dodatak B.4) dodaje zagušenje. 0.3.2 dodaje operatore za attention i GDN, raspodelu banaka i spuštanje iz MLIR-a (linalg); vidi dodatak B.3. Stavka 31 u isa/TASKS.md razlaže ceo kompajler od PyTorch-a do Xcry-a.
+550	Odluke i zašto je ISA ovakav
+551	Odluke 1–22 nacrta 0.2 važe, osim gde ih red ispod zamenjuje. Nove odluke:
+552	Odluka
+553	Zašto
+554	Odbačeno
+555	Osnova
+556	MX.MM oslobađa niz posle M taktova; upisi se prazne kroz zaseban port akumulatora
+557	53 % → 75 % na primeru 9.1, do 97 % na većim oblicima
+558	upis koji blokira; treći akumulator
+559	izmereno u xcrysim-u
+560	Tabela stanja po akumulatoru između reda računanja i reda pražnjenja
+561	čuva redosled programa bez semafora koje bi kompajler morao da postavlja
+562	softverski semafori
+563	Online softmax i preskaliranje redova u epilogu niza
+564	attention pri dekodiranju 4,9× brži; VPU slobodan
+565	samo širi VPU
+566	izmereno u xcrysim-u
+567	STU.GDN: spojen, asinhron, jedan prolaz kroz stanje
+568	2× dekodiranje, 1,4–1,5× sa MTP pri istom broju traka; jezgro slobodno
+569	niz od pet instrukcija iz nacrta 0.2
+570	izmereno u xcrysim-u
+571	VPU sa 64 trake, poređenjem, izborom, arg-max-om, top-16
+572	ruteri i maske; 128:1 prema nizovima
+573	procena; test rutera
+574	Skale po kanalu i po tokenu u epilogu
+575	INT8/FP8 modeli bez prolaza kroz VPU
+576	skale u softveru
+577	Parametar NTILES, maske do 32 bita
+578	jedan ISA za 22 nm (24) i 14 nm (32)
+579	test sa 32 polja
+580	scale_off 24 bita sa znakom; broj kod GATHER-a = redovi × kolone tabele
+581	veliki tenzori težina, izričito pravilo
+582	16-bitni pomeraj
+583	Redosled release/acquire na semaforima; završetak uključuje potvrdu upisa
+584	vidljivost između polja i u LPDDR-u je definisana
+585	ograde po oblasti
+586	Trke ograničene po taktu od 64 bajta, nikad se ne otkrivaju u silicijumu
+587	RTL ponašanje koje se može testirati, bez površine za detektor
+588	hardversko otkrivanje trka
+589	Precizni izuzeci za sinhrone, neprecizni sa PC-jem izdavanja za asinhrone
+590	jeftino, dovoljno za nalaženje grešaka
+591	potpuno precizne jedinice
+592	Watchdog po polju plus vremenska granica kernela; oporavak po kernelu
+593	zaglavljeno polje ionako blokira partnere
+594	ponovno pokretanje po polju
+595	SRAM instrukcija od 64 KB po polju, puni se multicast-om
+596	nema promašaja instrukcija
+597	keš instrukcija
+598	Između čipova kroz 40-bitni adresni prostor
+599	bez novih instrukcija; ista pravila redosleda
+600	instrukcije za poruke
+601	Širina STU-a W = 128; particije sa DMA prozorima; kontroler CVA6
+602	odlučio Cryodyne, 11. dec. 2026
+603	W = 64 / 256; bez zaštite ili IOMMU; upravljačko polje
+604	0.3.1: pločice akumulatora od 64 reda i MX.MMZ
+605	8 rezultata po nizu; stanje ostaje u FP32 dok pločice ostaju slobodne
+606	više akumulatora
+607	0.3.1: BF16 i FP16 u nizovima upola brzine. <b>Zamenjeno odlukom 42</b>
+608	greška prefill-a po delovima 0,4 % umesto 50 %
+609	NumPy model, simulator
+610	0.3.1: trougaona maska u epilogu
+611	kauzalne maske bez prolaza kroz VPU
+612	maskiranje na VPU-u
+613	0.3.2 (D-009): veze NoC-a i portovi kontrolera 192 bajta po taktu
+614	64 bajta nose oko 41 % LPDDR5X, 192 nose 95 % (B.4)
+615	veze od 64 bajta; samo više portova kontrolera
+616	NoC model, B.4
+617	0.3.2 (D-010): bez BF16 u ćeliji; 16-bitni operandi kao FP8 hi/lo u 3 prolaza
+618	greška 0,30 % prema 0,55 % za BF16; štedi BF16 površinu PE
+619	BF16 u svim nizovima; BF16 samo u MX1

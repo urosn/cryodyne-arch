@@ -1,0 +1,120 @@
+110	Četvorobitni formati: E2M1 elementi i jedna skala po bloku.
+111	<b>16-bitni operandi u nizovima (0.3.2, odluka D-010).</b> MX.LDW i MX.MM prihvataju i BF16 i FP16, ali ćelija niza računa samo FP8. 16-bitni operand deli se na FP8 visoki deo i FP8 niski deo (ostatak zaokruživanja) sa skalama po tenzoru, a niz sabira hi·hi + hi·lo + lo·hi u FP32: tri prolaza, trećina brzine FP8. Na prefill-u po delovima ovo je tačnije od BF16 u ćeliji (0,30 % prema 0,55 %) i štedi oko 36 % površine PE (dodatak B.5, B.6). Nacrt 0.3.1 imao je BF16 u ćeliji u dva prolaza.
+112	<b>Brzina FP4 (0.3.5, sledi D-011).</b> Niz raspakuje FP4 sa skalom bloka pri učitavanju. Ćelija drži dve FP4 težine: blok težina MXFP4 ili NVFP4 može biti 128 × 64 i učitava se u istih 64 takta. Kada su oba operanda MX.MM u FP4, K može biti 128 u istih M + 127 taktova, dvostruko brže od FP8. FP4 težine sa FP8 aktivacijama ostaju na K ≤ 64 i brzini FP8. Vremenski ključ mx_fp4_x2 (true); false daje pravilo nacrta 0.3 do 0.3.4 (dodatak C.4).
+113	<b>Posebne vrednosti (novo u 0.3).</b> Pravila ispod su ono što RTL mora da ostvari i što simulator koristi:
+114	Slučaj
+115	Pravilo
+116	Zaokruživanje
+117	svuda na najbliže, kod izjednačenja na paran; xcry_fcsr.RM može izabrati zaokruživanje ka nuli samo za testove
+118	Prekoračenje pri konverziji u FP8, BF16, FP16, FP4
+119	zasićenje na najveću konačnu vrednost (podrazumevano); xcry_fcsr.SAT=0 daje beskonačnost, ili NaN za E4M3
+120	NaN na ulazu
+121	širi se: svaki NaN operand daje kanonski NaN u FP32; MX akumulatori zadržavaju NaN do MX.ZERO; NaN se konvertuje u NaN kod E4M3/E5M2/BF16/FP16; FP4 nema NaN, pa se njegova skala bloka postavlja na NaN
+122	Beskonačnost
+123	dozvoljena u FP32; exp(−∞) = 0 (maskirane ocene attention-a); ∞ − ∞ = NaN; trajna zastavica u xcry_fcsr
+124	Subnormalni ulazi
+125	poštuju se u svim formatima, uključujući FP8 i FP4 skalu E4M3; na ulazu se nikad ne poništavaju
+126	Subnormalni FP32 rezultati
+127	zadržavaju se podrazumevano; xcry_fcsr.FTZ=1 poništava rezultate VPU-a, STU-a i akumulatora na nulu
+128	Zastavice
+129	invalid, overflow i saturation su trajni bitovi u xcry_fcsr; nikad ne izazivaju izuzetak
+130	<b>Skale po kanalu i po tokenu (novo u 0.3).</b> INT8 i FP8 modelima treba skala po izlaznom kanalu, a često i po tokenu. Epilog niza sada primenjuje obe: MX.CFG bit 12 bira FP32 vektor 1×N (td u bitovima 15:13) koji množi svaku kolonu, a rowop = 3 (ROWSCALE) množi svaki red kolonom 2 deskriptora statistike redova. Redosled u epilogu: acc × skalar × skala kolone, + bias, operacija nad redom, aktivacija, konverzija.
+131	Arhitekturno stanje
+132	Grupa
+133	Broj i širina
+134	Čita i piše
+135	Napomena
+136	Celobrojni registri x0–x31
+137	Registri u pokretnom zarezu f0–f31
+138	Vektorski registri v0–v31
+139	0.3: bilo 512 bita; v0 je maska za VSEL
+140	Dužina vektora vl
+141	Deskriptori tenzora td0–td7
+142	jezgro piše, jedinice čitaju
+143	zahvataju se kada se nalog izda
+144	Akumulatori acc0, acc1 po nizu
+145	po 64 KB, 256 KB po polju
+146	Težine niza, aktivne i u senci
+147	2 × (64 × 64) po nizu
+148	senka se puni dok niz računa
+149	Konfiguracija epiloga
+150	po nizu
+151	act, bias, skala, operacija nad redom, skala kolone
+152	Semafori sem0–sem15
+153	sve jedinice, NoC, jezgro
+154	sem0 je nulti; prekoračenje iznad 255 izaziva izuzetak
+155	vidi ispod
+156	standardni prostor Zicsr
+157	<b>Deskriptor tenzora.</b> 128 bita; nacrt 0.3 koristi 8 rezervisanih bitova da proširi scale_off:
+158	Deskriptor tenzora
+159	Slika 4.
+160	Deskriptor tenzora, 128 bita. Nacrt 0.3: scale_off ima 24 bita, sa znakom, u bajtovima.
+161	Polje
+162	Bitovi
+163	Značenje
+164	početna adresa (odeljak 7)
+165	oblik bloka u elementima
+166	bajtova između redova
+167	tip podataka
+168	0.3: pomeraj tabele skala blokova od baze u bajtovima, sa znakom (±8 MB); bilo 16 bita bez znaka. Tabela je gusta i po redovima: jedna skala po bloku od 16 (NVFP4) ili 32 (MXFP4) uzastopna elementa reda, rows × cols / blok bajtova, nezavisno od stride
+169	<b>Parovi deskriptora za gather i scatter.</b> DMA.GATHER i DMA.SCATTER koriste tdN za jedan blok i tdN+1 za U32 tabelu pomeraja. <b>Broj stavki je n = rows × cols deskriptora tabele</b> (0.3 to kaže izričito), a odredište gather-a mora imati tačno n × redova bloka, inače nalog izaziva SHAPE. Za FP4 blokove svaki sakupljeni blok donosi svoju tabelu skala sa adrese baza bloka + scale_off i upisuje je gusto na dst.base + dst.scale_off.
+170	<b>Upravljački i statusni registri.</b> U opsegu 0x7C0–0x7FF koji RISC-V ostavlja proširenjima:
+171	Adresa
+172	Sadržaj
+173	zaokruživanje, zasićenje, FTZ, trajne zastavice
+174	bitovi zauzetosti jedinica, bitovi greške po redu
+175	brojevi ispravljenih i neispravljivih ECC grešaka, poslednja adresa
+176	gašenje takta jedinica, nivo snage polja
+177	uzrok, jedinica i red poslednjeg izuzetka jedinice (odeljak 8)
+178	maska polja za NOC.MCAST (NTILES bitova)
+179	0.3: granica watchdog-a za svako čekanje, u jedinicama od 1.024 takta; 0 = isključeno
+180	0.3: id particije, polje ga samo čita
+181	0.3: PC izdavanja naloga koji je izazvao poslednji izuzetak jedinice
+182	taktovi, taktovi zauzetosti MX0, preneti bajtovi
+183	0.3: zauzetost MX1, STU, VPU, taktovi zastoja jezgra, taktovi sukoba banaka SRAM-a
+184	Format i kodiranje instrukcija
+185	Sve Xcry instrukcije su široke 32 bita i nalaze se u prostorima opkodova custom-0, custom-1 i custom-2. Nacrt 0.3 otvara jednu novu klasu: custom-2 sa funct3 = 3, format A, za asinhroni STU.
+186	Prostor
+187	Opkod [6:0]
+188	0 VPU aritmetika i poređenje · 1 VPU memorija, redukcije, VSETVL, VTOPK
+189	0 STU sinhrono · 1 sinhronizacija · 2 NoC · <b>3 STU asinhrono (novo)</b>
+190	Format A (asinhroni)
+191	Format R (sinhroni)
+192	Format I (neposredni)
+193	Slika 5.
+194	Tri formata. Crveno: polja koja dodaje format A (operacija, semafor koji se čeka, semafor koji se javlja).
+195	Format A: w je semafor koji nalog čeka (P pre početka; 0 = ne čeka), s semafor koji uvećava kad završi (0 = nijedan; za NOC.* je na odredišnom polju). Formati R i I su standardni. Svaki kod dolazi iz isa/xcry.yaml; test kodira i dekodira svaku instrukciju sa slučajnim poljima i proverava da su kodovi jedinstveni. Primer: MX0.MM acc0, td1, s=2, w=1 = 0x6200A10B. <b>0.3.2:</b> polje ima 32 semafora; w (4 bita) doseže sem0–sem15, s (5 bita) i SEM.* dosežu sem0–sem31. csrr / csrw pristupaju Xcry CSR registrima.
+196	Instrukcije po grupama
+197	Xcry 0.3.5 ima 55 instrukcija u devet klasa: 14 asinhronih i 41 sinhronu; sa dve kopije svake instrukcije niza asembler zna 63 mnemonika. Nove ili izmenjene stavke označene su sa 0.3 ili 0.3.1. P(w) znači čekaj semafor w i umanji ga; V(s) znači uvećaj s. Ceo pseudokod je u isa/XCRY_REFERENCA.md.
+198	Instrukcija
+199	Operandi
+200	Pseudokod
+201	td[rd].polje = x[rs1]; 0.3: scale_off se proširuje znakom sa 24 bita
+202	6.2 DMA (asinhrono, red DMA)
+203	Instrukcija
+204	Operandi
+205	Pseudokod
+206	P(w); tab = td[rs1+1]; n = tab.rows × tab.cols; za i &lt; n: blok(src.base + tab[i]) → dst redovi [i·R, i·R+R); V(s)
+207	P(w); tab = td[rs2+1]; n = tab.rows × tab.cols; za i &lt; n: src redovi [i·R, i·R+R) → blok(dst.base + tab[i]); V(s)
+208	6.3 Sistolički nizovi (asinhrono; MX0.* i MX1.*)
+209	Slika 7.
+210	Niz sa stacionarnim težinama. Nacrt 0.3: ulaz se oslobađa posle M taktova; upisi koriste port akumulatora.
+211	Instrukcija
+212	Red
+213	Operandi
+214	Pseudokod i vreme
+215	senka = dekvant(td_w), dopunjeno nulama do 64×64 (FP4: do 128×64, dve težine po ćeliji, 0.3.5); 64 takta na portu težina
+216	aktivne ↔ senka posle poslednjeg LDW; 0.3: zamena putuje sa talasom aktivacija, pa čeka samo da prethodni MX.MM uđe (M taktova), ne da završi
+217	acc[0:M] += dekvant(A) @ aktivne (M ≤ 256, K ≤ 64; 0.3.5: K ≤ 128 kad su oba operanda FP4); 0.3: drži ulaz M taktova, rezultat posle M + 127
+218	acc = 0; uređeno iza ranijih upisa tog akumulatora
+219	Y = acc·scale·colscale + bias; operacija nad redom; act; konverzija; M taktova na portu za pražnjenje (+8 sa operacijom nad redom); ne blokira niz
+220	0.3.1, novo: kao MX.MM, ali prepisuje pločicu umesto da sabira; MX.ZERO nije potreban
+221	<b>Pločice akumulatora (0.3.1).</b> Operand akumulatora bira pločicu od 64 reda: acc<i>n</i> je akumulator <i>n</i> mod 2 od reda 64·⌊<i>n</i>/2⌋, pa acc0 i acc1 zadržavaju značenje iz 0.3, a acc2–acc7 imenuju niže pločice. Nalog koristi redove od svog prvog reda do prvi red + M; tabela stanja blokira samo naloge čiji se redovi preklapaju. Jedan niz tako može držati osam nezavisnih rezultata 64 × 64, ili rekurentno stanje 128 × 128 u dva akumulatora dok četiri pločice ostaju slobodne. MX.ZERO na acc<i>n</i> briše od njenog prvog reda do kraja.
+222	<b>Trougaona maska (0.3.1).</b> MX.CFG bitovi 17:16 biraju masku koja se primenjuje posle skale, skale kolone i bias-a: 1 zadržava kolonu ≤ red, 2 zadržava kolonu &lt; red. Maskirani elementi postaju 0, ili −∞ kada je operacija nad redom online softmax, što daje kauzalni attention za blokove prefill-a bez prolaza kroz VPU.
+223	<b>Online softmax u epilogu (rowop = OSM).</b> Deskriptor statistike drži jedan red od 16 bajtova po izlaznom redu: m (tekući maksimum), l (tekući zbir), alpha (poslednji faktor preskaliranja), rezervisano. Na MX.ST sa OSM, za svaki red r: Y = acc·scale, m' = max(m, max Y), P = exp(Y − m'), alpha = exp(m − m'), l' = l·alpha + ΣP; P se upisuje u odredišnom tipu, a (m', l', alpha) nazad u statistiku. Port za pražnjenje ima 64 exp jedinice, stablo maksimuma i stablo zbira po nizu, pa jedan red prolazi po taktu. NORM na kraju deli svaki red sa l.
+224	6.4 Vektorska jedinica (sinhrono, 64 FP32 trake)
+225	Instrukcija
+226	Operandi
+227	Pseudokod
+228	drugi operand je skalar
+229	transcendentna, 4 takta za 64 trake

@@ -1,0 +1,128 @@
+360	svako čekanje duže od xcry_wdog
+361	izuzetak jezgra; redovi zadržavaju stanje
+362	odredišno polje zaustavljeno, u resetu ili u drugoj particiji
+363	nalog se završava greškom, bez upisa
+364	veza između čipova je pala ili je isteklo vreme
+365	<b>Neprecizni izuzeci jedinica.</b> Kada nalog ne uspe, njegov red staje: nalog koji nije uspeo i svaki kasniji nalog u tom redu ne počinju. Nalozi koji već rade završavaju se. Jedinica upisuje uzrok, jedinicu i red u xcry_trap, a PC izdavanja u xcry_epc, postavlja bit greške u xcry_status i podiže lokalni prekid 16 + jedinica na jezgru. Ostali redovi nastavljaju dok jezgro ne prihvati prekid. Rukovalac može da čita stanje, upiše poruku za domaćina i izvrši WFI; zaustavljeni red ne može ponovo da pokrene. Zastavice pokretnog zareza nikad ne izazivaju izuzetak.
+366	<b>Watchdog.</b> xcry_wdog postavlja granicu, u jedinicama od 1.024 takta, za svako čekanje: SEM.WAIT, BAR, FENCE.ACC, pun red i čelo reda koje čeka svoj semafor w. Iznad granice jezgro dobija WDOG, sa PC-jem čekanja u mepc. Kontroler vodi drugi nivo: ako polje ne javi završetak ili izuzetak u vremenskoj granici kernela zadatoj pri pokretanju, kontroler proglašava kernel zaglavljenim.
+367	<b>Oporavak je po kernelu, ne po polju.</b> Zaglavljeno polje ili polje sa greškom obično ostavlja partnere da čekaju njegove semafore, pa kontroler rešava ceo kernel: zaustavlja svako polje iz maske kernela (TILE_HALT), prazni ili odbacuje njihove redove, briše semafore, stanje barijera i akumulatore, resetuje polja (TILE_RESET), upisuje zapis o grešci i podiže MSI-X. NoC paketi na putu ka polju u resetu se odbacuju i broje. Ostale particije nastavljaju da rade. Reset jednog polja dostupan je i preko BAR0, za pokretanje i testove.
+368	<b>Simulirano (0.3.2).</b> Chip(traps=True) izaziva RANGE, SHAPE, PROT, SEM_OVF, WDOG, NOC_ERR, LINK_ERR i ILLEGAL kao gore; Chip.recover(mask) i Chip.restart() modeluju kontroler. Testovi proveravaju zaustavljanje reda, xcry_epc, PC watchdog-a i da druga particija nastavlja da radi dok se kernel oporavlja.
+369	Veza sa domaćinom, upravljanje čipom i pokretanje
+370	Domaćin ne upravlja poljima instrukciju po instrukciju. Puni kružni bafer komandi od 64 bajta u svojoj memoriji i zvoni doorbell u PCIe prozoru BAR0. Po odluci 3, komande čita kontroler čipa (jezgro CVA6 RV64 sa sopstvenim SRAM-om); sva polja ostaju ista.
+371	Slika 11.
+372	Red komandi domaćina: jedan upis u doorbell pokreće dohvatanje celog niza komandi.
+373	Komanda
+374	Polja
+375	Dejstvo
+376	adresa programa, maska polja, adresa argumenata, semafor završetka, vremenska granica
+377	učitava program u memoriju instrukcija polja iz maske (multicast), postavlja registre iz argumenata, pokreće jezgra
+378	adresa domaćina, adresa čipa, dužina
+379	prenos između memorije domaćina i LPDDR5X
+380	sledeća komanda čeka događaj
+381	označava događaj kada je svaka ranija komanda gotova
+382	adresa odgovora
+383	upisuje status polja, brojače i ECC u memoriju domaćina
+384	id particije, maska polja, DMA prozori, id-ovi redova
+385	0.3: podešava particiju; samo iz privilegovanog reda 0
+386	9.1 Mapa registara BAR0 (novo u 0.3)
+387	Pomeraj
+388	Registar
+389	Pristup
+390	Sadržaj
+391	proizvođač, familija K1, revizija, verzija ISA 0.3
+392	NTILES, nizova po polju, širina STU W, id čipa, portovi veza između čipova, veličina LPDDR-a
+393	stanje pokretanja (RESET, ROM, FW, MEM_INIT, READY, ERROR), poslednja greška
+394	meki reset čipa, zaustavljanje kontrolera, uključenje debug-a
+395	bit po polju: drži u resetu; upis 0 oslobađa
+396	bit po polju: zaustavi jezgro i ne pokreći nove naloge
+397	2 bita po polju: miruje, radi, izuzetak, zaustavljeno
+398	16 bajtova po redu: novi indeks repa
+399	baza prstena, veličina, adresa za povratni upis glave, particija, prioritet
+400	klasa događaja → MSI-X vektor
+401	kernel gotov, greška, ECC, watchdog, veza
+402	podrazumevani watchdog polja, vremenska granica kernela u kontroleru
+403	trenutne particije (upisuje kontroler)
+404	stanje veze između čipova, greške, trake
+405	snimak brojača po polju
+406	most ka RISC-V Debug Module Interface
+407	poruke između drajvera i firmvera kontrolera
+408	BAR2 je prozor od 256 MB u LPDDR5X sa pomerljivom bazom, za debug i male prenose; veliki podaci idu DMA komandama.
+409	9.2 Reset, pokretanje i inicijalizacija (novo u 0.3)
+410	<b>RESET.</b> Uključenje napajanja ili PERST#. Polja se drže u resetu; kontroler kreće iz ROM-a na čipu.
+411	<b>ROM.</b> ROM podiže taktove, čita sliku firmvera iz SPI flash-a i proverava njen potpis (opciono bezbedno pokretanje).
+412	<b>FW.</b> Firmver trenira LPDDR5X PHY i podiže PCIe vezu. Konfiguracioni prostor PCIe-a mora odgovoriti u granici PCIe specifikacije, pa treniranje veze radi iz ROM-a paralelno sa treniranjem LPDDR-a.
+413	<b>MEM_INIT.</b> Svaki SRAM, akumulator i memorija instrukcija upisuju se nulama preko DMA, da bi ECC bio ispravan (2,5 MB po polju sa 64 bajta po taktu, oko 45 µs, sva polja paralelno). Veze između čipova se treniraju.
+414	<b>READY.</b> CHIP_STATUS javlja READY; drajver podešava redove i particije. Polja izlaze iz reseta samo za KERNEL_LAUNCH.
+415	<b>Stanje polja posle reseta.</b> pc = početak memorije instrukcija; x, f, v, td = 0; vl = 64; semafori 0; redovi prazni; akumulatori 0; epilog = nijedan; xcry_fcsr = RNE, zasićenje, FTZ isključen; xcry_wdog = vrednost iz WDOG_CFG.
+416	9.3 Memorija instrukcija (odlučeno u 0.3)
+417	Nacrt 0.2 je na jednom mestu pominjao keš instrukcija, a na drugom učitavanje u njega. Nacrt 0.3 odlučuje: svako polje ima <b>SRAM instrukcija od 64 KB</b>, ne keš. KERNEL_LAUNCH ga puni multicast-om pre nego što jezgro krene. Nema promašaja instrukcija, pa vreme ostaje predvidljivo; kernel veći od 64 KB koristi preklapanja koja DMA učitava u neaktivnu polovinu. Cena: 1,5 MB SRAM-a po čipu, oko 2,4 mm² na 22 nm (procena sa 1,6 mm² po MB iz modela).
+418	9.4 Debug i brojači performansi
+419	<b>Debug.</b> RISC-V Debug Specification 1.0: jedan Debug Module po čipu, dostupan domaćinu preko DMI mosta u BAR0 i preko JTAG-a. Zaustavljanje, nastavak, korak po korak, apstraktni pristup registrima i pristup SRAM-u i LPDDR5X preko sistemske magistrale.
+420	<b>Brojači.</b> Osam po polju (xcry_cyc, xcry_mxbusy, xcry_dmabytes, xcry_hpm3–7), jezgro ih čita, a snimak ide u BAR0 PERF.
+421	<b>Trag naloga.</b> Opcioni prsten od 1 KB po polju koji beleži (takt početka, takt kraja, jedinica, opkod, PC izdavanja) za svaki nalog, isti zapis kao trag simulatora, pa se tragovi sa FPGA i silicijuma mogu porediti sa xcrysim-om red po red.
+422	Više čipova: Duo i Quad
+423	Plan proizvoda (P-005) i studija međuveza koriste veze između čipova: tri x8 porta na 32 Gb/s po čipu. Nacrt 0.2 nije imao način da adresira drugi čip. Nacrt 0.3 to dodaje bez novih instrukcija:
+424	<b>Adresiranje.</b> Polja čipa c na 0x02_0000_0000 + c × 0x2000_0000 + polje × 16 MB; LPDDR5X čipa c na 0x90_0000_0000 + c × 64 GB (odeljak 7). Do 8 čipova. xcry_tileid javlja id čipa.
+425	<b>Podaci.</b> DMA.2D, DMA.GATHER, DMA.SCATTER i NOC.SEND prihvataju udaljene adrese. DMA mašina ih usmerava ka portu veze između čipova najkraćim putem; prijemni čip ih uvodi u svoj NoC.
+426	<b>Semafori.</b> NOC.SEND sa s javlja semafor na udaljenom polju; SEM.SIGNAL.R koristi x[rs1][8] = 1 i x[rs1][7:5] = čip. Release i acquire rade tačno kao na jednom čipu; završetak uključuje potvrdu veze.
+427	<b>Nije predviđeno:</b> NOC.MCAST između čipova, BAR između čipova, udaljeni load/store iz jezgra.
+428	<b>Simulirano (0.3.2):</b> Chip(chips = n) sa propusnim opsegom veze (3 × x8 porta, po 31 bajt po taktu) i kašnjenjem (450 taktova, procena); veza označena kao pala izaziva LINK_ERR.
+429	<b>Zaštita.</b> Udaljeni prozori su deo DMA prozora polja; particija može obuhvatiti više čipova samo ako se kontroleri slože.
+430	<b>Još otvoreno, traži spoljne podatke</b> (TASKS 7, 8 i 37):
+431	<b>SerDes IP za Samsung 14 nm.</b> SerDes od 32 Gb/s proveren je samo za 22FDX. Potrebna je ponuda partnera za dizajn (DSP).
+432	<b>Površina SerDes-a pored LPDDR5X (Q-022).</b> Oba traže istu ivicu čipa; površina i dužina ivice traže floorplan i sintezu sa pravim bibliotekama.
+433	<b>Neravnoteža eksperata između čipova (Q-023), sada modelovana.</b> Model je pretpostavljao faktor 0,9 za Duo. step7/expert_imbalance.py uzorkuje ruter modela Qwen3-Next (512 eksperata, top-10, 48 slojeva) sa rasipanjem popularnosti σ i meri, po sloju, odnos srednjeg i najvećeg broja bajtova težina i tokena koje dobija svaki čip. Rezultati:
+434	Kartica
+435	Tokena po koraku
+436	Efikasnost bajtova težina (σ 0,5)
+437	Efikasnost tokena (σ 0,5, uravnoteženo)
+438	Efikasnost tokena (σ 1,0, uravnoteženo)
+439	Duo
+440	Quad
+441	U radnoj tački modela agenata (oko 120 agenata × 4 tokena ≈ 500 tokena po koraku) Duo zadržava 0,98–1,00 svog propusnog opsega za težine i 0,97–0,99 računanja, pa je 0,9 konzervativno za Duo. Quad sa rasporedom eksperata uravnoteženim po profilu zadržava 0,94–0,97; sa naivnim rasporedom i iskrivljenim ruterom pada na 0,89. Jedan agent (4 tokena) vidi 0,9 na Duo-u i 0,77 na Quad-u: trpi kašnjenje jednog agenta, ne propusnost. Faktor u modelu ostaje 0,9 i sada pokriva i vezu.
+442	Primeri
+443	Svi programi su pravi Xcry asembler u isa/examples, pokrenuti u xcrysim-u i upoređeni sa NumPy-jem. Programi nacrta 0.2 rade na vremenskom modelu nacrta 0.2; programi nacrta 0.3 na novom.
+444	11.1 Množenje matrica sa dva akumulatora (matmul_v03.s)
+445	Petlja po k je ista kao u nacrtu 0.2: dva bafera težina, četiri semafora. Promena je u spoljnoj petlji: blokovi kolona naizmenično koriste acc0 i acc1, pa se MX0.ST bloka n prazni dok blok n+1 već računa.
+446	Oblik M×K · K×N
+447	Nacrt 0.2
+448	Samo protočni niz (program 0.2)
+449	Program nacrta 0.3
+450	Taktovi i iskorišćenje niza u xcrysim-u. Preostali gubitak na 256×256 je početak (prve težine posle ~200 taktova) i poslednji upis; na većim oblicima niz je napunjen 91–97 % vremena. Prethodno merenje u pregledu: 3.856 → 2.850 taktova sa jednostavnijim modelom; ovaj nacrt meri 2.718.
+451	11.2 Attention pri dekodiranju sa spojenim softmax-om (attn_decode_v03.s)
+452	Rezultat je bit po bit isti kao referenca koja prati isti postupak; prema tačnom float64 attention-u razlika je {at03['err_exact'] * 100:.1f} %, od zaokruživanja P na FP8, kao u nacrtu 0.2. Jedan agent i dalje daje samo 8 redova, pa je niz zauzet {pct(at03['mx_util'])} vremena; vreme po koraku palo je sa {n0(at02['cycles'])} na {n0(at03['cycles'])} taktova jer softmax 8 × 64 više ne ide po 16 traka na VPU-u.
+453	16 tokena: {n0(gd[(16, 128)][0])} → {n0(gd[(16, 128)][1])} taktova na W = 128, ista greška izlaza (1,2·10<super>−7</super>) i greška stanja posle FP16 (2,5·10<super>−4</super>) kao u nacrtu 0.2. Tabela u 6.5.
+454	11.4 MoE na tri polja i greška iz nacrta 0.1
+455	Primer 9.4 je nepromenjen ({n0(R['moe']['cycles'])} taktova). Greška iz nacrta 0.1 (jedan bafer, bez semafora za slobodno mesto) i dalje se hvata: simulator staje na taktu 94 i imenuje oba naloga. Novo u 0.3: detektor trka proverava tačne segmente redova blokova sa korakom, pa se dva upisa u susedne blokove kolona jedne matrice više ne prijavljuju kao trka (to treba kompajleru iz odeljka 14).
+456	Model performansi usklađen sa ISA-om
+457	Pregled je pokazao da model agenata i ISA opisuju različite čipove. Nacrt 0.3 ispravlja tri stvari u step2/ i ponovo pokreće model:
+458	<b>Propusnost STU-a.</b> revd_22nm.py je rekurentnoj jedinici davao TF/8 = 44 TFLOPS po čipu. STU iz ISA-e je daleko manji. Model sada uzima 8·W/3 FLOP po taktu po polju iz STU.GDN (W = MAC trake), kako je izmereno u simulatoru.
+459	<b>Brzina FP4.</b> Nacrti 0.3 do 0.3.4 radili su FP4 brzinom FP8, a model je imao k1_fp4x2 = False. Od 0.3.5 ISA ima FP4 × FP4 dvostrukom brzinom (odeljak 3), a k1_fp4x2 je True, ista pretpostavka kao za GPU (dodatak C.5).
+460	<b>D-48 je išao GPU putanjom modela.</b> Model primenjuje K1 efikasnosti samo na varijante čije ime počinje sa K1; revd_22nm ih je zvao REVD_… Varijante se sada zovu K1_REVD_…
+461	<b>Stanje u SRAM-u.</b> Nacrt 0.2 je kazao da rekurentno stanje ostaje u SRAM-u između tokena. Za Qwen3-Next to je 37,7 MB po agentu u FP16, prema 60 MB SRAM-a po čipu, pa stanje dolazi iz LPDDR5X; model je već brojao jedno čitanje i jedan upis po koraku. Nacrt 0.3 to kaže: DMA postavlja stanje u SRAM, a STU.GDN ga odatle dovodi.
+462	<b>Rekurentni prefill (0.3.1).</b> Model je prefill-u po delovima naplaćivao 3× rad dekodiranja na 0,3 vrha niza, faktor 10 na rekurentne FLOP-ove. Simulirani operator (dodatak A) meri {pfp['model_factor']:.1f} na K1; model to sada koristi za K1 (k1_rec_pf) i zadržava 10 za GPU.
+463	Konfiguracija (D-48 Duo, 2 čipa, 256 GB)
+464	Alati, 512 novih tokena
+467	Model pre 0.3 (rekurencija na TF/8, FP4 2×)
+468	ISA 0.3.1, W = 128, izmeren rekurentni prefill
+469	Najveći broj agenata sa 95. percentilom celog kruga ispod 10 s (swarm_sim, osnovni softver v3: FP8 KV, zajednički prefiks, MTP sa 3 nacrta, spojeni prefill). Svi redovi osim prvog koriste K1 putanju modela i FP4 brzinom FP8. Raniji fajl rezultata u repozitorijumu pokazuje 136 / 56 / 448 za D-48 Duo zbog problema sa imenima iz tačke 3.
+470	<b>Šta su brojevi kazali u 0.3.1</b> (tabela za 0.3.5 je u dodatku C.5). Ranijih 216 agenata pri 8k pretpostavljalo je rekurentnu jedinicu 18 puta jaču od one u ISA-i i FP4 dvostrukom brzinom FP8. Sa ISA-om kakav jeste, rekurencija Gated DeltaNet-a je usko grlo za agente koji mnogo koriste alate: sa W = 128 i izmerenim prefill-om Duo opslužuje {a031['8k']} / {a031['64k']} / {a031['alati 512']} agenata. Iskorišćenje niza (odeljak 11) malo menja ove brojeve, jer je dekodiranje ograničeno memorijom i STU-om, ne nizovima; ono skraćuje prefill, pa broj pri 8k raste za osam.
+471	Odluke o ceni i obimu
+472	Nacrt 0.3 je ostavio tri izbora otvorena, svaki sa opcijama, brojevima i preporukom. Cryodyne je 11. decembra 2026 u sva tri uzeo preporučenu opciju. Opcije ostaju ovde kao zapis o razlozima.
+473	Širina STU-a W: 64, 128 ili 256 FP32 traka za množenje-sabiranje po polju
+474	W = 128, sa STU.GDN (spojeno, jedan prolaz kroz stanje)
+475	Opcija
+476	Traka po čipu
+477	Površina (procena)
+478	GDN taktova po tokenu (T = 4)
+479	Agenata 8k / 64k / alati 512
+480	Komentar
+481	najmanja; agente sa alatima ograničava STU
+482	preporučeno: +43 % agenata sa alatima za 7 mm² više
+483	+30 % više agenata sa alatima, 14 mm² više; 8k i 64k se jedva pomeraju
+484	Površina: 15 kGE po FP32 množenju-sabiranju na oko 0,2 µm² po kolu na 22 nm, ×1,5 za registre, bafere redova i upravljanje, ≈ 0,0045 mm² po traci. Ovo je procena koju će zameniti sinteza. Agenti iz odeljka 12. Spojeni STU.GDN preporučen je za svaku širinu: na isti broj traka 1,4–2,0× je brži od niza iz nacrta 0.2.
+485	alati, 512 novih tokena
+486	Slika 12.
+487	Agenata po D-48 Duo prema širini STU-a (model, odeljak 12).
+488	Čip za jednog ili više korisnika: koja zaštita memorije treba
+489	particije sa DMA prozorima po polju (opcija B)

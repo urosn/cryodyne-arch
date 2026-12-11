@@ -1,0 +1,120 @@
+620	NumPy model, sinteza, B.5–B.6
+621	<b>Šta nacrt 0.3 još ne dokazuje.</b> Sva vremena su iz procenjenog modela; RTL ne postoji za STU.GDN putanju podataka ni za jedinicu barijera, a port za pražnjenje nema epilog u RTL-u (TASKS 20). Sledeći dokaz je RTL jednog polja na FPGA prototipu, sa tragom simulatora kao referencom (odeljak 9.4).
+622	Simulator i provera
+623	Deo
+624	Šta modeluje (promene iz 0.3 podebljane)
+625	Jezgro
+626	podskup RV32IMF, jedna instrukcija po taktu
+627	DMA i NoC
+628	red; 8 + bajtovi / propusni opseg + 4 po skoku; <b>širina mreže iz NTILES</b>
+629	<b>redovi računanja i pražnjenja, ulaz niza zadržan M taktova, rezultati na M + 127, tabela stanja akumulatora, epilog online softmax / NORM / ROWSCALE, skala kolone, MX.RSCALE</b>
+630	<b>64 trake, vl, VCMP, VSEL, VREDARGMAX, VTOPK</b>; VLD/VST sa 128 bajtova po taktu
+631	sinhrone instrukcije iz 0.2; <b>STU.GDN asinhrono, T·⌈3·dk·dv/W⌉ + 16 taktova</b>
+632	Semafori, BAR, FENCE.ACC
+633	kao u odeljku 7; BAR sa brojačem generacija
+634	Detektor trka
+635	<b>tačni segmenti redova za blokove sa korakom</b>; javlja oba izvorna reda
+636	Detektor zaglavljivanja
+637	ispisuje ko šta čeka
+638	Akumulatori
+639	<b>0.3.1: pločice od 64 reda acc0–acc7, MX.MMZ, trougaona maska; 0.3.2: tri prolaza za BF16/FP16 (D-010); 0.3.5: FP4 × FP4 sa K ≤ 128</b>
+640	Prekidač vremena
+641	timing mx_pipelined: false daje model nacrta 0.2; ponavlja se svaki broj nacrta 0.2
+642	Izuzeci, oporavak
+643	Čipovi i NoC
+644	<b>0.3.2: više čipova i veze između njih; noc_model: mesh rezerviše veze, portove kontrolera i kontrolere; 0.3.3: sukobi banaka SRAM-a (bank_model)</b>
+645	Pokretanje: python3 isa/examples/run_examples.py (8 primera + 2 provere), python3 -m pytest -q isa/tests (77 testova), python3 isa/pdf/results_v032.py (dodatak B), python3 isa/pdf/build_v035_sr.py (ovaj dokument). Ograničenja: osnovne instrukcije jezgra se ne kodiraju; vreme je procena; model mreže rezerviše propusni opseg po prenosu, ne po paketu.
+646	Prefill rekurentnih slojeva po delovima (simulirano)
+647	STU.GDN obrađuje dekodiranje i kratke nizove tokena. Za prefill od hiljada tokena rekurencija token po token je spora na svakoj širini STU-a, pa je nacrt 0.3.1 izvršava na nizovima u obliku po delovima (WY) koji kerneli za Gated DeltaNet koriste na GPU-ovima. isa/xcc/gdn_prefill.py generiše Xcry program za jednu glavu (d<sub>k</sub> = d<sub>v</sub> = 128, delovi od C = 64 tokena), xcrysim ga izvršava, a rezultat se poredi sa tačnom rekurencijom token po token u float64.
+648	A.1 Algoritam
+649	Sa stanjem S koje ulazi u deo, G = cumsum(log α), γ = exp(G), a β su jačine upisa:
+650	A = strogo donji deo (γK)(K/γ)ᵀ i L = diag(β) A. Niz računa K Kᵀ; epilog primenjuje skalu reda βγ, skalu kolone 1/γ i strogu masku.
+651	(I + L)<super>−1</super> = (I − L)(I + L²)(I + L⁴)(I + L⁸)(I + L¹⁶)(I + L³²), tačno jer je L<super>64</super> = 0: pet kvadriranja i šest proizvoda, sve na nizu, bez trougaonog rešavanja na VPU-u.
+652	U = (I + L)<super>−1</super> diag(β) V i W = (I + L)<super>−1</super> diag(βγ) K; obe dijagonale su skale kolona u epilogu.
+653	E = U − W Sᵀ, O = γ ⊙ (Q Sᵀ) + (donji deo (γQ)(K/γ)ᵀ) E.
+654	S ← γ<sub>C</sub> S + (diag(γ<sub>C</sub>/γ) E)ᵀ K, akumulirano u FP32 u redovima 0–127 oba akumulatora MX1 za ceo niz.
+655	MX1 drži stanje i invertuje (I + L) dela c + 2 u svojim slobodnim pločicama (acc4, acc5) dok MX0 računa U, W, E i O dela c i K Kᵀ dela c + 2. Jezgro sabira 64 log-kapije; VPU pravi γ tabele. Petnaest semafora nosi signale „spremno“ i „slobodno“ između nizova; baferi koji prelaze između nizova su dvostruki. Generator spaja dva toka naloga tako da nijedan red ne blokira jezgro.
+656	Raspored
+657	Tokeni
+658	Taktovi
+659	Taktova po tokenu
+660	Faktor prema 8·d<sub>k</sub>·d<sub>v</sub> FLOP
+661	Greška izlaza
+662	Greška stanja
+663	samo ISA 0.3 (dva akumulatora)
+664	Jedna glava na jednom polju, BF16 operandi sa vremenom iz 0.3.1 (dva prolaza; brojevi za 0.3.2 u dodatku B.1), FP32 akumulacija, izmereno u xcrysim-u. Faktor je taktova po tokenu × 16.384 FLOP po taktu (dva niza, vrh FP8) / 131.072 rekurentnih FLOP po tokenu i glavi; model agenata je pretpostavljao 10. Greške su relativne prema najvećoj vrednosti float64 rekurencije.
+665	Preciznost operanada (NumPy model istog postupka, 256 tokena)
+666	Greška izlaza
+667	Greška stanja
+668	FP8 E4M3 bez skaliranja (sa skalom po tenzoru: oko 10 %, B.6)
+669	<b>Rezultat.</b> Glava od 512 tokena traje {n0(pfp['cycles'])} taktova, {pfp['per_token']:.0f} po tokenu, prema {gd[(16, 128)][0] / 16:.0f} po tokenu token po token na STU-u (W = 128, 16 tokena po instrukciji): {gd[(16, 128)][0] / 16 / pfp['per_token']:.1f}× brže, a STU ostaje slobodan za dekodiranje. Oba niza su zauzeta oko pola vremena; ostatak je kašnjenje lanca kvadriranja. Dve inverzije isprepletane na MX1 (dve pločice više) trebalo bi da dovedu blizu 45 taktova po tokenu; to je sledeći korak kompajlera.
+670	<b>Ograničenja.</b> Ulazi su u SRAM-u polja; učitavanje K, V, Q i kapija iz LPDDR5X (3 × 16 KB po delu) preklapa se sa računanjem u pravom kernelu, ali ovde nije modelovano. Jedna glava po polju; Qwen3-Next ima 32 glave vrednosti po sloju, pa 24 polja rade u dva kruga.
+671	Dnevnik promena
+672	Promena
+673	Nacrt
+674	Gde
+675	VQRES i rezidualni režim MX.ST: FP8 niski deo 16-bitne vrednosti; 16-bitni blok težina se učitava dvaput
+676	Budžet čipa sa ruterima i memorijom akumulatora; grupisanje prefill-a; GQA sa K/V iz LPDDR-a; model banaka u simulatoru
+677	GDN glava podeljena na dva polja; deljena inverzija preko NOC.MCAST (sloj −15 %); D-011
+678	Raspored banaka za GDN prefill (0.3.4) i za attention, GQA i pola glave (0.3.5)
+679	Krediti za prijemne slotove deljene inverzije
+680	FP4 × FP4 dvostrukom brzinom FP8 (mx_fp4_x2)
+681	Prilagodljivo ograničenje prefill-a (D-012); faktor rekurentnog prefill-a 8,75; FP4 × 2 u modelu agenata; tabela varijanti
+682	Testovi: 13 novih (ukupno 77)
+683	Promena
+684	Gde
+685	32 semafora po polju; csrr / csrw
+686	Veze NoC-a i portovi kontrolera 192 bajta po taktu (odluka D-009)
+687	Simulirani izuzeci, watchdog, oporavak, DMA prozori, veze između čipova; model zagušenja NoC / LPDDR5X
+688	Prefill: dve isprepletane inverzije na MX1, raspored vođen profilom
+689	Ceo GDN sloj iz LPDDR5X, 32 glave na 24 polja
+690	Prefill attention-a, ceo sloj Qwen3-Next, raspodela banaka, MLIR spuštanje
+691	Površine iz sinteze (Yosys, ASAP7)
+692	Bez BF16 u ćeliji niza; 16-bitni operandi kao FP8 hi/lo u tri prolaza (odluka D-010)
+693	RTL MX niza (PE, port za pražnjenje, pločice akumulatora), kosimuliran
+694	Testovi: 17 novih (ukupno 64)
+695	Promena
+696	Gde
+697	Odluke 1–3 donete: širina STU-a 128, particije sa DMA prozorima, kontroler CVA6; podrazumevano W = 128 u simulatoru
+698	Pločice akumulatora acc0–acc7 (64 reda) sa blokadom po redovima
+699	MX.MMZ: množi i prepiši (op 7)
+700	Trougaona maska u MX epilogu (MX.CFG bitovi 17:16)
+701	BF16 i FP16 operandi u nizovima upola brzine FP8
+702	Prefill Gated DeltaNet-a po delovima generisan, simuliran i proveren (stavka 18)
+703	Model: izmeren faktor rekurentnog prefill-a za K1
+704	Testovi: 7 novih (ukupno 47)
+705	Stavka
+706	Promena
+707	Gde
+708	Stavke 1–25 odnose se na listu pregleda od 10. decembra 2026. Nacrt 0.3 je u github.com/urosn/cryodyne-arch od pull request-a 1; nacrt 0.3.1 je došao sa pull request-om 2, nacrt 0.3.2 sa pull request-ovima 3 do 5, nacrti 0.3.3 do 0.3.5 sa pull request-ovima 6, 7 i 9.
+709	STU.GDN (spojen, jedan prolaz, asinhron); širina W = 128 (odluka 1)
+710	Protočni MX.MM, zaseban red i port za pražnjenje, tabela stanja akumulatora, primer sa dva akumulatora
+711	VPU sa 64 trake, VCMPLT/VCMPEQ/VSEL/VREDARGMAX/VTOPK/VSETVL; softmax u MX epilogu, MX.RSCALE
+712	Model: STU iz simulatora, FP4 brzinom FP8, K1 putanja za D-48, stanje iz LPDDR5X
+713	Redosled između polja, čipova i memorijskih kontrolera (release/acquire)
+714	Ograničeno ponašanje trka u hardveru
+715	Lista izuzetaka; precizni naspram nepreciznih; zaustavljanje reda i oporavak
+716	Watchdog po polju i po kernelu; reset polja
+717	Zaštita memorije: particije sa DMA prozorima (odluka 2)
+718	Topologija NoC-a, rutiranje, virtuelne mreže; memorijski kontroleri i heširanje adresa
+719	Semantika BAR: generacije, ponovna upotreba, više maski, particije
+720	Mapa registara BAR0
+721	Reset, pokretanje i inicijalizacija; stanje polja posle reseta
+722	Upravljanje: kontroler CVA6 (odluka 3)
+723	SRAM instrukcija od 64 KB po polju
+724	Debug modul, brojači, trag naloga
+725	NaN, beskonačnost, subnormalni brojevi, zastavice; skale po kanalu i po tokenu
+726	Prefill rekurentnih slojeva po delovima: specificiran u 0.3, simuliran i izmeren u 0.3.1
+727	Dodatak A
+728	Parametar NTILES (24 ili 32), maske do 32 bita, mreža 6 × 4 ili 8 × 4
+729	scale_off 24 bita sa znakom i gustim tabelama skala; broj kod GATHER-a n = rows × cols
+730	Adresiranje i semafori između čipova
+731	SerDes IP za Samsung 14 nm: otvoreno, traži ponudu DSP-a
+732	Površina SerDes-a pored LPDDR5X: otvoreno, traži floorplan i sintezu
+733	Neravnoteža eksperata modelovana; 0,9 potvrđeno kao konzervativno za Duo
+734	Kompajler započet: isa/xcc generator GEMM-a, oba niza, do 24 polja
+735	Simulator: tačno otkrivanje trka za blokove sa korakom; buđenje pri oslobađanju resursa (ispravka greške)
+736	Merenja nacrta 0.3.2
+737	Svaki broj u ovom dodatku dolazi iz isa/pdf/results_v032.py: xcrysim pokretanja generisanih programa, kosimulacija RTL-a u Icarus Verilog-u, Yosys sinteza na ASAP7 i NumPy model preciznosti. Vreme uključuje odluku D-010: BF16 i FP16 operandi idu kroz niz u tri FP8 prolaza (odeljak B.6).
+738	B.1 Rekurentni prefill, jedna glava
+739	Tokeni

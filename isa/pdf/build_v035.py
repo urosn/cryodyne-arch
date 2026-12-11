@@ -285,7 +285,7 @@ def build(out):
                    (f"{at02['cycles'] / at03['cycles']:.1f}×", "faster decode attention\nstep, ex. 9.2"),
                    (f"{R32['noc'][-1]['all24'] / 1213 * 100:.0f} %", f"of LPDDR5X bandwidth reaches\nthe tiles ({R32['noc'][1]['all24'] / 1213 * 100:.0f} % in 0.3.1), B.4")], accent=(0,), size=27),
           Spacer(1, 20 * mm)]
-    meta = [["Document", "Draft 0.3.5 · 11 December 2026 · supersedes drafts 0.3.4 to 0.3 of 10–11 December 2026 of 10–11 December 2026 and draft 0.2 of 9 December 2026"],
+    meta = [["Document", "Draft 0.3.5 · 11 December 2026 · supersedes drafts 0.3.4 to 0.3 of 10–11 December 2026 and draft 0.2 of 9 December 2026"],
             ["Chip", "K1-22rD-48 (D-48): K1 family, 22 nm, revision D, 48 systolic arrays in 24 tiles. "
                      "The tile count is now a parameter NTILES; the 14 nm variant uses 32 tiles."],
             ["Source of truth", "isa/xcry.yaml (version 0.3.5) in github.com/urosn/cryodyne-arch"],
@@ -547,10 +547,10 @@ def build(out):
     s.append(tbl([["Instruction", "Queue", "Operands", "Pseudocode and timing"],
                   ["MXn.CFG", "drain", "x (rs1), f (rs2)", "epilogue = {act x[1:0], bias x[2] td x[5:3], scale x[6] f[rs2], 0.3: rowop x[8:7] "
                    "(0 none, 1 OSM, 2 NORM, 3 ROWSCALE), stat td x[11:9], column scale x[12] td x[15:13], 0.3.1: mask x[17:16]}"],
-                  ["MXn.LDW", "compute", "td_w (rs1)", "shadow = dequant(td_w), zero-padded to 64×64; 64 cycles on the weight port"],
+                  ["MXn.LDW", "compute", "td_w (rs1)", "shadow = dequant(td_w), zero-padded to 64×64 (FP4: up to 128×64, two weights per cell, 0.3.5); 64 cycles on the weight port"],
                   ["MXn.SWAP", "compute", "—", "active ↔ shadow after the last LDW; 0.3: the swap travels with the activation wavefront, "
                    "so it waits only until the previous MX.MM has entered (M cycles), not until it ends"],
-                  ["MXn.MM", "compute", "acc (rs2), td_a (rs1)", "acc[0:M] += dequant(A) @ active (M ≤ 256, K ≤ 64); 0.3: holds the input M "
+                  ["MXn.MM", "compute", "acc (rs2), td_a (rs1)", "acc[0:M] += dequant(A) @ active (M ≤ 256, K ≤ 64; 0.3.5: K ≤ 128 when both operands are FP4); 0.3: holds the input M "
                    "cycles, result after M + 127"],
                   ["MXn.ZERO", "compute", "acc (rs2)", "acc = 0; ordered behind earlier stores of that accumulator"],
                   ["MXn.ST", "drain", "td_dst (rs1), acc (rs2)", "Y = acc·scale·colscale + bias; row op; act; convert; M cycles on the drain port "
@@ -719,7 +719,7 @@ def build(out):
             ["0x02", "RANGE", "descriptor span outside any region, core access outside local SRAM", "precise (core) / imprecise (unit)", "order not started"],
             ["0x03", "PROT", "span outside the tile's DMA windows, semaphore or barrier outside the partition", "imprecise", "order not started"],
             ["0x04", "ALIGN", "FP4 block with odd columns, VQUANT not on a 16-element boundary, vl not a multiple of 16", "precise / imprecise", "order not started"],
-            ["0x05", "SHAPE", "MX.MM M > 256 or K > 64, LDW > 64 × 64, GATHER count × rows ≠ dst.rows", "imprecise", "order not started"],
+            ["0x05", "SHAPE", "MX.MM M > 256 or K > 64 (128 for FP4 × FP4), LDW > 64 × 64 (128 × 64 for FP4), GATHER count × rows ≠ dst.rows", "imprecise", "order not started"],
             ["0x06", "ECC_UE", "uncorrectable error in SRAM, accumulator or LPDDR5X", "imprecise", "tile halts; controller and host told"],
             ["0x07", "SEM_OVF", "semaphore incremented above 255", "imprecise", "semaphore saturates, queue halts"],
             ["0x08", "WDOG", "any wait longer than xcry_wdog", "precise (core)", "core trap; queues keep their state"],

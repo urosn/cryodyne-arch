@@ -1,0 +1,130 @@
+230	0.3: v[rd][i] = 1.0 ako je tačno, inače 0.0
+231	elementi x … x+vl−1 bloka; 128 bajtova po taktu
+232	preko vl traka, fiksan redosled stabla
+233	0.3: indeks prvog maksimuma preko vl traka
+234	0.3: spaja (v[rs1][i], x[rs2]+i) u sortiranih top-16 u v[rd] (vrednosti) i v[rd+1] (indeksi); 4 takta
+235	svakih 16 traka → jedan NVFP4 blok sa FP8 skalom
+236	Ruter top-10 preko 512 eksperata traži 8 VLD + 8 VTOPK, oko 50 taktova po tokenu; test test_vtopk_router_top10_of_512 ga proverava prema NumPy-ju. Propusnost VPU-a sada je 128 FLOP po taktu po polju, 2,8 TFLOPS FP32 po čipu, odnos 128:1 prema nizovima umesto 512:1.
+237	6.5 Jedinica stanja
+238	Instrukcija
+239	Format
+240	Operandi
+241	Pseudokod
+242	0.3: S = td[n], K, V, Q = td[n+1..n+3] (T × d), O = td[n+4]; g = td[rs2] (T × 2: alpha, beta). Za t &lt; T: S = αS; u = S k; S += β (v − u) kᵀ; o = S q. Jedan prolaz kroz redove S; S se čita i piše jednom.
+243	zadržano za Mamba-2 i za testove
+244	<b>Zašto radi jedan prolaz.</b> Red i novog stanja zavisi samo od reda i starog stanja: u<sub>i</sub> = S<sub>i</sub>·k, S'<sub>i</sub> = α S<sub>i</sub> + β (v<sub>i</sub> − α u<sub>i</sub>) kᵀ, o<sub>i</sub> = S'<sub>i</sub>·q. STU dovodi redove iz SRAM-a, primeni svih T tokena na red dok je u jedinici i vrati ga. Skaliranje α čuva se kao tekući faktor reda i primenjuje jednom pri upisu, pa token košta 3 množenja-sabiranja po elementu stanja (S·k, S·q, ažuriranje ranga 1) umesto 4, a stanje prelazi port SRAM-a jednom po instrukciji, ne dvaput po tokenu. Širina STU-a W je broj FP32 traka za množenje-sabiranje po polju (odluka 1: W = 128); vreme po instrukciji = T · ⌈3·d<sub>k</sub>·d<sub>v</sub> / W⌉ + 16 taktova.
+245	Tokena T po instrukciji
+246	W (MAC trake)
+247	Niz iz nacrta 0.2 (LD, SCALE, DELTA, QRY, ST)
+248	Nacrt 0.3 STU.GDN
+249	Ubrzanje
+250	{n0(a)} takt. ({n0(round(a / t))} po tokenu)
+251	{n0(b)} takt. ({n0(round(b / t))} po tokenu)
+252	Izmereno u xcrysim-u, glava 128 × 128, FP16 stanje. Isti broj množača na obe strane, pa dobitak nije više hardvera: to su uklonjeni prolazi učitavanja i upisa (dekodiranje, T = 1: 2×) i četvrto množenje (T = 16: 1,4×). T = 4 je korak dekodiranja sa tri spekulativna tokena (MTP), slučaj koji koristi model agenata.
+253	Instrukcija
+254	Operandi
+255	Pseudokod
+256	P(sem): čekaj dok je sem = 0, zatim umanji; važi watchdog
+257	V(sem) na polju x[rs1][4:0] čipa x[rs1][7:5] ako je x[rs1][8] = 1, inače na ovom čipu; 0.3: oslobađanje svih završenih naloga i upisa jezgra (odeljak 7)
+258	barijera preko polja iz maske x[rs1]; semantika u odeljku 7
+259	čekaj dok svaki red polja ne bude prazan i svaki nalog završen
+260	6.7 Mreža na čipu (asinhrono, red DMA)
+261	Instrukcija
+262	Operandi
+263	Pseudokod
+264	P(w); kopija u drugo polje (ovog ili drugog čipa, sa adrese iz td_dst); V(s) na odredišnom polju
+265	P(w); kopija na istu lokalnu adresu u svako polje iz xcry_mcast (ovaj čip); V(s) na svakom
+266	Memorijski model
+267	Softver vidi jedan 40-bitni adresni prostor. Nacrt 0.3 dodaje prozore za polja i LPDDR5X drugih čipova (odeljak 10). Polja nemaju keš podataka, pa nema problema koherentnosti; redosled određuju semafori, barijere i ograde.
+268	Oblast
+269	Adrese
+270	Veličina
+271	Pristupa
+272	Lokalni SRAM
+273	jezgro (load/store) i sve jedinice polja
+274	Polja ovog čipa
+275	Polja drugih čipova
+276	DMA, NOC.SEND preko veze između čipova
+277	Lokalni LPDDR5X
+278	samo DMA
+279	LPDDR5X drugih čipova
+280	samo DMA, preko veze između čipova
+281	Memorija instrukcija
+282	nije u prostoru podataka
+283	64 KB po polju
+284	učitava je KERNEL_LAUNCH (odeljak 9)
+285	Slika 9.
+286	Adresni prostor u nacrtu 0.3: jezgro doseže samo lokalni SRAM; sve ostalo ide preko DMA.
+287	<b>Banke SRAM-a.</b> 32 banke od 80 KB, prepletene na 64 bajta. Kompajler raspoređuje banke (odluka 8 nacrta 0.2: oko 0,97 iskorišćenja polja sa raspodelom i dvostrukim baferima, 0,52–0,74 bez njih).
+288	7.1 Pravila redosleda
+289	Nacrt 0.2 je uređivao naloge unutar jednog polja. Nacrt 0.3 dodaje šta se dešava između polja, čipova i memorijskih kontrolera. Model je release/acquire na semaforima, ista ideja kao RISC-V RVWMO sa ogradama, ali su semafori jedini objekti sinhronizacije:
+290	Nalozi jednog reda počinju redom izdavanja. Unutar niza, tabela stanja akumulatora čuva redosled programa između reda računanja i reda pražnjenja (odeljak 2).
+291	Nalog čita ulaze kada počne i piše izlaze pre nego što završi. <b>Nalog je završen tek kada su svi njegovi upisi izvršeni</b>: potvrdio ih je lokalni SRAM, odredišno polje ili LPDDR5X kontroler koji poseduje adresu (upise bez čekanja potvrđuje kontroler, ne DRAM čip). Tek tada uvećava s.
+292	<b>Release.</b> Uvećanje semafora (V iz naloga, SEM.SIGNAL, SEM.SIGNAL.R) oslobađa svaki upis svakog naloga istog polja koji je završen pre njega i svaki upis jezgra pre njega u redosledu programa.
+293	<b>Acquire.</b> Uzimanje semafora (P iz naloga, SEM.WAIT) pribavlja: sve što je oslobodio odgovarajući V vidljivo je nalogu ili instrukciji koja ga je uzela, u bilo kom polju i bilo kojoj oblasti memorije, uključujući LPDDR5X koji je pisalo drugo polje.
+294	Nalozi različitih redova nisu uređeni osim preko semafora. Dva naloga bez semafora između njih mogu se završiti bilo kojim redom, čak i ako pišu isti LPDDR5X kanal.
+295	Sinhrona instrukcija jezgra vidi upise svakog naloga završenog pre nje.
+296	FENCE.ACC čeka dok se svaki nalog polja ne završi; to je release za SEM.SIGNAL.R posle nje.
+297	NoC upisi u drugo polje postaju tamo vidljivi kada se uveća ciljni semafor (pravilo 3 primenjeno na NOC.SEND).
+298	Upisi preko veze između čipova slede ista pravila; njihovo završavanje uključuje potvrdu veze.
+299	<b>Primer: DMA upis u LPDDR koji vidi drugo polje.</b> Polje 3 upisuje blok u LPDDR5X sa DMA.2D s=1, zatim {mn('SEM.WAIT sem1')} i {mn('SEM.SIGNAL.R sem4, t0')} sa t0 = 7. Polje 7 izdaje DMA.2D sa w=4 koji čita istu adresu. Po pravilima 2–4 čita nove podatke, koji god memorijski kontroler ih drži.
+300	7.2 Trke u hardveru
+301	Trka je greška programa: dok je nalog u toku, niko ne sme da piše ono što on čita niti da dira ono što on piše. Hardver ne otkriva trke. Nacrt 0.3 ograničava šta trka može da uradi, da bi RTL i verifikacija mogli to da testiraju:
+302	Pogrešnu vrednost mogu imati samo bajtovi koje obe strane diraju. Svaki takt od 64 bajta upisuje se atomski, pa čitanje u trci vidi, po taktu, staru ili novu vrednost; nikad mešavinu unutar takta, nikad drugu adresu.
+303	Trka nikad ne kvari registre, deskriptore, semafore, redove ni stanje drugog polja, i nikad ne zaglavljuje jedinicu.
+304	ECC se računa nad onim što je upisano, pa trka ne izaziva ECC greške.
+305	FPGA prototip može imati opcioni detektor trka napravljen po istim pravilima kao detektor u simulatoru; proizvodni čip ga nema.
+306	7.3 Semantika barijere (BAR)
+307	Barijeru imenuje njena maska. Polje koje izvrši BAR sa maskom m čeka dok svako polje iz m ne izvrši BAR sa istim m u istoj generaciji; tada sva nastavljaju i generacija m se pomera.
+308	Barijere se ponovo koriste: brzo polje može ući u generaciju g+1 maske m dok spora polja još izlaze iz generacije g; brojač generacija ih razdvaja (simulator to modeluje i test to proverava).
+309	Različite maske su nezavisne barijere. Jedinica barijera prati najmanje 8 aktivnih maski po particiji; deveta čeka slobodno mesto. Polja u dve maske koje se preklapaju moraju do njih stići istim redom u svakom programu; inače watchdog hvata zaglavljivanje.
+310	Maska mora sadržati polje koje izvršava i samo polja njegove particije; inače BAR izaziva ILLEGAL.
+311	BAR je pun release i acquire za sva polja iz maske (kao SEM.SIGNAL.R + SEM.WAIT prema svakom članu).
+312	BAR ne prelazi čipove. Barijere na nivou čipova koriste semafore preko veze između čipova ili kontroler.
+313	7.4 NoC i memorijski kontroleri
+314	Stavka
+315	Specifikacija
+316	Topologija
+317	2D mreža, 6 × 4 za 24 polja, 8 × 4 za 32 polja; jedan ruter po polju; kontroleri, PCIe i veze između čipova na ivicama
+318	Rutiranje
+319	XY po dimenzijama, determinističko, bez zaglavljivanja na mreži
+320	Virtuelni kanali
+321	tri virtuelne mreže: zahtevi, odgovori, upravljanje (semafori, barijera, prekidi). Zahtevi nikad ne mogu blokirati odgovore i upravljanje, čime nestaje zaglavljivanje protokola
+322	Širina veze
+323	0.3.2 (D-009): 192 bajta po taktu u svakom smeru, isto i port svakog memorijskog kontrolera (bilo 64: do polja je stizalo samo oko 41 % propusnog opsega LPDDR5X, dodatak B.4); kašnjenje skoka 4 takta
+324	interfejs od 1.024 bita = 64 × 16-bitna kanala, grupisana u 8 kontrolera od 128 bita, 4 na severnoj i 4 na južnoj ivici
+325	Preplitanje adresa
+326	fizička LPDDR adresa heširana preko 8 kontrolera u zrnima od 256 bajtova: kontroler = a[10:8] XOR a[13:11] XOR a[16:14]; DMA u nizu se ravnomerno raspoređuje
+327	Udeo po polju
+328	oko 50 bajtova po taktu u proseku (vrednost iz simulatora); bez rezervacije po polju
+329	Redosled u NoC-u
+330	nema ga između paketa različitih naloga; paketi jednog naloga mogu stići bilo kojim redom (pravilo 5)
+331	Kvalitet usluge
+332	dva prioriteta po virtuelnoj mreži, kontroler ih bira po redu (dekodiranje ispred prefill-a)
+333	7.5 Straničeni KV keš i ECC
+334	KV keš u stranicama od 16 tokena, sakuplja ga DMA.GATHER preko tabele stranica u lokalnom SRAM-u (slika 10). SRAM i LPDDR5X imaju SECDED ECC; neispravljiva greška izaziva ECC_UE (odeljak 8).
+335	Slika 10.
+336	Straničeni KV keš: tabela pomeraja vodi DMA.GATHER do rasutih stranica.
+337	7.6 Zaštita memorije
+338	Nacrt 0.2 nije imao zaštitu: svaki DMA je mogao da dosegne svih 64 GB. Po odluci 2 (odeljak 13) čip ima <b>particije sa DMA prozorima</b>. Kontroler dodeljuje svako polje particiji (xcry_part) i učitava do 8 prozora (baza, granica, čitanje/pisanje) po polju. Svaki DMA, NOC nalog i nalog udaljenog semafora proverava se pri izdavanju prema prozorima, preko raspona deskriptora koji jedinica ionako računa; promašaj izaziva PROT. Polja u različitim particijama ne mogu javljati semafore jedna drugima niti ulaziti u tuđe barijere. Nema tabele stranica, pa kašnjenje ostaje fiksno.
+339	Izuzeci, watchdog i oporavak
+340	Nacrt 0.2 je ostavio otvorenim precizne naspram nepreciznih izuzetaka. Nacrt 0.3 odlučuje: <b>sinhrone instrukcije izazivaju precizne izuzetke; asinhroni nalozi neprecizne, označene PC-jem izdavanja</b>. Tako rade GPU-ovi, a košta jedan PC registar po mestu u redu.
+341	Kod
+342	Ime
+343	Izaziva ga
+344	Vrsta
+345	Posledica
+346	rezervisano kodiranje, indeks td van opsega, STU.GDN n > 3, loša maska BAR
+347	standardni izuzetak nedozvoljene instrukcije
+348	raspon deskriptora van svake oblasti, pristup jezgra van lokalnog SRAM-a
+349	nalog nije počeo
+350	raspon van DMA prozora polja, semafor ili barijera van particije
+351	nalog nije počeo
+352	FP4 blok sa neparnim brojem kolona, VQUANT van granice od 16 elemenata, vl nije umnožak od 16
+353	nalog nije počeo
+354	MX.MM M > 256 ili K > 64 (128 za FP4 × FP4), LDW > 64 × 64 (128 × 64 za FP4), broj kod GATHER × redovi ≠ dst.rows
+355	nalog nije počeo
+356	neispravljiva greška u SRAM-u, akumulatoru ili LPDDR5X
+357	polje staje; javlja se kontroleru i domaćinu
+358	semafor uvećan iznad 255
+359	semafor se zasićuje, red staje
