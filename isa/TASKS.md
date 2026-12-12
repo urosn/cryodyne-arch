@@ -140,6 +140,7 @@ Tenstorrent-style chip link (Ethernet PHY + MAC on the chip, light own header, n
 
 ## New from the TCO per agent study (12 December 2026)
 82. **Done:** CAPEX, OPEX and 3-year TCO per agent, TTFT, tok/s, tok/J and mJ per token for K1 14 nm (D-48 Duo, D-64 Duo, D-64 Quad, C2, C5) vs the 2029 GPU (600 W, Max-Q 300 W), FuriosaAI RNGD and Positron Asimov, hybrid (Qwen3-Next) vs pure transformer: step2/agent_tco.py, docs/agent_tco/ PDF. Hybrid: K1 0.99–1.41× cheaper per agent than a 16,500 USD GPU (C5 1.32–1.35×); at a 9,000 USD GPU K1 Duo loses (0.68–0.90×). The hybrid makes agents 2–5× cheaper on every device; STU.GDN gives little relative gain in the model because the GPU runs the same chunked GDN.
+84. **Done 0.4.0:** version policy P-009 steps 1–3: CSRs xcry_isa (0x7CC) and xcry_tprof (0x7CD), read-only; tile profile T1 as `tile_profile` in xcry.yaml, checked against xcrysim; every unassigned word in custom-0..3 is ILLEGAL in the decoder and in xcrysim (new `.insn` directive); reference regenerated; tests/test_v040.py. Open before 1.0: reserved-field policy (non-zero bits in fields an instruction does not use), the same check in the RTL decoder, PDF 0.4.
 83. **Measure GDN prefill on a real GPU.** Run Qwen3-Next prefill on an RTX PRO 6000 (vLLM / FLA chunked kernel), take the recurrent prefill time per token and compare with the K1 factor 10.07 + 966 / T (the GPU now uses 10 in swarm_sim). Decides whether STU.GDN gives a speed edge (~1.5 h + GPU time, can share the run with 32).
 
 ## Time estimates for the open items (11 December 2026)

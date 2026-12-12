@@ -114,3 +114,32 @@ def check_unique(table):
     if bad:
         raise ValueError(f"klasa sa vise formata: {bad}")
     return True
+
+
+# ---------------------------------------------------------------- 0.4 (P-009)
+def isa_csr_value(y):
+    """xcry_isa: [7:0] sporedna verzija, [15:8] glavna, [31:16] bitovi prosirenja iz odeljka extensions."""
+    major, minor = (int(v) for v in str(y["version"]).split(".")[:2])
+    ext = 0
+    for name, e in (y.get("extensions") or {}).items():
+        ext |= 1 << int(e["bit"])
+    if ext >> 16:
+        raise ValueError("bit prosirenja izvan [15:0]")
+    return (minor & 0xFF) | (major & 0xFF) << 8 | ext << 16
+
+
+def tprof_value(y, name="T1"):
+    """xcry_tprof: oznaka profila polja."""
+    return int(y["tile_profile"][name]["id"])
+
+
+def custom_opcodes(y):
+    return {v: k for k, v in y["opcodes"].items()}
+
+
+def is_assigned(word, table):
+    try:
+        decode(word, table)
+        return True
+    except ValueError:
+        return False

@@ -1,4 +1,4 @@
-# Q-023 — Granica između AOT i JIT prevođenja za K1 (otvoreno pitanje, 12. dec 2026)
+# Q-025 — Granica između AOT i JIT prevođenja za K1 (otvoreno pitanje, 12. dec 2026)
 
 Status: **otvoreno pitanje sa predlogom pravca, nije odluka.** Tiče se kompajlera `xcc` (stavka 31,
 faze 31a–31i u `TASKS.md`) i formata u kome se model isporučuje kupcu. Tvrdnje o drugim firmama
@@ -180,7 +180,7 @@ JIT deo služi za prenos na novu reviziju, ne za stalno preraspoređivanje.
 3. **Promena ISA polja.** Ako nova revizija promeni samo polje (nova instrukcija, nov oblik niza), tela
    jezgara iz AOT dela ne važe. Ovo uređuje politika verzija (P-009): u okviru jedne glavne verzije
    i jednog profila polja tela jezgara važe; za nov profil polja prevode se iz posrednog oblika. Tada posredni oblik mora da sadrži i jezgra na nivou MLIR-a (linalg),
-   a ne samo prevedena tela. To pitanje vezuje Q-023 za politiku verzija Xcry ISA.
+   a ne samo prevedena tela. To pitanje vezuje Q-025 za politiku verzija Xcry ISA.
 4. **Otklanjanje grešaka i reproduktivnost:** kod generisan na uređaju teže je reprodukovati. Drajver mora
    da zapisuje tačnu verziju i ulaze prevođenja, da bi podrška mogla da ponovi isti rezultat
    (važno i za kasniju sertifikaciju orbitalne linije).

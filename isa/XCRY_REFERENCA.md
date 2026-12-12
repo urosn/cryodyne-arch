@@ -1,4 +1,4 @@
-# Xcry 0.3.9 — referenca instrukcija
+# Xcry 0.4.0 — referenca instrukcija
 
 Generisano iz `isa/xcry.yaml` (2026-12-12). Ne menjati rucno.
 
@@ -120,6 +120,66 @@ Ukupno: **58 instrukcija** (15 asinhronih, 43 sinhronih). Sistolicki nalozi post
 | --- | --- | --- | --- | --- | --- |
 | `NOC.SEND` | A | 0 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); kopija src -> dst u drugom polju (adresa iz td_dst); po prijemu sem s += 1 na CILJNOM polju` |
 | `NOC.MCAST` | A | 1 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); za svako polje t iz CSR xcry_mcast: kopija src -> lokalna adresa td_dst.base u polju t; sem s += 1 na svakom` |
+
+## Kontrolni registri (CSR)
+
+| CSR | Adresa | Opis |
+| --- | --- | --- |
+| `xcry_tileid` | 0x7C0 | 0.3: [4:0] tile, [7:5] chip, [15:8] NTILES; read-only |
+| `xcry_fcsr` | 0x7C1 | zaokruzivanje (RNE) i zasicenje |
+| `xcry_status` | 0x7C2 | zauzetost jedinica, zastavice gresaka |
+| `xcry_ecc` | 0x7C3 | broj ECC gresaka, adresa poslednje |
+| `xcry_pwr` | 0x7C4 | gasenje takta jedinica, nivo napajanja |
+| `xcry_trap` | 0x7C5 | uzrok poslednjeg izuzetka jedinice |
+| `xcry_mcast` | 0x7C6 | maska polja za NOC.MCAST (NTILES bits) |
+| `xcry_wdog` | 0x7C7 | 0.3: watchdog limit in 1024-cycle units for any wait (SEM.WAIT, BAR, FENCE.ACC, queue head on w); 0 = off |
+| `xcry_part` | 0x7C8 | 0.3: partition id (read-only for the tile; written by the chip controller) |
+| `xcry_epc` | 0x7C9 | 0.3: issue PC of the order that raised the last unit exception |
+| `xcry_netdst` | 0x7CA | 0.3.9 (D-018): DMA.NET target, [15:0] node, [20:16] tile; read at issue |
+| `xcry_node` | 0x7CB | 0.3.9 (D-018): this chip's node id in the K1-link network; read-only for the tile |
+| `xcry_isa` | 0x7CC | 0.4 (P-009): [7:0] sporedna verzija, [15:8] glavna verzija, [31:16] bitovi opcionih prosirenja (odeljak extensions); samo za citanje |
+| `xcry_tprof` | 0x7CD | 0.4 (P-009): oznaka profila polja (odeljak tile_profile, T1 = 1); samo za citanje |
+| `xcry_cyc` | 0x7D0 | brojac ciklusa |
+| `xcry_mxbusy` | 0x7D1 | ciklusi u kojima niz racuna |
+| `xcry_dmabytes` | 0x7D2 | preneti bajtovi |
+| `xcry_hpm3` | 0x7D3 | 0.3: MX1 busy cycles |
+| `xcry_hpm4` | 0x7D4 | 0.3: STU busy cycles |
+| `xcry_hpm5` | 0x7D5 | 0.3: VPU busy cycles |
+| `xcry_hpm6` | 0x7D6 | 0.3: core cycles stalled on a semaphore, BAR or full queue |
+| `xcry_hpm7` | 0x7D7 | 0.3.7: cycles a unit waits for an SRAM bank, summed over units (port-cycles) |
+
+## Verzija i profil polja (P-009)
+
+`xcry_isa` = 0x00000004 (glavna.sporedna = 0.4); nedodeljene reci u custom-0..3 izazivaju ILLEGAL. Politika: `isa/XCRY_VERZIJE.md`.
+
+### Profil T1 (`xcry_tprof` = 1)
+
+| Parametar | Vrednost |
+| --- | --- |
+| chips | K1-22rD (D-48, D-64) |
+| core | RV32IMF |
+| mx_arrays | 2 |
+| mx_rows | 64 |
+| mx_cols | 64 |
+| mx_weight_rows | 128 |
+| acc_per_array | 2 |
+| acc_rows | 256 |
+| acc_cols | 64 |
+| sram_bytes | 2621440 |
+| sram_banks | 32 |
+| sram_bank_bytes | 81920 |
+| sram_interleave | 64 |
+| xregs | 32 |
+| fregs | 32 |
+| vregs | 32 |
+| vreg_elems | 64 |
+| td_regs | 8 |
+| semaphores | 32 |
+| semaphores_w | 16 |
+
+### Opciona prosirenja
+
+Nema (do Xcry 1.0).
 
 ## Vremenski model simulatora (procena)
 

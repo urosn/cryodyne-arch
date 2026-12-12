@@ -19,7 +19,7 @@ Predložena početna konfiguracija (*procena*, za proveru):
 | Kandidat za jezgro | XiangShan Kunminghu (otvoreni kod, MulanPSL-2.0) | alternative: SiFive P870, Tenstorrent Ascalon, Andes; vidi tačku 6 |
 | Keš (cache) | L2 po jezgru + zajednički L3 4–8 MB | |
 | Memorija domaćina | deo LPDDR5X samog čipa, 8–16 GB | bez posebne memorije za domaćina |
-| Mreža | IP saobraćaj kroz postojeći Ethernet okvir K1-link (D-018) | otvoreno pitanje Q-022 |
+| Mreža | IP saobraćaj kroz postojeći Ethernet okvir K1-link (D-018) | otvoreno pitanje Q-024 |
 | Pokretanje (boot) | OpenSBI + UEFI, prema RISC-V serverskim specifikacijama | isto što ima SpacemiT V100 |
 | Upravljanje (management) | postojeće jezgro CVA6 ostaje kao upravljač čipa i koren poverenja | razdvojeno od Linux domaćina |
 

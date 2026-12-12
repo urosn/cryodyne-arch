@@ -211,16 +211,20 @@ menja broj agenata (`SWARM_LEVERS.md`), pa dobitak nije u protoku. Detalji: `ste
 
 **P-009 · 12. dec 2026 · Politika verzija Xcry ISA i profila polja (predlog, nije zamrznuto)**
 Verzioniše se dvoje: ISA (instrukcije, numerika, CSR, deskriptori, pravila redosleda) i profil polja (T1 za rev D:
-2 niza 64 × 64, 2,5 MB SRAM u 32 banke, VPU 16 × FP32, td0–td7, 32 semafora, RV32IMF). Xcry 1.0 i T1 se zamrzavaju
+2 niza 64 × 64, 2,5 MB SRAM u 32 banke, v0–v31 po 64 × FP32, td0–td7, 32 semafora, RV32IMF). Xcry 1.0 i T1 se zamrzavaju
 pri zamrzavanju RTL-a prvog čipa (kandidat 0.9 za FPGA/MPW). U okviru 1.x: ništa se ne menja ni uklanja, rezultati su
 bit po bit isti (xcrysim je referenca), nove instrukcije samo kao imenovana proširenja (`Xcry_Z*`), svaka nepoznata
 instrukcija izaziva ILLEGAL, mogućnosti se otkrivaju preko `xcry_isa` (0x7CC) i `xcry_tprof` (0x7CD) i proverava ih
 drajver pri učitavanju. Vreme nije deo ISA: kod ispravan samo zbog vremena nije ispravan. Nov profil polja (T2) nije
-nova ISA, nego ponovno prevođenje tela jezgara iz posrednog oblika (Q-023). `isa/tests` postaje test usklađenosti.
-*Zašto:* bez toga pravilo iz Q-023 („AOT do nivoa polja“) ne važi i kupčevi modeli zastarevaju sa svakom revizijom.
+nova ISA, nego ponovno prevođenje tela jezgara iz posrednog oblika (Q-025). `isa/tests` postaje test usklađenosti.
+*Zašto:* bez toga pravilo iz Q-025 („AOT do nivoa polja“) ne važi i kupčevi modeli zastarevaju sa svakom revizijom.
 Uzor: RISC-V profili, NVIDIA PTX. Detalji: `isa/XCRY_VERZIJE.md`.
+*Urađeno (Xcry 0.4.0):* koraci 1–3 (CSR, `tile_profile`, ILLEGAL za nedodeljene reči), `isa/CHANGES_v0.4.0.md`.
 
 ## Otvorena pitanja
+
+Napomena (12. dec 2026): Q-022 (površina SerDes-a pored LPDDR5X) i Q-023 (neravnoteža eksperata među čipovima)
+vode se u specifikaciji Xcry ISA (`isa/pdf`, od 0.3), pa pitanja upisana ovde 12. decembra nose brojeve Q-024 i Q-025.
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
 Korak 2a pokazuje da od propusnosti zavisi gotovo sve; bez njega se gubi oko 25% brzine.
@@ -357,16 +361,16 @@ LPDDR5X (~75% BOM-a). Quad je u oba procesa bolji od Duo-a. **Pitanje:** da li u
 Quad postaje glavni proizvod? Predlog za pozicioniranje: rojevi agenata koji rade sa alatima
 (najniža granična cena); javni benchmark u scenariju alata.
 
-**Q-022 · Domaćin na čipu (P-008): broj i izbor jezgara, mreža, memorija.** 4, 8 ili 16 jezgara; Kunminghu ili
+**Q-024 · Domaćin na čipu (P-008): broj i izbor jezgara, mreža, memorija.** 4, 8 ili 16 jezgara; Kunminghu ili
 komercijalno jezgro (pravni pregled licence i porekla); da li Ethernet port K1-link nosi i običan IP saobraćaj
 (EtherType) ili treba poseban MAC; PCIe root port za NVMe; da li 8–16 GB za domaćina smanjuje agente
 (`swarm_sim.py`). Odluka zajedno sa Q-008 i Q-021, posle modela površine sa blokom `host`.
 
-**Q-023 · Granica između AOT i JIT prevođenja (12. dec 2026).** Da li model isporučivati kao „debeo paket“ po uzoru
+**Q-025 · Granica između AOT i JIT prevođenja (12. dec 2026).** Da li model isporučivati kao „debeo paket“ po uzoru
 na CUDA (SASS + PTX): potpuno preveden kod za poznate revizije (D-48, D-64…), posredni oblik iz kog drajver pri
 učitavanju prevodi za novu reviziju, i unapred prevedene korpe opterećenja (32/64/128/256 agenata)? Predlog granice:
 AOT do nivoa polja (31a, 31e, 31f, 31i), JIT do nivoa čipa (31b, 31c, 31d, 31g, podela među čipovima).
 *Zašto sada:* polje je isto u D-48 (24 polja) i D-64 (32 polja) rev D, a broj polja i čipova se menja; bez ovoga svaki model mora ponovo
 da se prevodi za svaku reviziju (put Itaniuma i ranog ROCm-a). Primeri koji rade: CUDA PTX, XLA na TPU, Android ART;
 primer koji nije doneo dovoljno: Apple Bitcode. Rizici: vreme prevođenja na domaćinu (P-008), gubitak od nekoliko %
-(izmeriti), promena ISA polja. Obrazloženje sa istorijom VLIW / RISC-V i JIT / AOT: `isa/Q023_AOT_JIT.md`.
+(izmeriti), promena ISA polja. Obrazloženje sa istorijom VLIW / RISC-V i JIT / AOT: `isa/Q025_AOT_JIT.md`.

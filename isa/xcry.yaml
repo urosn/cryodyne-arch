@@ -1,14 +1,16 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.3.9"
+version: "0.4.0"
 date: "2026-12-12"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
   custom-0: 0x0B
   custom-1: 0x2B
   custom-2: 0x5B
-  custom-3: 0x7B    # rezervisano
+  custom-3: 0x7B    # rezervisano za buduca imenovana prosirenja (P-009, pravilo P5)
+# 0.4 (P-009, P6): svaka kombinacija opcode/funct3/kod u custom-0..3 koja nije u tabeli instructions
+# izaziva izuzetak ILLEGAL; nikad ne radi nesto drugo.
 
 # Formati (bitovi 31..0)
 formats:
@@ -150,6 +152,8 @@ csr:
   xcry_part: {addr: 0x7C8, desc: "0.3: partition id (read-only for the tile; written by the chip controller)"}
   xcry_netdst: {addr: 0x7CA, desc: "0.3.9 (D-018): DMA.NET target, [15:0] node, [20:16] tile; read at issue"}
   xcry_node: {addr: 0x7CB, desc: "0.3.9 (D-018): this chip's node id in the K1-link network; read-only for the tile"}
+  xcry_isa: {addr: 0x7CC, desc: "0.4 (P-009): [7:0] sporedna verzija, [15:8] glavna verzija, [31:16] bitovi opcionih prosirenja (odeljak extensions); samo za citanje"}
+  xcry_tprof: {addr: 0x7CD, desc: "0.4 (P-009): oznaka profila polja (odeljak tile_profile, T1 = 1); samo za citanje"}
   xcry_epc: {addr: 0x7C9, desc: "0.3: issue PC of the order that raised the last unit exception"}
   xcry_cyc: {addr: 0x7D0, desc: "brojac ciklusa"}
   xcry_mxbusy: {addr: 0x7D1, desc: "ciklusi u kojima niz racuna"}
@@ -159,6 +163,36 @@ csr:
   xcry_hpm5: {addr: 0x7D5, desc: "0.3: VPU busy cycles"}
   xcry_hpm6: {addr: 0x7D6, desc: "0.3: core cycles stalled on a semaphore, BAR or full queue"}
   xcry_hpm7: {addr: 0x7D7, desc: "0.3.7: cycles a unit waits for an SRAM bank, summed over units (port-cycles)"}
+
+# 0.4 (P-009): profil polja = parametri od kojih zavisi telo jezgra prevedeno unapred (Q-025, AOT do nivoa polja).
+# Broj polja, broj cipova, mreza i DRAM NISU deo profila (resava ih JIT deo pri ucitavanju).
+# Broj traka VPU i sva trajanja su vreme (odeljak timing), ne profil.
+tile_profile:
+  T1:
+    id: 1
+    chips: "K1-22rD (D-48, D-64)"
+    core: RV32IMF
+    mx_arrays: 2                 # MX0, MX1
+    mx_rows: 64
+    mx_cols: 64
+    mx_weight_rows: 128          # FP4 x2: K <= 128 po MX.MM (D-011, D-014)
+    acc_per_array: 2             # acc0, acc1
+    acc_rows: 256
+    acc_cols: 64
+    sram_bytes: 2621440          # 2,5 MB
+    sram_banks: 32
+    sram_bank_bytes: 81920       # 80 KB
+    sram_interleave: 64
+    xregs: 32
+    fregs: 32
+    vregs: 32
+    vreg_elems: 64               # FP32 elementi po vektorskom registru
+    td_regs: 8
+    semaphores: 32               # sem0 nulti; polje w doseze sem0-15
+    semaphores_w: 16
+
+# 0.4 (P-009, P5): imenovana opciona prosirenja; bit u xcry_isa[31:16]. Prazno do Xcry 1.0.
+extensions: {}
 
 # Vremenski model simulatora (procena, ne izmereno; menja se kad stignu podaci iz RTL-a i PDK-a)
 timing:
