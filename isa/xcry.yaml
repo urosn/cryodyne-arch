@@ -1,8 +1,8 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.3.8"
-date: "2026-12-11"
+version: "0.3.9"
+date: "2026-12-12"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
   custom-0: 0x0B
@@ -57,6 +57,8 @@ instructions:
   - {name: DMA.SCATTER, opcode: custom-0, funct3: 1, format: A, op: 2, operands: "td_dst(rs2), td_src(rs1)", unit: DMA,
      pseudo: "P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + tab[i]); V(s)   # R = td_dst.rows"}
 
+  - {name: DMA.NET, opcode: custom-0, funct3: 1, format: A, op: 3, operands: "td_dst(rs2), td_src(rs1)", unit: DMA,
+     pseudo: "0.3.9 (D-018, K1LINK.md): P(w); copy src (local) -> td_dst.base in tile xcry_netdst[20:16] of node xcry_netdst[15:0] over K1-link; same dt and layout on both sides; sem s += 1 on the destination tile after the last byte is written; the order completes when the last frame is acknowledged"}
   - {name: MX.CFG, opcode: custom-0, funct3: [2, 3], format: A, op: 0, operands: "x(rs1), f(rs2)", unit: MX,
      pseudo: "P(w); epilog = {act = x[1:0] (0 none, 1 SiLU, 2 GELU, 3 ReLU), bias = x[2] ? td[x[5:3]] : 0, scale = x[6] ? f[rs2] : 1.0, rowop = x[8:7] (0 none, 1 OSM online softmax, 2 NORM divide by l, 3 ROWSCALE by stat[r].col2), stat = td[x[11:9]], colscale = x[12] ? td[x[15:13]] (1 x N FP32, per output channel) : 1, mask = x[17:16] (0.3.1: 0 none, 1 keep col <= row, 2 keep col < row; masked = 0, or -inf with OSM), resid = x[18] (0.3.3, D-010: MX.ST stores the rounding remainder Y - cvt(Y, td_dst.dt) instead of Y)}; V(s)   # values captured at issue"}
   - {name: MX.LDW, opcode: custom-0, funct3: [2, 3], format: A, op: 1, operands: "td_w(rs1)", unit: MX,
@@ -146,6 +148,8 @@ csr:
   xcry_mcast: {addr: 0x7C6, desc: "maska polja za NOC.MCAST (NTILES bits)"}
   xcry_wdog: {addr: 0x7C7, desc: "0.3: watchdog limit in 1024-cycle units for any wait (SEM.WAIT, BAR, FENCE.ACC, queue head on w); 0 = off"}
   xcry_part: {addr: 0x7C8, desc: "0.3: partition id (read-only for the tile; written by the chip controller)"}
+  xcry_netdst: {addr: 0x7CA, desc: "0.3.9 (D-018): DMA.NET target, [15:0] node, [20:16] tile; read at issue"}
+  xcry_node: {addr: 0x7CB, desc: "0.3.9 (D-018): this chip's node id in the K1-link network; read-only for the tile"}
   xcry_epc: {addr: 0x7C9, desc: "0.3: issue PC of the order that raised the last unit exception"}
   xcry_cyc: {addr: 0x7D0, desc: "brojac ciklusa"}
   xcry_mxbusy: {addr: 0x7D1, desc: "ciklusi u kojima niz racuna"}
@@ -196,3 +200,8 @@ timing:
   c2c_bytes_per_cycle: 31      # one x8 chip link at 32 Gb/s, after 128b/130b and ~10 % protocol
   c2c_ports: 3                 # ports between two chips of a Duo (three x8 per chip)
   c2c_latency: 450             # one-way link latency in cycles (~500 ns, estimate)
+  card_chips: 0                # 0.3.9 (D-018): chips per card; 0 = all chips of the simulation on one card. NOC.* / DMA.* / SEM.SIGNAL.R to a chip of another card trap RANGE (use DMA.NET)
+  net_bytes_per_cycle: 27      # 0.3.9: one Ethernet port (2 x 100GBASE-R on 8 lanes), 24.4 GB/s at 0.9 GHz, K1-link header and Ethernet overhead with 2 KB frames
+  net_ports: 1                 # 0.3.9: K1-link Ethernet ports used between two cards
+  net_latency: 300             # 0.3.9: one-way, cycles (~330 ns: PHY, RS-FEC, MAC, controller, cable; estimate)
+  net_switch_latency: 0        # 0.3.9: add for an Ethernet switch between the cards (~225 = 250 ns)
