@@ -198,6 +198,17 @@ priključuje na običan 100G NIC. RoCEv2 ~+12 mm² više, 1–3 M USD ili ~40 ne
 *Posledice:* task 37a dobija K1-link (78) i V80 prototip preko Ethernet MAC-a (80); upit za IP (79). Zamenjuje P-007.
 Odlučio Uroš 12. dec 2026 na predlog (stavka 77).
 
+**P-008 · 12. dec 2026 · Domaćin na čipu za serversku generaciju (predlog, nije zamrznuto)**
+Serverska varijanta K1 (14/16 nm) dobija grupu od 8 aplikacionih RISC-V jezgara (RVA23, IOMMU, L3 4–8 MB) koja
+pokreće Linux i preuzima ulogu domaćina; memorija domaćina je 8–16 GB iz LPDDR5X čipa, mreža kroz Ethernet okvir
+K1-link. CVA6 ostaje upravljač čipa i koren poverenja. Kandidat za jezgro XiangShan Kunminghu (otvoren), uz
+arhitekturu nezavisnu od jezgra (AXI/CHI + RVA23). Ne važi za D-48 (prva generacija).
+*Zašto:* Quad gubi ARM modul, 32 GB memorije domaćina i NIC (~690 USD, ~10% BOM-a; neto ~570–630 USD uz dodatnu
+površinu, procena); uređaj postaje samostalan čvor bez zavisnosti od nabavke x86/ARM procesora; rek bez
+klasičnih servera; mesto za sloj pravila za pozive alata. Cena (procena): ~45–75 mm² i ~15–30 W na 14/16 nm,
+~6–12 meseci integracije. Alati agenata ostaju na posebnim procesorskim serverima. Upravljanje sesijama ne
+menja broj agenata (`SWARM_LEVERS.md`), pa dobitak nije u protoku. Detalji: `step2/P008_DOMACIN_NA_CIPU.md`.
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -334,3 +345,8 @@ Duo 22 nm 10,4–18,3 hilj. USD; Quad 22 nm 8,9–13,7; Duo 14/16 nm 6,4–9,1; 
 LPDDR5X (~75% BOM-a). Quad je u oba procesa bolji od Duo-a. **Pitanje:** da li u drugoj generaciji
 Quad postaje glavni proizvod? Predlog za pozicioniranje: rojevi agenata koji rade sa alatima
 (najniža granična cena); javni benchmark u scenariju alata.
+
+**Q-022 · Domaćin na čipu (P-008): broj i izbor jezgara, mreža, memorija.** 4, 8 ili 16 jezgara; Kunminghu ili
+komercijalno jezgro (pravni pregled licence i porekla); da li Ethernet port K1-link nosi i običan IP saobraćaj
+(EtherType) ili treba poseban MAC; PCIe root port za NVMe; da li 8–16 GB za domaćina smanjuje agente
+(`swarm_sim.py`). Odluka zajedno sa Q-008 i Q-021, posle modela površine sa blokom `host`.
