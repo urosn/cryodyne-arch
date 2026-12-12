@@ -221,6 +221,16 @@ nova ISA, nego ponovno prevođenje tela jezgara iz posrednog oblika (Q-025). `is
 Uzor: RISC-V profili, NVIDIA PTX. Detalji: `isa/XCRY_VERZIJE.md`.
 *Urađeno (Xcry 0.4.0):* koraci 1–3 (CSR, `tile_profile`, ILLEGAL za nedodeljene reči), `isa/CHANGES_v0.4.0.md`.
 
+**P-010 · 13. dec 2026 · Rezerva u projektu i stavke za kasnije dorade (predlog, nije zamrznuto)**
+Rezerva površine i snage dok se arhitektura menja, kao parametri modela (`revd_22nm.PHYS`: jedinstvena `margin_area` /
+`margin_power` ili po bloku `margin_blocks`, `margin_unalloc`, `margin_power_parts`; podrazumevano 0). Rezerva po bloku
+se izvodi iz statusa u `PRETPOSTAVKE.md` (provereno 3 %, izmereno u modelu 10 %, procena 20 %, nepoznato 30 %, plus 5 %
+neraspoređeno). Stavke: rezervne ćelije za ispravke samo metalom (zahtev za DSP), rezervni priključak NoC-a i adresni
+prostor (sada), izvodi kućišta PCIe/OAM, rezerva napajanja kartice do ~600 W, osigurači i registar ispravnih polja (sada).
+*Zašto:* `step2/margin.py` — rezerva površine je jeftina (+0,5–1 % cene kartice), rezerva snage nije: po statusu D-64 Duo
+na 1,15 GHz ide na ~612 W, iznad 600 W; domaćin iz P-008 (45–75 mm²) sam pojede 56–114 % cele rezerve po statusu, pa se
+o njemu odlučuje izričito. Detalji: `step2/P010_REZERVA.md`.
+
 ## Otvorena pitanja
 
 Napomena (12. dec 2026): Q-022 (površina SerDes-a pored LPDDR5X) i Q-023 (neravnoteža eksperata među čipovima)
@@ -368,6 +378,10 @@ Duo 22 nm 10,4–18,3 hilj. USD; Quad 22 nm 8,9–13,7; Duo 14/16 nm 6,4–9,1; 
 LPDDR5X (~75% BOM-a). Quad je u oba procesa bolji od Duo-a. **Pitanje:** da li u drugoj generaciji
 Quad postaje glavni proizvod? Predlog za pozicioniranje: rojevi agenata koji rade sa alatima
 (najniža granična cena); javni benchmark u scenariju alata.
+*Dopuna (13. dec 2026), pesimistički scenario (`step2/PESIMISTICKI.md`):* kad su sve pretpostavke prioriteta 1 i 2 nepovoljne,
+ni Quad ne opstaje (TCO po agentu 0,45–0,73 prema GPU-u); u umereno nepovoljnom slučaju opstaje samo Quad prema GPU-u od
+16.500 USD (1,10), Duo gubi. Najveći rizik je propusnost (PHY 6400 MT/s i iskorišćenje 0,6 zajedno: D-48 Duo 256 → 120
+agenata u 8k). Ovo jača Quad kao glavni proizvod i čini proveru PHY-ja (Q-001) i iskorišćenja DRAM-a prvim korakom.
 
 **Q-024 · Domaćin na čipu (P-008): broj i izbor jezgara, mreža, memorija.** 4, 8 ili 16 jezgara; Kunminghu ili
 komercijalno jezgro (pravni pregled licence i porekla); da li Ethernet port K1-link nosi i običan IP saobraćaj

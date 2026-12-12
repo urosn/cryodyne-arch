@@ -105,7 +105,10 @@ def hw(card, op, mem="lpddr", mac_mul=1.0, pj_bit=None):
     tf = arrays * 4096 * 2 * f / 1e3
     mac_w = tf / 2 * 1e12 * P["mac_util"] * pj * 1e-12 * mac_mul
     dram_w = gbs * 1e9 * 8 * P["dram_util"] * pjb * 1e-12
-    chip_w = (mac_w * (1 + P["sram_noc"]) + dram_w) * (1 + P["rest"])
+    mp = P.get("margin_power_parts")                       # P-010: rezerva snage po delu ili jedinstvena
+    if mp:
+        mac_w, dram_w = mac_w * (1 + mp.get("mac", 0.0)), dram_w * (1 + mp.get("dram", 0.0))
+    chip_w = (mac_w * (1 + P["sram_noc"]) + dram_w) * (1 + P["rest"]) * (1 + (mp.get("leak", 0.0) if mp else P.get("margin_power", 0.0)))
     w = chips * chip_w + P["board_w"] + P["board_w_per_extra_chip"] * (chips - 1)
     b = d.bom(arrays, chips, LPDDR["bus"], gb, area)
     if mem == "hbm":
