@@ -138,12 +138,17 @@ Tenstorrent-style chip link (Ethernet PHY + MAC on the chip, light own header, n
 80. **RTL done 0.3.9:** rtl/xcry_k1link.v + tb_k1link.v (Go-Back-N over a lossy channel, PASS up to 15 % loss); still open: credits per VC, e2e table, link training, the V80 MAC wrapper and the run on two V80 with a NIC (needs Vivado, task 73, ~2 weeks of hardware). Was: **K1-link on two V80.** Use the QSFP56 ports and the card's Ethernet MAC; a standard 100G NIC as the other end for bring-up (Wireshark). Replaces "FPGA loopback over QSFP" in 37a (2) (~2 h; team ~2 weeks with a V80 pair and a NIC).
 81. **Beyond a Quad.** With real expert traces (Q-023), larger MoE models and a switch: decide whether the product needs a fourth C2C port or 400G PAM4 (B2) on the outside ports (~1.5 h, after 79).
 
+## New from the TCO per agent study (12 December 2026)
+82. **Done:** CAPEX, OPEX and 3-year TCO per agent, TTFT, tok/s, tok/J and mJ per token for K1 14 nm (D-48 Duo, D-64 Duo, D-64 Quad, C2, C5) vs the 2029 GPU (600 W, Max-Q 300 W), FuriosaAI RNGD and Positron Asimov, hybrid (Qwen3-Next) vs pure transformer: step2/agent_tco.py, docs/agent_tco/ PDF. Hybrid: K1 0.99–1.41× cheaper per agent than a 16,500 USD GPU (C5 1.32–1.35×); at a 9,000 USD GPU K1 Duo loses (0.68–0.90×). The hybrid makes agents 2–5× cheaper on every device; STU.GDN gives little relative gain in the model because the GPU runs the same chunked GDN.
+83. **Measure GDN prefill on a real GPU.** Run Qwen3-Next prefill on an RTX PRO 6000 (vLLM / FLA chunked kernel), take the recurrent prefill time per token and compare with the K1 factor 10.07 + 966 / T (the GPU now uses 10 in swarm_sim). Decides whether STU.GDN gives a speed edge (~1.5 h + GPU time, can share the run with 32).
+
 ## Time estimates for the open items (11 December 2026)
 | Item | Work | Estimate |
 |---|---|---|
 | 22, 25, 28, 29, 30 | done in 0.3.5 | — |
 | 37 | C2C, 37a–37c: agent prototype; board ~2 months; product ~22 person-weeks | ~4 h + outside |
 | 77–81 | Ethernet C2C: 77 decided (D-018), 78 done, 79 request written, 80 RTL done (V80 run open), 81 after the quote | ~1.5 h + outside |
+| 82, 83 | 82 done (TCO per agent PDF); 83 needs a GPU run | ~1.5 h + GPU |
 | 34, 35, 38, 20a, 20c, 20d, 44 | done in 0.3.6 | — |
 | 39–43 | done in 0.3.7 | — |
 | 45 | done (D-015) | — |
