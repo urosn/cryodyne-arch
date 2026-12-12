@@ -15,6 +15,23 @@ K1-22rD-48
 
 Memorija nije deo imena čipa; ona ide uz proizvod (Duo 128 GB, Quad 256 GB).
 
+### Zašto je u imenu broj nizova, a ne broj polja (obrazloženje zapisano 12. dec 2026)
+
+Razlog izbora od 9. decembra nije bio zapisan; ovo je obrazloženje dodato naknadno.
+
+- **Broj nizova je mera računanja.** Svaki sistolički niz ima 64 × 64 = 4.096 jedinica za množenje i
+  sabiranje, pa broj nizova direktno određuje vršnu računsku snagu. D-64 ima tačno trećinu više
+  računanja od D-48, i to se vidi iz imena. Računanje određuje prefill, dakle obradu dugog ulaza.
+- **Ostaje uporediv i kad se polje promeni.** Sa profilom T1 (2 niza po polju) broj nizova i broj polja
+  nose istu informaciju (48 = 24 × 2). Ako bi novi profil imao drugačiji broj nizova po polju, broj
+  nizova i dalje meri računanje na isti način, a broj polja ne bi.
+- **Šta ime ne kaže.** Broj agenata zavisi pre svega od propusnosti i kapaciteta memorije (LPDDR5X) i od
+  SRAM-a, jer je dekodiranje ograničeno memorijom, a ne nizovima. Memorija zato ide uz ime proizvoda,
+  a broj agenata u tehnički list (modelovane vrednosti, sa napomenom).
+- **Arhitektonska okosnica je polje (tile)**, jedinica koja se ponavlja: jezgro, 2 niza, VPU, STU, DMA,
+  2,5 MB SRAM-a. Ime je ipak vezano za nizove, jer kupcu i inženjeru više govori računska snaga
+  nego broj ponovljenih jedinica.
+
 ## Kada se menja koji deo imena (pravilo od 12. dec 2026)
 
 Ime čipa, profil polja i verzija ISA su tri odvojene stvari i menjaju se iz različitih razloga:
