@@ -1,8 +1,8 @@
-# Xcry 0.3.8 — referenca instrukcija
+# Xcry 0.3.9 — referenca instrukcija
 
-Generisano iz `isa/xcry.yaml` (2026-12-11). Ne menjati rucno.
+Generisano iz `isa/xcry.yaml` (2026-12-12). Ne menjati rucno.
 
-Ukupno: **57 instrukcija** (14 asinhronih, 43 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
+Ukupno: **58 instrukcija** (15 asinhronih, 43 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
 
 ## Formati
 
@@ -39,6 +39,7 @@ Ukupno: **57 instrukcija** (14 asinhronih, 43 sinhronih). Sistolicki nalozi post
 | `DMA.2D` | A | 0 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); for r,c: dst[r][c] = cvt(src[r][c]); V(s)   # oblik iz dst; src i dst istog oblika; task 62: V(s) comes when the destination has acknowledged every byte (acknowledgement mesh), so the data is visible to any reader when sem s is raised; this is a few cycles after the last byte is sent (the simulator signals at the last byte); the same holds for GATHER, SCATTER, NOC.SEND and NOC.MCAST` |
 | `DMA.GATHER` | A | 1 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs1+1] (U32); for i<n: blok(td_src.base + tab[i]) -> dst redovi [i*R .. i*R+R); V(s)   # R = td_src.rows` |
 | `DMA.SCATTER` | A | 2 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + tab[i]); V(s)   # R = td_dst.rows` |
+| `DMA.NET` | A | 3 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `0.3.9 (D-018, K1LINK.md): P(w); copy src (local) -> td_dst.base in tile xcry_netdst[20:16] of node xcry_netdst[15:0] over K1-link; same dt and layout on both sides; sem s += 1 on the destination tile after the last byte is written; the order completes when the last frame is acknowledged` |
 
 ## Sistolicki niz (MX0 / MX1) (custom-0, funct3 = 2 / 3)
 
@@ -162,3 +163,8 @@ Ukupno: **57 instrukcija** (14 asinhronih, 43 sinhronih). Sistolicki nalozi post
 | c2c_bytes_per_cycle | 31 |
 | c2c_ports | 3 |
 | c2c_latency | 450 |
+| card_chips | 0 |
+| net_bytes_per_cycle | 27 |
+| net_ports | 1 |
+| net_latency | 300 |
+| net_switch_latency | 0 |

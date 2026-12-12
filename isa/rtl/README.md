@@ -17,6 +17,7 @@
 | `xcry_core.v`, `xcry_tile.v`, `xcry_enc.py` | stage 2 (20i): tile core (multi-cycle RV32IM + F subset, Xcry decoder, TDs, CSRs, semaphore wait / signal, FENCE.ACC; task 68: BAR, SEM.SIGNAL.R, STU synchronous ops), tile with MX0, DMA, NIF, VPU, STU on 24 SRAM ports and 32 semaphores; machine-code encoder for RV + Xcry (xcrysim assembler output) |
 | `xcry_chip.v`, `tb_chip.v` | stage 2 (20j): chip top, 6 x 4 tiles on three meshes, 8 LPDDR5X controller ports (stub or exposed), host bus (CVA6 / PCIe side); `FULL`, `MXM`, `PRESENT` choose which tiles carry units; task 68: barrier unit and remote semaphore sideband |
 | `xcry_fpga_top.v`, `xcry_mc_axi.v`, `tb_fpga.v`, `fpga/` | stage 2 (20l): 4-tile V80 build (tiles 0, 1, 6, 7; MX0 on 0 and 1), controller port → AXI4 master bridge (task 72: 8 writes + 8 reads in flight), AXI4-Lite host registers; `fpga/build.tcl`, `v80_bd.tcl`, `xcry_v80.xdc`, `xcry_v80_wrap.v` (from `gen_wrap.py`) — not run in Vivado, see TASKS 71 and 73 |
+| `xcry_k1link.v`, `tb_k1link.v` | 0.3.9 (task 80, D-018): K1-link controller prototype (isa/K1LINK.md): Ethernet II or raw framing on 512-bit AXI-Stream to a MAC, 16-B header, Go-Back-N (12-bit sequence numbers, replay buffer of 8 frames, cumulative ack in every frame, one NAK per gap, timeout replay), receive FIFO with commit / rollback. Testbench: two links through a lossy channel (bad FCS, lost frames, MAC stalls). No credits, e2e table or link training yet |
 | `lint_cdc.py` | stage 2 (20m): Verilator lint, clock-domain check, Yosys latch check; results in `results/lint_cdc_20m.md` |
 | `cosim.py` | runs the testbenches (Icarus Verilog) and the same sequences on xcrysim: check (FP8 / BF16), check_fp4, check_fp4k, check_drain, run_rtl_sram vs ref_sram |
 | `synth_area.py` | Yosys + ASAP7 area of the PE variants, accumulator port and STU lane; results in `results/area_asap7.csv` |
@@ -27,6 +28,7 @@
     XCRY_SIM=verilator python3 cosim_units.py dma   # ~10 min build
     python3 cosim_units.py vpu                      # Icarus, seconds
     python3 cosim_units.py stu                      # Icarus, ~1.5 min
+    iverilog -g2012 -o k1l tb_k1link.v xcry_k1link.v && vvp -n k1l   # task 80, seconds; prints PASS
     python3 cosim_units.py chip                     # Icarus, ~10 min (6 programs, xcrysim with 24 tiles)
     python3 cosim_units.py fpga                     # Icarus, 4-tile FPGA top with AXI memory, slow (~1 h)
     python3 lint_cdc.py                             # Verilator lint + clocks + Yosys, a few minutes

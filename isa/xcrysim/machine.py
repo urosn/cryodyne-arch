@@ -607,6 +607,24 @@ class Chip:
             nbytes = int(src.rows * src.cols * fp.elem_bytes(src.dt))
             o.apply = lambda: [mem.write(d, i, data) for d in dsts]
             return self._dma_time(tl, o, nbytes)
+        if n == "DMA.NET":                                   # 0.3.9 (D-018): K1-link transfer to another node
+            src, dst, nd = S["rs1"], S["rs2"], S["netdst"]
+            node, t = nd & 0xFFFF, (nd >> 16) & 31
+            if node >= self.chips or t >= mem.tpc:
+                raise Trap("RANGE", f"DMA.NET: node {node} tile {t} does not exist")
+            if dst.base >= SRAM_SIZE and not (DRAM_BASE <= dst.base < CHIP_DRAM_BASE):
+                raise Trap("RANGE", f"DMA.NET: destination 0x{dst.base:x} must be local to the target (SRAM or DRAM_BASE)")
+            if (src.dt, src.layout, src.rows, src.cols) != (dst.dt, dst.layout, dst.rows, dst.cols):
+                raise Trap("ILLEGAL", "DMA.NET: source and destination need the same shape, type and layout")
+            g = node * mem.tpc + t
+            data = mem.read(src, i)
+            o.reads = mem.regions(src, i)
+            o.writes = mem.regions(dst, g)
+            o.signal_tiles = [g]
+            o.net_node = node
+            nbytes = int(src.rows * src.cols * fp.elem_bytes(src.dt))
+            o.apply = lambda: mem.write(dst, g, data)
+            return self._net_time(tl, node, nbytes)
         if n == "DMA.GATHER":
             src, tab, dst = S["rs1"], S["rs1+1"], S["rs2"]
             offs = mem.read(tab, i).astype(np.uint64).reshape(-1)
@@ -815,6 +833,25 @@ class Chip:
         tl.stats["dma_bytes"] += nbytes
         return cyc
 
+    def _card(self, chip):
+        cc = self.T.get("card_chips", 0)
+        return chip // cc if cc else 0
+
+    def _net_time(self, tl, node, nbytes):
+        """0.3.9 (D-018): DMA.NET time; inside a card the raw chip link (c2c_*), between cards the Ethernet port (net_*)."""
+        me = tl.idx // self.tpc
+        if node == me:
+            bw, lat = self.T["noc_bytes_per_cycle"], self.T["noc_hop_latency"]
+        elif self._card(node) == self._card(me):
+            bw, lat = self.T["c2c_ports"] * self.T["c2c_bytes_per_cycle"], self.T["c2c_latency"]
+        else:
+            bw = self.T.get("net_ports", 1) * self.T.get("net_bytes_per_cycle", 27)
+            lat = self.T.get("net_latency", 300) + self.T.get("net_switch_latency", 0)
+        cyc = self.T["dma_setup_cycles"] + math.ceil(nbytes / bw) + 2 * lat    # data one way, last acknowledgement back
+        tl.stats["dma_busy"] += cyc
+        tl.stats["dma_bytes"] += nbytes
+        return cyc
+
     def _dma_time_mesh(self, tl, o, nbytes):
         """0.3.2: transfer time from the NoC / LPDDR5X / chip-link contention model (xcrysim.noc)."""
         src = {k for k, _, _ in o.reads}
@@ -846,10 +883,13 @@ class Chip:
     def _check_windows(self, tl, o):
         keys = [k for k, _, _ in o.reads + o.writes]
         me = tl.idx // self.tpc
+        net = o.ins.op == "DMA.NET"
         for k in keys:                                    # chip link state
             c = self._chip_of(k)
             if c != me and self.link_up.get((min(c, me), max(c, me)), True) is False:
                 raise Trap("LINK_ERR", f"chip link {me}-{c} is down")
+            if not net and self._card(c) != self._card(me):     # 0.3.9 (D-018): other cards only through DMA.NET
+                raise Trap("RANGE", f"chip {c} is on another card: use DMA.NET")
         for k in [k for k, _, _ in o.writes] + [self.mem.resolve(0, t)[0] for t in (o.signal_tiles or [])]:
             if k[0] == "sram" and k[1] != tl.idx:
                 tt = self.tiles[k[1]]
@@ -857,7 +897,7 @@ class Chip:
                     raise Trap("NOC_ERR", f"tile {k[1]} is halted or in reset")
         if tl.windows is None:
             return
-        for regs, write in ((o.reads, False), (o.writes, True)):
+        for regs, write in ((o.reads, False),) + (() if net else ((o.writes, True),)):   # 0.3.9: DMA.NET writes: target node
             for k, a0, a1 in regs:
                 if k == ("sram", tl.idx):
                     continue
@@ -979,6 +1019,8 @@ class Chip:
                     o.snap["rs2+1"] = tl.td[f["rs2"] + 1].copy()
                 if op == "NOC.MCAST":
                     o.snap["mcast"] = tl.mcast
+                if op == "DMA.NET":                       # 0.3.9: target read at issue
+                    o.snap["netdst"] = tl.csr.get("xcry_netdst", 0)
                 if op.endswith(".CFG"):
                     c = tl.xr(f["rs1"])
                     o.snap["cfg"] = dict(act=c & 3, bias=tl.td[(c >> 3) & 7].copy() if c & 4 else None,
@@ -1062,14 +1104,15 @@ class Chip:
             tl.pc = nxt
             return True
         elif op == "csrw":                                  # 0.3.2
-            if a["csr"] in ("xcry_part", "xcry_trap", "xcry_epc"):
+            if a["csr"] in ("xcry_part", "xcry_trap", "xcry_epc", "xcry_node"):
                 raise Trap("ILLEGAL", f"{a['csr']} is read-only for the tile")
             tl.csr[a["csr"]] = tl.xr(a["rs1"])
             if a["csr"] == "xcry_mcast":                    # 0.3.4: the NOC.MCAST mask is this CSR
                 tl.mcast = tl.xr(a["rs1"])
         elif op == "csrr":
             v = {"xcry_tileid": tl.idx % self.tpc | (tl.idx // self.tpc) << 5 | (self.tpc & 0xFF) << 8,   # task 69: [15:8] NTILES as the spec and the RTL
-                 "xcry_cyc": self.t, "xcry_hpm7": tl.stats["bank_conflict"]}.get(a["csr"], tl.csr.get(a["csr"], 0))
+                 "xcry_cyc": self.t, "xcry_hpm7": tl.stats["bank_conflict"],
+                 "xcry_node": tl.idx // self.tpc}.get(a["csr"], tl.csr.get(a["csr"], 0))
             tl.setx(a["rd"], v)
         else:
             raise SimError(f"nepodrzana instrukcija {op}")
@@ -1127,6 +1170,8 @@ class Chip:
             g = c * self.tpc + (t & 31)
             if c != me and self.link_up.get((min(c, me), max(c, me)), True) is False:
                 raise Trap("LINK_ERR", f"chip link {me}-{c} is down")
+            if self._card(c) != self._card(me):                    # 0.3.9 (D-018)
+                raise Trap("RANGE", f"chip {c} is on another card: use DMA.NET")
             if s:
                 self.tiles[g].sem[s] += 1
             return 1 + self.T["noc_hop_latency"] + (self.T["c2c_latency"] if c != me else 0)

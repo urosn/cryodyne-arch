@@ -186,6 +186,18 @@ takta po tokenu); sa 128 B samo 0,9 % (109,8), uz jedan SRAM port više po nizu 
 *Posledice:* xcrysim `mx_drain_port_bytes: 128`; RTL drain (xcry_mxu.v) piše dve linije po taktu. Odlučio Uroš na
 predlog (stavka 50).
 
+**D-018 · 12. dec 2026 · Veza čip–čip: K1-link nad dva okvira (sirov 32G i Ethernet 100GBASE-R), bez RoCEv2**
+Jedan višeprotokolni SerDes od 32G po liniji i jedan sloj veze K1-link (zaglavlje 16 B, redni brojevi, Go-Back-N,
+krediti, 2 virtuelna kanala; specifikacija `isa/K1LINK.md`). Okvir ima dva načina: **sirov** (32G, 128b/130b) unutar
+kartice i **Ethernet** 100GBASE-R (4 × 25,78G, RS-FEC) na kablovima i kroz svič; kroz svič se uključuje i ponavljanje od
+kraja do kraja. Čipovi kartice se adresiraju kao do sada (broj čipa u adresi, NOC.* / DMA.2D); čvorovi van kartice samo
+preko `DMA.NET` (16-bitni broj čvora u CSR `xcry_netdst`). RoCEv2 / UEC ne u prvoj generaciji.
+*Zašto:* `step7/eth_c2c.py`, `docs/eth_c2c/` — unutar Duo / Quad sve opcije imaju rezervu; Ethernet +2,1 mm² na 14 nm,
+agenti po vatu −0,1 %; sa tri porta iznad Quad-a mora svič, kroz koji prolazi samo Ethernet okvir; test čip se
+priključuje na običan 100G NIC. RoCEv2 ~+12 mm² više, 1–3 M USD ili ~40 nedelja RTL-a i ~30 nedelja softvera.
+*Posledice:* task 37a dobija K1-link (78) i V80 prototip preko Ethernet MAC-a (80); upit za IP (79). Zamenjuje P-007.
+Odlučio Uroš 12. dec 2026 na predlog (stavka 77).
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -289,7 +301,7 @@ zanemarljiva (LEXI: ~0,09% malog čipleta na 16 nm). `step2/lexi_check.py`: ako 
 LEXI je meren samo na BF16. Odluka posle `step1/exponent_entropy.py` na Nemotron-H 8B (prag: ≥ 10–12%
 uštede za FP8 KV). Sintetički (Gaus, ne model): FP8 1,22×, FP16 1,13×, BF16 1,51×.
 
-**P-007 · 12. dec 2026 · Veza C2C: K1-link nad dva okvira, sirov 32G i Ethernet (predlog, čeka Uroša — task 77)**
+**P-007 · 12. dec 2026 · Veza C2C: K1-link nad dva okvira, sirov 32G i Ethernet (prihvaćeno kao D-018)**
 Jedan višeprotokolni SerDes od 32G i jedan sloj veze K1-link (zaglavlje 16 B, redni brojevi, Go-Back-N, krediti, 2 VC).
 Unutar kartice sirov okvir na 32G (28,4 GB/s po portu x8), na kablovima i kroz svič Ethernet 100GBASE-R (24,4 GB/s).
 RoCEv2 / UEC ne u prvoj generaciji.
