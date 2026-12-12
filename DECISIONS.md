@@ -254,6 +254,10 @@ Moguće nove uloge: čuvanje stanja aktivnih sesija agenata, brzo grananje i nas
 kompresija stanja. Odluka posle koraka 1 i 3.
 *Dopuna (30. nov):* za mnogo agenata uloga skladišta stanja otpada: stanje Qwen3-Next agenta je
 ~36 MB u FP16, a čip ima 64 MB. SRAM ostaje za tabele sesija, bafer za atenciju i težine u letu.
+*Dopuna (12. dec 2026):* ni kao bafer više SRAM-a ne pomaže (`step2/SRAM_BUFFERS.md`): sa 2,5 MB po polju guste
+projekcije i atencija u prefill-u su već ograničene računanjem i na 14 nm (D-64, 1,15 GHz); MoE pri jednom agentu je
+ograničen brojem tokena po ekspertu (160 pri 8k), što rešava grupisanje prefill-a, ne SRAM. 3,5 / 5 MB po polju koštaju
+oko +13–15 % / +33–38 % cene čipa i nov profil polja (T2, rE). Preporuka: na 14 nm zadržati 2,5 MB po polju (T1).
 
 **Q-004 · Namenska rekurentna jedinica.** Ne menja brzinu u koraku 2a; zadržava se samo ako
 korak 3/4 pokaže dobitak u energiji ili površini.
