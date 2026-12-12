@@ -75,6 +75,7 @@
     | 37b | Board design for Duo and Quad: traces, connectors, signal integrity of 32G lanes; from the SerDes vendor's reference design | ~1 h (link budget, lane map) | board engineer, SI simulation (HyperLynx / ADS), ~6–8 weeks | ~10 |
     | 37c | SerDes PHY: bought IP, not designed here. Quote and area are outside items 7 and 8. | — | — | integration is in 37a / 20j |
     Total: (1) about 4 h; (2) about 2 months of a board engineer plus a V80 pair; (3) about 22 person-weeks after the PHY is chosen.
+    **12 Dec 2026 (Ethernet study, docs/eth_c2c/):** the protocol part of 37a is proposed to become K1-link over two framings (raw 32G inside a card, Ethernet 100GBASE-R on cables and through a switch); see 77–81. 37a (2) then uses the V80's QSFP56 and Ethernet MAC (task 80).
 
 ## New from 0.3.6 (11 December 2026)
 38. **DECIDED (D-013) and done in 0.3.6:** FP4 weights for MX.LDW in layout T (N x K), scale blocks along K; xcrysim, tests and the RTL cell FP4X2 = 2 (bit-exact against xcrysim). Was: **FP4 weight scale blocks should run along K. DECISION.** The 0.3.5 memory layout puts the FP4 block scales of a weight block along N (rows of 64 outputs), so the two weights of a cell have two scales. The RTL cell with that layout synthesises to 140.0 µm² (ASAP7), +45 % over the 96.6 µm² of the area model (D-011), about +73 mm² per D-48 die at 22 nm (196,608 PEs). With scale blocks along K (the OCP MX convention, weights stored N x K as in PyTorch), both weights of a cell share one scale and the cell is 96.8 µm², as the model assumes. Change: FP4 weights in N x K layout (MX.LDW with the transposed layout for FP4), xcrysim and xcc to follow. Recommended.
@@ -128,11 +129,21 @@ Results in rtl/results/cosim_units_stage2.md and rtl/results/lint_cdc_20m.md. Nu
 75. **Done (RTL):** rtl/xcry_drain.v shares exp and 1/x over N/2 = 32 lanes; a slow row (OSM, NORM, SiLU, GELU) holds its input 2 cycles and the MX unit leaves a gap after it; MXU co-simulation data errors unchanged (GELU case 490 → 539 cycles before D-017). Was: **D-016 in the RTL drain.** rtl/xcry_drain.v computes a whole row in one cycle; D-016 shares exp and 1/x over 32 lanes (2 cycles per slow row). Add the sharing to the drain (with task 43's pipeline) and rerun the MXU co-simulation with epi_shared_cycles 2 (~1.5 h).
 76. **Done (spec text):** MX.LDW says FP8 weights in layout T take ~2× (transpose buffer); store K x N. Was: **FP8 weights in layout T.** Like task 51 for FP4: MX.LDW of FP8 weights stored N x K goes through the transpose buffer in the prototype (now supported, ~2x LDW time). The compiler should store FP8 weights K x N where it can.
 
+## New from the Ethernet C2C study (12 December 2026)
+Tenstorrent-style chip link (Ethernet PHY + MAC on the chip, light own header, no RDMA) against the custom 32G protocol of 37a and RoCEv2 / UEC. Model step7/eth_c2c.py, report docs/eth_c2c/CRYODYNE_K1_Ethernet_C2C.pdf. An x8 port carries 28.4 GB/s custom, 24.4 GB/s as 2 x 100GBASE-R, 48.7 GB/s as 400G PAM4; inside a Duo or Quad every option has headroom (Ethernet at 22 % / 62 % of a port at peak EP), Ethernet costs +2.1 mm² per chip on 14 nm and −0.1 % agents per watt; with only 3 ports K1 cannot build a torus, so beyond a Quad traffic goes through a switch, where only Ethernet framing passes.
+
+77. **C2C framing. DECISION (Uroš).** Recommended: one 32G multi-protocol SerDes, one link layer (K1-link) and two framings, as Tenstorrent's TT-link / compliance modes: raw 32G inside a card (fastest), Ethernet 100GBASE-R (4 x 25.78G, RS-FEC) on cables and through switches. No RoCEv2 now. Proposal P-007 in DECISIONS.md.
+78. **K1-link specification and model.** 16-B header (destination, sequence numbers), Go-Back-N per link, credits, 2 virtual channels; end-to-end retry only in Ethernet mode through a switch. DMA.NET (or a field of DMA.2D) with a 16-bit node id for targets outside the card; chip id in NOC.* stays for chips of a card. xcry.yaml text and an xcrysim model. Replaces the protocol part of 37a (~2.5 h; team +4 person-weeks over 37a's 12).
+79. **SerDes and Ethernet IP quote (adds to item 7).** Ask for a multi-protocol 32G PHY that also runs 25.78G Ethernet, the option of 53G PAM4, and 100G MAC / PCS / RS-FEC on Samsung 14 nm and 22FDX, with area and power (~0.5 h to write the request; wait 2–4 weeks).
+80. **K1-link on two V80.** Use the QSFP56 ports and the card's Ethernet MAC; a standard 100G NIC as the other end for bring-up (Wireshark). Replaces "FPGA loopback over QSFP" in 37a (2) (~2 h; team ~2 weeks with a V80 pair and a NIC).
+81. **Beyond a Quad.** With real expert traces (Q-023), larger MoE models and a switch: decide whether the product needs a fourth C2C port or 400G PAM4 (B2) on the outside ports (~1.5 h, after 79).
+
 ## Time estimates for the open items (11 December 2026)
 | Item | Work | Estimate |
 |---|---|---|
 | 22, 25, 28, 29, 30 | done in 0.3.5 | — |
 | 37 | C2C, 37a–37c: agent prototype; board ~2 months; product ~22 person-weeks | ~4 h + outside |
+| 77–81 | Ethernet C2C study follow-up: decision 77 (Uroš), K1-link spec 78, IP quote 79, V80 link 80, beyond Quad 81 | ~6.5 h + outside |
 | 34, 35, 38, 20a, 20c, 20d, 44 | done in 0.3.6 | — |
 | 39–43 | done in 0.3.7 | — |
 | 45 | done (D-015) | — |
@@ -148,7 +159,7 @@ Results in rtl/results/cosim_units_stage2.md and rtl/results/lint_cdc_20m.md. Nu
 | 26, 7, 8, 9, 11 | Need outside input or a product decision | — |
 
 ## Need outside input (Uroš / partners)
-7. SerDes IP for Samsung 14 nm: quote from the design service partner (item 22). Needed for task 37.
+7. SerDes IP for Samsung 14 nm: quote from the design service partner (item 22). Needed for task 37 Ask also for 25.78G Ethernet mode, 53G PAM4 and 100G MAC / PCS / RS-FEC (task 79).
 8. SerDes area next to LPDDR5X (Q-022): floorplan and synthesis (item 23). Needed for task 37.
 9. Real quotes from 2–3 Korean DSPs (Semifive, Gaonchips, ADTechnology): not yet requested.
 

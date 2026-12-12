@@ -289,6 +289,15 @@ zanemarljiva (LEXI: ~0,09% malog čipleta na 16 nm). `step2/lexi_check.py`: ako 
 LEXI je meren samo na BF16. Odluka posle `step1/exponent_entropy.py` na Nemotron-H 8B (prag: ≥ 10–12%
 uštede za FP8 KV). Sintetički (Gaus, ne model): FP8 1,22×, FP16 1,13×, BF16 1,51×.
 
+**P-007 · 12. dec 2026 · Veza C2C: K1-link nad dva okvira, sirov 32G i Ethernet (predlog, čeka Uroša — task 77)**
+Jedan višeprotokolni SerDes od 32G i jedan sloj veze K1-link (zaglavlje 16 B, redni brojevi, Go-Back-N, krediti, 2 VC).
+Unutar kartice sirov okvir na 32G (28,4 GB/s po portu x8), na kablovima i kroz svič Ethernet 100GBASE-R (24,4 GB/s).
+RoCEv2 / UEC ne u prvoj generaciji.
+*Zašto:* `step7/eth_c2c.py` — unutar Duo / Quad sve opcije imaju rezervu; Ethernet +2,1 mm² na 14 nm, agenti po vatu
+−0,1 %; K1 ima 3 porta, pa iznad Quad-a mora svič, kroz koji prolazi samo Ethernet okvir. Test čip se može priključiti na
+običan 100G NIC. RoCEv2 dodaje ~12 mm², 1–3 M USD ili ~40 nedelja RTL-a i ~30 nedelja softvera.
+*Srodno:* Tenstorrent Wormhole / Blackhole (TT-link, TT-Fabric), Broadcom SUE-T / ESUN. Izveštaj: `docs/eth_c2c/`.
+
 **Q-017 · Poseban čip za dekodiranje (kasnija generacija).** Kartica sa rev C za obradu ulaza i manjim
 čipom sa manje računanja i širom memorijom za dekodiranje, po uzoru na DUET. Nije modelovano.
 
