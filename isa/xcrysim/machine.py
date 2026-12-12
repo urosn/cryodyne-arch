@@ -15,6 +15,7 @@ import math
 import numpy as np
 from . import fp
 from .asm import YAML
+from . import isa_def
 
 SRAM_SIZE = 0x280000
 REMOTE_BASE = 0x01_0000_0000
@@ -25,6 +26,8 @@ CHIP_TILE_STRIDE = 0x2000_0000
 CHIP_DRAM_BASE = 0x90_0000_0000      # 0.3: LPDDR5X of chip c at CHIP_DRAM_BASE + c * 64 GB
 CHIP_DRAM_STRIDE = 0x10_0000_0000
 T = YAML["timing"]
+ISA_CSR = isa_def.isa_csr_value(YAML)     # 0.4 (P-009): xcry_isa
+TPROF_CSR = isa_def.tprof_value(YAML)     # 0.4 (P-009): xcry_tprof (T1)
 TRAPS = {"ILLEGAL": 0x01, "RANGE": 0x02, "PROT": 0x03, "ALIGN": 0x04, "SHAPE": 0x05, "ECC_UE": 0x06,
          "SEM_OVF": 0x07, "WDOG": 0x08, "NOC_ERR": 0x09, "LINK_ERR": 0x0A}   # spec section 8
 
@@ -1097,6 +1100,8 @@ class Chip:
             tl.setx(a["rd"], int(np.rint(tl.f[a["rs1"]])))
         elif op == "fli":
             tl.f[a["rd"]] = np.float32(a["val"])
+        elif op == "illegal":                              # 0.4 (P-009, P6): nedodeljena rec u custom-0..3
+            raise Trap("ILLEGAL", f"nedodeljena instrukcija 0x{a['word']:08x}")
         elif op == "nop":
             pass
         elif op == "wfi":
@@ -1104,7 +1109,7 @@ class Chip:
             tl.pc = nxt
             return True
         elif op == "csrw":                                  # 0.3.2
-            if a["csr"] in ("xcry_part", "xcry_trap", "xcry_epc", "xcry_node"):
+            if a["csr"] in ("xcry_part", "xcry_trap", "xcry_epc", "xcry_node", "xcry_isa", "xcry_tprof"):
                 raise Trap("ILLEGAL", f"{a['csr']} is read-only for the tile")
             tl.csr[a["csr"]] = tl.xr(a["rs1"])
             if a["csr"] == "xcry_mcast":                    # 0.3.4: the NOC.MCAST mask is this CSR
@@ -1112,7 +1117,8 @@ class Chip:
         elif op == "csrr":
             v = {"xcry_tileid": tl.idx % self.tpc | (tl.idx // self.tpc) << 5 | (self.tpc & 0xFF) << 8,   # task 69: [15:8] NTILES as the spec and the RTL
                  "xcry_cyc": self.t, "xcry_hpm7": tl.stats["bank_conflict"],
-                 "xcry_node": tl.idx // self.tpc}.get(a["csr"], tl.csr.get(a["csr"], 0))
+                 "xcry_node": tl.idx // self.tpc,
+                 "xcry_isa": ISA_CSR, "xcry_tprof": TPROF_CSR}.get(a["csr"], tl.csr.get(a["csr"], 0))
             tl.setx(a["rd"], v)
         else:
             raise SimError(f"nepodrzana instrukcija {op}")

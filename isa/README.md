@@ -1,4 +1,4 @@
-# Xcry 0.3.1 — skup instrukcija čipa K1-22rD-48 i simulator
+# Xcry 0.4.0 — skup instrukcija čipa K1-22rD-48 i simulator
 
 | Fajl | Šta je |
 | --- | --- |
@@ -12,7 +12,7 @@
 | `pdf/` | specifikacija: `CRYODYNE_K1-22rD-48_Xcry_ISA_v0.3.1.pdf` (gradi je `build_v031.py`, svaki broj ponovo meri) |
 | `tests/` | 47 testova (`python3 -m pytest -q tests`) |
 
-Važeći nacrt je 0.3.1 (`pdf/`). Nacrt 0.2: https://claude.ai/artifact/7xg3rnRYYcBRCqCeieJnWo
+Važeći nacrt je 0.4.0 (`xcry.yaml`, `XCRY_REFERENCA.md`; politika verzija u `XCRY_VERZIJE.md`). Poslednji PDF je 0.3.9 (`pdf/`). Nacrt 0.2: https://claude.ai/artifact/7xg3rnRYYcBRCqCeieJnWo
 
 ## Šta simulator proverava
 

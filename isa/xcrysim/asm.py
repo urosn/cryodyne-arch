@@ -120,6 +120,8 @@ def assemble(src, consts=None):
 
 
 def _one(mn, ops, consts, labels, ln, raw):
+    if mn.lower() == ".insn":                     # 0.4 (P-009): sirova 32-bitna rec u custom-0..3
+        return _insn(_imm(ops[0], consts), ln, raw)
     up = mn.upper()
     if up in TABLE:
         return _xcry(TABLE[up], ops, consts, ln, raw)
@@ -219,6 +221,26 @@ def _xcry(d, ops, consts, ln, raw):
         raise AsmError(f"{d.name} je sinhrona i nema s=/w=")
     word = isa_def.encode(d, fields)
     return Instr(op=d.name, args=dict(args, _f=fields), line=ln, text=raw, xcry=True, word=word, idef=d)
+
+
+def _insn(word, ln, raw):
+    """0.4: `.insn 0x...` ubacuje sirovu rec. Poznata rec postaje ista instrukcija kao iz mnemonika;
+    nepoznata u custom-0..3 postaje 'illegal', koju simulator prijavljuje kao izuzetak ILLEGAL (P-009, P6)."""
+    if not 0 <= word < 1 << 32:
+        raise AsmError(".insn: rec mora da stane u 32 bita")
+    if word & 0x7F not in isa_def.custom_opcodes(YAML):
+        raise AsmError(".insn: samo prostori custom-0..3 (osnovne RV32 instrukcije se ne dekodiraju)")
+    try:
+        d, fields = isa_def.decode(word, TABLE)
+    except ValueError:
+        return Instr(op="illegal", args=dict(word=word), line=ln, text=raw)
+    args = {kind: fields[fld] for kind, fld in d.operands}
+    if d.fmt == "A":
+        args["w"], args["s"] = fields["w"], fields["s"]
+    f = {fld: fields[fld] for _, fld in d.operands}        # isto kao iz mnemonika: samo polja operanada (+ w, s)
+    if d.fmt == "A":
+        f["w"], f["s"] = fields["w"], fields["s"]
+    return Instr(op=d.name, args=dict(args, _f=f), line=ln, text=raw, xcry=True, word=word, idef=d)
 
 
 def _csr(t):

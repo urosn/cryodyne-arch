@@ -1,6 +1,6 @@
 # P-009 — Politika verzija Xcry ISA i profila polja (predlog, 12. dec 2026)
 
-Status: **predlog, nije zamrznuto.** Prati Q-023 (`isa/Q023_AOT_JIT.md`): pravilo „AOT do nivoa polja,
+Status: **predlog, nije zamrznuto.** Prati Q-025 (`isa/Q025_AOT_JIT.md`): pravilo „AOT do nivoa polja,
 JIT do nivoa čipa“ važi samo ako se zna šta se u polju ne sme menjati. Ovaj dokument to određuje.
 Uzor su RISC-V profili (RVA20, RVA22, RVA23) i način na koji NVIDIA razdvaja virtuelni skup instrukcija
 (PTX) od mašinskog koda.
@@ -29,13 +29,14 @@ pravila redosleda i vidljivosti (DMA, NOC, DMA.NET, K1-link).
 | sistolički nizovi (MX0, MX1) | 2 × 64 × 64 |
 | akumulatori po nizu | acc0, acc1, 256 × 64 × FP32 |
 | SRAM polja | 2,5 MB, 32 banke po 80 KB, preplitanje 64 B |
-| vektorska jedinica (VPU) | 16 × FP32 |
+| vektorski registri | v0–v31, po 64 × FP32 (broj traka VPU je vreme, ne profil) |
 | deskriptori tenzora | td0–td7 |
 | semafori | 32 po polju (sem0 nulti) |
-| osnovno jezgro | RV32IMF |
+| osnovno jezgro | RV32IMF, 32 x i 32 f registra |
+| težine u nizu | do 128 redova (FP4 × 2, D-011 / D-014) |
 
 Broj polja, broj čipova, mreža čipa i memorija (LPDDR5X) **nisu** deo profila. Njih rešava JIT deo pri
-učitavanju (Q-023). Zato D-48 i D-64 imaju isti profil T1, iako se razlikuju po broju polja.
+učitavanju (Q-025). Zato D-48 i D-64 imaju isti profil T1, iako se razlikuju po broju polja.
 
 ## 3. Pravila
 
@@ -75,14 +76,14 @@ dobije kod sa novim proširenjem prijavljuje grešku, umesto da da pogrešan rez
 
 Proveru radi **drajver pri učitavanju paketa**, ne jezgro pri svakom pozivu. Paket modela navodi koju
 glavnu verziju, profil i proširenja traži. Ako čip to nema, drajver bira drugo prevedeno telo ili
-prevodi iz posrednog oblika (Q-023). U radu nema nikakve provere ni troška.
+prevodi iz posrednog oblika (Q-025). U radu nema nikakve provere ni troška.
 
 **P8. Zastarevanje (deprecation).** Instrukcija označena kao zastarela i dalje radi do kraja glavne
 verzije. Uklanja se samo u novoj glavnoj verziji (2.0), uz najavu u verziji pre nje.
 
 **P9. Novi profil polja.** Ako serverska generacija promeni polje (npr. veći SRAM ili drugačiji niz), to je
 nov profil (T2), ne nova verzija ISA. Ista ISA 1.x, ali tela jezgara za T1 ne važe na T2: drajver ih
-prevodi iz posrednog oblika, a za poznate profile paket nosi unapred prevedena tela (Q-023, „debeo
+prevodi iz posrednog oblika, a za poznate profile paket nosi unapred prevedena tela (Q-025, „debeo
 paket“). Novi profil se uvodi samo kad dobitak opravdava taj trošak, a promene se, kad god je moguće,
 skupljaju u jedan novi profil po generaciji.
 
@@ -93,10 +94,10 @@ xcrysim, pre nego što dobije oznaku „Xcry 1.x, T1“.
 ## 4. Šta se dobija
 
 - Telo jezgra prevedeno jednom za Xcry 1.x / T1 radi na svakom čipu sa tim oznakama: D-48, D-64, kartica
-  Duo, Quad, budući čipovi sa istim poljem. To je temelj obećanja kupcu iz Q-023.
+  Duo, Quad, budući čipovi sa istim poljem. To je temelj obećanja kupcu iz Q-025.
 - Nove mogućnosti se dodaju bez lomljenja starog koda, a stari čip na nov kod odgovara greškom, ne
   pogrešnim rezultatom.
-- Bitna tačnost rezultata omogućava da se AOT i JIT put uporede direktno (Q-023, korak 3), da podrška
+- Bitna tačnost rezultata omogućava da se AOT i JIT put uporede direktno (Q-025, korak 3), da podrška
   ponovi rezultat kupca i, kasnije, sertifikaciju orbitalne linije.
 
 ## 5. Šta košta
@@ -109,9 +110,13 @@ xcrysim, pre nego što dobije oznaku „Xcry 1.x, T1“.
 
 ## 6. Sledeći koraci
 
-1. U `xcry.yaml` dodati `xcry_isa` i `xcry_tprof` (0.4), uz test u `isa/tests`.
-2. U `xcry.yaml` zapisati profil T1 kao poseban odeljak (`tile_profile`), da ga generator reference i
-   kompajler čitaju sa istog mesta.
-3. U xcrysim-u proveriti da svaka neiskorišćena kombinacija u custom-0..3 izaziva ILLEGAL (P6).
-4. U format paketa (31g, Q-023) upisati glavnu verziju, profil i tražena proširenja.
-5. Odluku o P-009 doneti zajedno sa Q-023.
+1. **Urađeno u 0.4.0:** `xcry_isa` (0x7CC) i `xcry_tprof` (0x7CD) u `xcry.yaml` i xcrysim-u, samo za čitanje
+   (`isa/tests/test_v040.py`).
+2. **Urađeno u 0.4.0:** profil T1 kao odeljak `tile_profile` u `xcry.yaml`; test proverava da se slaže sa
+   simulatorom, a referenca (`XCRY_REFERENCA.md`) ga prikazuje.
+3. **Urađeno u 0.4.0:** svaka nedodeljena reč u custom-0..3 (390 slobodnih kodova u korišćenim klasama i
+   22 prazne klase, ceo custom-3) izaziva ILLEGAL u dekoderu i, pokrenuta kroz `.insn`, u simulatoru.
+   Otvoreno: da li nenulti bitovi u poljima koja instrukcija ne koristi (npr. rs1 kod SEM.SIGNAL) treba da
+   budu ILLEGAL ili se zanemaruju; dekoder ih danas zanemaruje. Odlučiti pre 1.0, zajedno sa RTL dekoderom.
+4. U format paketa (31g, Q-025) upisati glavnu verziju, profil i tražena proširenja.
+5. Odluku o P-009 doneti zajedno sa Q-025.
