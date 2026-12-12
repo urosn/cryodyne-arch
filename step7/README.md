@@ -37,3 +37,11 @@ način; EP ostaje za mali broj agenata sa velikim batch-em po ekspertu. Kodiranj
 
 Ograničenja: model prvog reda; u PP nisu modelovani mehurići protoka (pipeline bubbles) ni neravnoteža
 slojeva; vrh opterećenja je pretpostavka.
+
+## 7c · Ethernet kao veza C2C, po uzoru na Tenstorrent (`eth_c2c.py`, 12. dec 2026)
+
+Poređenje sopstvenog protokola na 32G (37a), Etherneta 100GBASE-R / 400G sa lakim slojem K1-link i RoCEv2 / UEC:
+kapacitet porta, EP all-to-all na 2–32 čipa (prsten, torus, svič), površina, snaga i agenti po vatu.
+Port x8: 28,4 / 24,4 / 48,7 GB/s (A / B1 / B2). Unutar Duo i Quad sve opcije imaju rezervu (B1 22 % i 62 % na vrhu);
+iznad četiri čipa K1 sa tri porta mora kroz svič. Ethernet B1 +2,1 mm² na 14 nm, agenti po vatu −0,1 %.
+Izveštaj: `docs/eth_c2c/`.
