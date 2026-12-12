@@ -350,3 +350,12 @@ Quad postaje glavni proizvod? Predlog za pozicioniranje: rojevi agenata koji rad
 komercijalno jezgro (pravni pregled licence i porekla); da li Ethernet port K1-link nosi i običan IP saobraćaj
 (EtherType) ili treba poseban MAC; PCIe root port za NVMe; da li 8–16 GB za domaćina smanjuje agente
 (`swarm_sim.py`). Odluka zajedno sa Q-008 i Q-021, posle modela površine sa blokom `host`.
+
+**Q-023 · Granica između AOT i JIT prevođenja (12. dec 2026).** Da li model isporučivati kao „debeo paket“ po uzoru
+na CUDA (SASS + PTX): potpuno preveden kod za poznate revizije (D-48, D-64…), posredni oblik iz kog drajver pri
+učitavanju prevodi za novu reviziju, i unapred prevedene korpe opterećenja (32/64/128/256 agenata)? Predlog granice:
+AOT do nivoa polja (31a, 31e, 31f, 31i), JIT do nivoa čipa (31b, 31c, 31d, 31g, podela među čipovima).
+*Zašto sada:* polje je isto kroz D-48, D-64 i rev C, a broj polja i čipova se menja; bez ovoga svaki model mora ponovo
+da se prevodi za svaku reviziju (put Itaniuma i ranog ROCm-a). Primeri koji rade: CUDA PTX, XLA na TPU, Android ART;
+primer koji nije doneo dovoljno: Apple Bitcode. Rizici: vreme prevođenja na domaćinu (P-008), gubitak od nekoliko %
+(izmeriti), promena ISA polja. Obrazloženje sa istorijom VLIW / RISC-V i JIT / AOT: `isa/Q023_AOT_JIT.md`.
