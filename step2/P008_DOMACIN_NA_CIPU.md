@@ -1,7 +1,7 @@
 # P-008 — Domaćin na čipu za serversku generaciju (predlog, 12. dec 2026)
 
 Status: **predlog, nije zamrznuto.** Ne važi za prvu generaciju (D-48, 22 nm), samo za serversku
-generaciju (14/16 nm, naslednik rev C). Svi brojevi označeni sa *procena* su gruba procena i treba ih
+generaciju (14/16 nm, naslednica rev D). Svi brojevi označeni sa *procena* su gruba procena i treba ih
 proveriti modelom površine i snage pre odluke.
 
 ## 1. Šta se predlaže
@@ -72,7 +72,7 @@ mrtva površina: može da preuzme raspoređivač i rasterećuje procesor radne s
 
 | Stavka | Procena | Kako proveriti |
 | --- | --- | --- |
-| Površina, 8 jezgara + L2 + L3 + IOMMU | ~45–75 mm² na 14/16 nm (~4–8 mm² po jezgru sa L2) | dodati blok `host` u model površine (`revd_22nm.py` / model rev C) |
+| Površina, 8 jezgara + L2 + L3 + IOMMU | ~45–75 mm² na 14/16 nm (~4–8 mm² po jezgru sa L2) | dodati blok `host` u model površine (`revd_22nm.py` i model serverske generacije) |
 | Snaga | ~15–30 W | Accelergy, kao Q-014 |
 | Integracija i verifikacija | ~6–12 meseci dodatnog rada tima | koherentnost sa NoC-om, podela memorije, IOMMU, pokretanje, bezbednost |
 | Softver | Linux na RVA23 postoji; rad je na pokretanju, drajverima i raspoređivaču | ista stavka postoji i sa spoljnim domaćinom, samo na drugoj platformi |

@@ -128,8 +128,8 @@ isporučuje mašinski kod, nego posredni oblik koji se prevodi za konkretnu maš
 | **Apple Bitcode** | LLVM bitcode, da App Store može da ponovo prevodi | napušteno u Xcode 14 (2022): ponovna prevođenja su retko donosila dovoljno da opravdaju složenost |
 
 Pouka iz Itaniuma i Apple-a zajedno: posredni oblik se isplati **samo ako se hardver stvarno menja na
-način koji lomi stari kod**. Za K1 taj uslov važi: već imamo D-48 (24 polja), D-64, rev C (32 polja), a
-serverska generacija biće drugačija.
+način koji lomi stari kod**. Za K1 taj uslov važi: već u rev D postoje D-48 (24 polja) i D-64 (32 polja), a
+serverska generacija (14/16 nm) biće drugačija.
 
 ---
 
@@ -142,8 +142,9 @@ da se prevodi za svaku reviziju i svaki proizvod (Duo, Quad, serverski čvor). T
 
 ### 4.2 Predlog pravca: AOT do nivoa polja, JIT do nivoa čipa
 
-Polje (tile) je isto kroz revizije D-48, D-64 i rev C (`K1_REVD_22.md`: „Isto polje, ista mreža i isti
-kompajler kao rev C“). Menja se broj polja, mreža čipa i broj čipova. Prirodna granica je zato:
+Polje (tile) je isto u varijantama D-48 i D-64 ciljne arhitekture rev D (`K1_REVD_22.md`); menja se broj
+polja, mreža čipa i broj čipova (Duo, Quad, serverski čvor). Da polje ostane isto i u serverskoj generaciji,
+obezbeđuje politika verzija Xcry ISA (P-009, `isa/XCRY_VERZIJE.md`). Prirodna granica je zato:
 
 | Faza `xcc` | Zavisi od broja polja / čipa? | Gde se radi |
 | --- | --- | --- |
@@ -177,7 +178,8 @@ JIT deo služi za prenos na novu reviziju, ne za stalno preraspoređivanje.
 2. **Gubitak performansi:** brz raspoređivač u drajveru biće nešto lošiji od temeljnog AOT-a. Procena:
    nekoliko procenata; treba izmeriti na xcrysim-u (prevesti isti sloj AOT i JIT putem i uporediti).
 3. **Promena ISA polja.** Ako nova revizija promeni samo polje (nova instrukcija, nov oblik niza), tela
-   jezgara iz AOT dela ne važe. Tada posredni oblik mora da sadrži i jezgra na nivou MLIR-a (linalg),
+   jezgara iz AOT dela ne važe. Ovo uređuje politika verzija (P-009): u okviru jedne glavne verzije
+   i jednog profila polja tela jezgara važe; za nov profil polja prevode se iz posrednog oblika. Tada posredni oblik mora da sadrži i jezgra na nivou MLIR-a (linalg),
    a ne samo prevedena tela. To pitanje vezuje Q-023 za politiku verzija Xcry ISA.
 4. **Otklanjanje grešaka i reproduktivnost:** kod generisan na uređaju teže je reprodukovati. Drajver mora
    da zapisuje tačnu verziju i ulaze prevođenja, da bi podrška mogla da ponovi isti rezultat
@@ -200,4 +202,4 @@ tek gradi (31a–31i), a ne posle prvog čipa.
 2. Razdvojiti 31b–31d tako da primaju broj polja i čipova kao ulaz, a ne kao konstantu.
 3. Na xcrysim-u izmeriti gubitak JIT puta prema AOT putu na jednom sloju Qwen3-Next (31h).
 4. Izmeriti vreme JIT dela na RISC-V jezgru klase domaćina (P-008); cilj je ispod minute za ceo model.
-5. Odlučiti politiku verzija ISA polja (rizik 3).
+5. Politika verzija ISA i profila polja: predlog P-009 (`isa/XCRY_VERZIJE.md`).

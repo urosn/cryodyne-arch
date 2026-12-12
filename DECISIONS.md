@@ -209,6 +209,17 @@ klasičnih servera; mesto za sloj pravila za pozive alata. Cena (procena): ~45�
 ~6–12 meseci integracije. Alati agenata ostaju na posebnim procesorskim serverima. Upravljanje sesijama ne
 menja broj agenata (`SWARM_LEVERS.md`), pa dobitak nije u protoku. Detalji: `step2/P008_DOMACIN_NA_CIPU.md`.
 
+**P-009 · 12. dec 2026 · Politika verzija Xcry ISA i profila polja (predlog, nije zamrznuto)**
+Verzioniše se dvoje: ISA (instrukcije, numerika, CSR, deskriptori, pravila redosleda) i profil polja (T1 za rev D:
+2 niza 64 × 64, 2,5 MB SRAM u 32 banke, VPU 16 × FP32, td0–td7, 32 semafora, RV32IMF). Xcry 1.0 i T1 se zamrzavaju
+pri zamrzavanju RTL-a prvog čipa (kandidat 0.9 za FPGA/MPW). U okviru 1.x: ništa se ne menja ni uklanja, rezultati su
+bit po bit isti (xcrysim je referenca), nove instrukcije samo kao imenovana proširenja (`Xcry_Z*`), svaka nepoznata
+instrukcija izaziva ILLEGAL, mogućnosti se otkrivaju preko `xcry_isa` (0x7CC) i `xcry_tprof` (0x7CD) i proverava ih
+drajver pri učitavanju. Vreme nije deo ISA: kod ispravan samo zbog vremena nije ispravan. Nov profil polja (T2) nije
+nova ISA, nego ponovno prevođenje tela jezgara iz posrednog oblika (Q-023). `isa/tests` postaje test usklađenosti.
+*Zašto:* bez toga pravilo iz Q-023 („AOT do nivoa polja“) ne važi i kupčevi modeli zastarevaju sa svakom revizijom.
+Uzor: RISC-V profili, NVIDIA PTX. Detalji: `isa/XCRY_VERZIJE.md`.
+
 ## Otvorena pitanja
 
 **Q-001 · LPDDR5X PHY za 22/28 nm.** Da li postoji licencirljiv PHY na punoj brzini (8533 MT/s)?
@@ -355,7 +366,7 @@ komercijalno jezgro (pravni pregled licence i porekla); da li Ethernet port K1-l
 na CUDA (SASS + PTX): potpuno preveden kod za poznate revizije (D-48, D-64…), posredni oblik iz kog drajver pri
 učitavanju prevodi za novu reviziju, i unapred prevedene korpe opterećenja (32/64/128/256 agenata)? Predlog granice:
 AOT do nivoa polja (31a, 31e, 31f, 31i), JIT do nivoa čipa (31b, 31c, 31d, 31g, podela među čipovima).
-*Zašto sada:* polje je isto kroz D-48, D-64 i rev C, a broj polja i čipova se menja; bez ovoga svaki model mora ponovo
+*Zašto sada:* polje je isto u D-48 (24 polja) i D-64 (32 polja) rev D, a broj polja i čipova se menja; bez ovoga svaki model mora ponovo
 da se prevodi za svaku reviziju (put Itaniuma i ranog ROCm-a). Primeri koji rade: CUDA PTX, XLA na TPU, Android ART;
 primer koji nije doneo dovoljno: Apple Bitcode. Rizici: vreme prevođenja na domaćinu (P-008), gubitak od nekoliko %
 (izmeriti), promena ISA polja. Obrazloženje sa istorijom VLIW / RISC-V i JIT / AOT: `isa/Q023_AOT_JIT.md`.
