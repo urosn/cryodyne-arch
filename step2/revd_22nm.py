@@ -34,6 +34,10 @@ PHYS = dict(
     stu_macs=128,            # ISA 0.3: STU.GDN sirina W po polju (OTVORENA ODLUKA 1: 64 / 128 / 256)
     stu_mac_per_elem=3,      # ISA 0.3: STU.GDN radi 3 MAC po elementu stanja po tokenu (isa/xcrysim, izmereno)
     board_w=40.0, board_w_per_extra_chip=10.0,
+    margin_area=0.0, margin_power=0.0,   # P-010: jedinstvena rezerva (npr. 0,15 / 0,10 u fazi arhitekture); 0 = bez rezerve, kao ranije
+    margin_blocks=None,      # P-010: rezerva po bloku povrsine, npr. {"phy": 0.30, "sram": 0.10, ...}; ako je zadato, zamenjuje margin_area
+    margin_unalloc=0.0,      # P-010: neraspoređena rezerva povrsine za blokove koji se jos ne vide (udeo zbira)
+    margin_power_parts=None, # P-010: rezerva snage po delu {"mac": .., "dram": .., "leak": ..}; leak = udeo ukupne snage (curenje nije modelovano)
 )
 COST = dict(
     usd_per_gb=15.0,          # PROVERENO 8. dec 2026: LPDDR5X ~14,3-15,0 USD/GB
@@ -65,8 +69,13 @@ def die_area(arrays, bus_bits):
     mac = arrays * 4096 * pe / 1e6
     epi = arrays * p["epi_um2_asap7_per_array"] * p["dens_7_to_22"] / p["util"] / 1e6
     skew = arrays * p.get("skew_um2_asap7_per_array", 0) * p["dens_7_to_22"] / p["util"] / 1e6
-    return dict(mac=mac, epi=epi, skew=skew, tile=mac * p["tile_overhead"], sram=arrays * p["sram_mb_per_array"] * p["sram_mm2_per_mb"],
-                phy=bus_bits / 64 * p["phy_mm2_per_64bit"], misc=p["misc_mm2"])
+    a = dict(mac=mac, epi=epi, skew=skew, tile=mac * p["tile_overhead"], sram=arrays * p["sram_mb_per_array"] * p["sram_mm2_per_mb"],
+             phy=bus_bits / 64 * p["phy_mm2_per_64bit"], misc=p["misc_mm2"])
+    mb = p.get("margin_blocks")                                     # P-010: rezerva prikazana odvojeno
+    total = sum(a.values())
+    a["margin"] = (sum(v * mb.get(k, 0.0) for k, v in a.items()) if mb else total * p.get("margin_area", 0.0)) \
+        + total * p.get("margin_unalloc", 0.0)
+    return a
 
 
 def chip_perf(arrays, bus_bits, mts, gb):
@@ -83,8 +92,11 @@ def chip_power(perf):
     p = PHYS
     mac = perf["mm_tflops"] / 2 * 1e12 * p["mac_util"] * p["pj_per_mac"] * 1e-12
     dram = perf["dram_gbs"] * 1e9 * 8 * p["dram_util"] * p["pj_per_bit_dram"] * 1e-12
+    mp = p.get("margin_power_parts")
+    if mp:
+        mac, dram = mac * (1 + mp.get("mac", 0.0)), dram * (1 + mp.get("dram", 0.0))
     w = mac * (1 + p["sram_noc"]) + dram
-    return w * (1 + p["rest"])
+    return w * (1 + p["rest"]) * (1 + (mp.get("leak", 0.0) if mp else p.get("margin_power", 0.0)))
 
 
 def die_cost(area_mm2):

@@ -62,6 +62,18 @@ Osnova za uticaj, ako nije rečeno drugačije: D-48 Duo, 200 / 88 / 384 agenata 
 2. Brojevi prioriteta 2 traže PDK i izveštaj DSP-a. Isti upit pokriva B2, B3, B5, C4 i C5.
 3. U materijalima za investitore uz svaki broj agenata navoditi od kojih pretpostavki zavisi. Najmanje: A1 i A2.
 
+## Pesimistički zbirni scenario (13. dec 2026)
+
+`step2/PESIMISTICKI.md`: kad su sve pretpostavke prioriteta 1 i 2 istovremeno nepovoljne, K1 ne opstaje (D-48 Duo
+96 / 40 / 152 agenata, 2,9–4,5× skuplji agent od GPU-a; Quad 1,4–2,2×). Najveći deo pada dolazi od propusnosti:
+A2 + A4 zajedno, bez ičeg drugog, obaraju D-48 Duo sa 256 / 112 / 512 na 120 / 80 / 224. **A2 i A4 su zato prve
+provere.** U umereno nepovoljnom slučaju opstaje samo Quad i samo prema GPU-u od 16.500 USD.
+
+## Rezerva u projektu po statusu (P-010)
+
+Status iz ovog registra određuje i rezervu površine i snage po bloku (`step2/margin.py`): provereno 3 %, izmereno u
+modelu 10 %, procena 20 %, nepoznato 30 %. Kad se pretpostavka proveri, rezerva bloka se smanjuje.
+
 ## Kako održavati registar
 
 - Nova pretpostavka u modelu → novi red ovde, sa statusom i fajlom iz koga dolazi uticaj.

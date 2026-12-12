@@ -1,0 +1,16 @@
+card,level,margin_area,margin_power,die_mm2,margin_mm2,host_p008_share,yield_,card_w,price_usd,price_delta_pct,w_delta_pct
+D-48 Duo,bez rezerve,0.0,0.0,265,0,-,0.767,394,8914,0.0,0.0
+D-48 Duo,faza arhitekture: 15 % / 10 %,0.15,0.1,305,40,113%-189%,0.737,429,8955,0.5,8.7
+D-48 Duo,pocetak RTL-a: 10 % / 5 %,0.1,0.05,292,27,170%-283%,0.747,411,8941,0.3,4.4
+D-48 Duo,raspored: 4 % / 2 %,0.04,0.02,276,11,424%-707%,0.759,401,8925,0.1,1.7
+D-48 Duo,po statusu bloka (PRETPOSTAVKE.md) + 5 % nerasporedjeno,po bloku,po delu,331,66,69%-114%,0.719,496,8983,0.8,25.8
+D-64 Duo,bez rezerve,0.0,0.0,331,0,-,0.718,484,8983,0.0,0.0
+D-64 Duo,faza arhitekture: 15 % / 10 %,0.15,0.1,381,50,91%-151%,0.683,527,9040,0.6,9.0
+D-64 Duo,pocetak RTL-a: 10 % / 5 %,0.1,0.05,364,33,136%-227%,0.695,505,9020,0.4,4.5
+D-64 Duo,raspored: 4 % / 2 %,0.04,0.02,344,13,340%-566%,0.709,492,8998,0.2,1.8
+D-64 Duo,po statusu bloka (PRETPOSTAVKE.md) + 5 % nerasporedjeno,po bloku,po delu,412,81,56%-93%,0.662,612,9077,1.0,26.5
+D-64 Quad,bez rezerve,0.0,0.0,331,0,-,0.718,937,16869,0.0,0.0
+D-64 Quad,faza arhitekture: 15 % / 10 %,0.15,0.1,381,50,91%-151%,0.683,1024,16981,0.7,9.3
+D-64 Quad,pocetak RTL-a: 10 % / 5 %,0.1,0.05,364,33,136%-227%,0.695,981,16943,0.4,4.6
+D-64 Quad,raspored: 4 % / 2 %,0.04,0.02,344,13,340%-566%,0.709,955,16898,0.2,1.9
+D-64 Quad,po statusu bloka (PRETPOSTAVKE.md) + 5 % nerasporedjeno,po bloku,po delu,412,81,56%-93%,0.662,1194,17056,1.1,27.4
