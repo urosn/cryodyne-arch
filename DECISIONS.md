@@ -274,6 +274,10 @@ oporavka 99,36% (FP8: 99,52%) na 35 testova. FP8 KV treba smatrati osnovom i za 
 dobavljača, ~2.5× računanja i bus od 1024 bita. Cena maski i IP licenci raste (pretpostavka: ~4.5 M
 USD → ~10 M USD), ali cena kartice skoro ne raste, jer je određuje memorija. Odluka posle ponuda
 livnica i dobavljača IP-a.
+*Dopuna (12. dec 2026):* Uroš navodi da se proizvodni čip verovatno neće raditi na 22 nm, nego na 14 nm (smer, nije
+odluka). Posledice za proveru: Q-001 se seli na 14 nm (LPDDR5X PHY javno nađen za Samsung SF5A / SF4X, za 14LPP nije
+potvrđen; SerDes na 14LPP javno potvrđen do 28G, 56G tek na 10LPP); ime K1-22rD-48 bi postalo K1-14rD-48 (IMENA.md);
+P-008 već računa sa 14/16 nm. PDF Xcry 0.4.0 zadržava ime K1-22rD-48 do odluke.
 
 **Q-009 · Cilj „2× bolji od najboljeg konkurenta".** TCO model (v0.1) daje ~1.6–1.9×. Poluge:
 KV u FP8 (Q-007), stanje u FP16 (Q-002), niža marža na memoriju, LPDDR6 u drugoj generaciji.

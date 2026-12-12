@@ -34,7 +34,7 @@ A test checks every value against xcrysim; the reference shows the profile.
 ## 4. Reference
 
 `XCRY_REFERENCA.md` (from `gen_ref.py`) now lists all CSRs, the version, the tile profile and the extensions.
-No PDF for 0.4.0 yet; the latest PDF is 0.3.9.
+PDF: `isa/pdf/CRYODYNE_K1-22rD-48_Xcry_ISA_v0.4.0.pdf` (appendix E: version policy, profile T1, measured free codes).
 
 ## 5. Other
 
