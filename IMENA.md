@@ -1,7 +1,7 @@
 # Rečnik imena — CRYODYNE™
 
 Jedno mesto gde piše šta koje ime znači. Kad se ime promeni, menja se prvo ovde, pa u
-dosijeu, BOM-u, ISA dokumentu i kodu. Stanje: 9. decembar 2026.
+dosijeu, BOM-u, ISA dokumentu i kodu. Stanje: 12. decembar 2026.
 
 ## Kako se gradi ime čipa
 
@@ -15,6 +15,25 @@ K1-22rD-48
 
 Memorija nije deo imena čipa; ona ide uz proizvod (Duo 128 GB, Quad 256 GB).
 
+## Kada se menja koji deo imena (pravilo od 12. dec 2026)
+
+Ime čipa, profil polja i verzija ISA su tri odvojene stvari i menjaju se iz različitih razloga:
+
+| Šta se promenilo | Šta se menja u imenu | Primer |
+| --- | --- | --- |
+| samo proces (isti raspored čipa, isto polje) | broj nanometara | K1-22rD-48 → K1-14rD-48 |
+| broj polja, odnosno nizova, uz isto polje | broj na kraju | K1-14rD-48 → K1-14rD-64 |
+| profil polja (P-009: npr. veći SRAM, drugačiji niz) | slovo revizije, i nov profil (T2) | rD → rE |
+| raspored čipa (npr. domaćin na čipu iz P-008, drugačiji memorijski interfejs) | slovo revizije | rD → rE |
+| nova arhitektura od osnove | porodica | K1 → K2 |
+| verzija ISA (Xcry 0.4, 1.0, 1.1 …) | **ništa**: verzija se čita iz `xcry_isa`, ne iz imena čipa | — |
+
+Ukratko: ime kaže šta je fizički čip, profil polja (`xcry_tprof`) kaže šta vidi kod preveden unapred,
+a verzija ISA (`xcry_isa`) kaže koje instrukcije postoje (P-009, `isa/XCRY_VERZIJE.md`).
+
+Primena sada: ako proizvodni čip pređe na 14 nm bez promene polja i rasporeda, ime je **K1-14rD-48**
+(dopuna uz Q-008). Ako se uz 14 nm usvoji i P-008 ili nov profil polja, ime je **K1-14rE-xx**.
+
 ## Čipovi, revizije i proizvodi
 
 | Ime | Šta označava | Napomena |
@@ -23,6 +42,7 @@ Memorija nije deo imena čipa; ona ide uz proizvod (Duo 128 GB, Quad 256 GB).
 | K1 | porodica arhitekture, prva generacija | hibridni SSM + atencija, FP8 i FP4 |
 | K1-16 | K1 u procesu 16/12 nm | ranija varijanta (P-002) |
 | K1-22 | K1 u procesu 22 nm | tekuća varijanta (P-006) |
+| K1-14 | K1 u procesu 14 nm | verovatan proizvodni čvor (dopuna uz Q-008), nije odluka |
 | rev B, rev C, rev D | revizije arhitekture K1 | rev D je ciljna (24 polja, 6 × 4) |
 | **K1-22rD-48** | puno ime tekućeg čipa | 22 nm, rev D, 48 nizova 64 × 64 |
 | D-48 | kratko ime istog čipa | koristi se u dosijeu i u tekstu gde je kraće |
@@ -43,8 +63,11 @@ Memorija nije deo imena čipa; ona ide uz proizvod (Duo 128 GB, Quad 256 GB).
 | NoC | mreža na čipu (network-on-chip), FlooNoC |
 | td0–td7 | deskriptori tenzora (tensor descriptors) |
 | acc0, acc1 | akumulatori jednog niza (256 × 64 × FP32) |
-| sem0–sem15 | semafori polja; sem0 je nulti („ne čekaj, ne javljaj“) |
+| sem0–sem31 | semafori polja (32 od Xcry 0.3.2); polje w= doseže sem0–sem15; sem0 je nulti („ne čekaj, ne javljaj“) |
 | xcrysim | simulator za Xcry (`isa/xcrysim`) |
+| Xcry 0.4, 1.0 … | verzija skupa instrukcija; 1.0 se zamrzava pri zamrzavanju RTL-a prvog čipa (P-009); CSR `xcry_isa` |
+| T1, T2 … | profil polja (tile profile): parametri od kojih zavisi telo jezgra prevedeno unapred; T1 = polje rev D; CSR `xcry_tprof` |
+| `Xcry_Z*` | imenovana opciona proširenja ISA posle 1.0 (P-009, pravilo P5) |
 
 ## Planovi i dokumenti
 
