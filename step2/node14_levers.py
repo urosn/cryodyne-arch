@@ -50,10 +50,24 @@ GPU_MAXQ = dict(mm_scale=3511 / 4000, w=300.0)   # RTX PRO 6000 Max-Q: 3511 prem
 
 # ---------------- agenti (simulacija) ----------------
 def _agents_job(job):
+    """Posao bez opcije "model" radi kao do sada (Qwen3-Next 80B). Sa ["model", ime] menja model roja (model_size.py)."""
     kind, key = job
+    opts = key[0] if kind == "gpu" else key[5]
+    model = dict((o[0], o[1]) for o in opts).get("model")
+    if model:
+        m0 = s.MODEL
+        s.set_model(model); r.clear()
+        try:
+            j2 = [kind, ([[k, v] for k, v in key[0] if k != "model"], *key[1:]) if kind == "gpu"
+                  else [*key[:5], [[k, v] for k, v in key[5] if k != "model"]]]
+            return job, _agents_job(j2)[1]
+        finally:
+            s.set_model(m0); r.clear()
     if kind == "gpu":
         opt, mm_scale = key
-        patch = {"rtx_pro_6000": dict(mm_tflops=GPU["mm_tflops"] * mm_scale, dram_gbs=GPU["dram_gbs"])}
+        n_gpu = dict((o[0], o[1]) for o in opt).get("n_gpu", 1)     # dec 2026: vise GPU-a kao jedan uredjaj (veza 0,9)
+        opt = [o for o in opt if o[0] != "n_gpu"]
+        patch = {"rtx_pro_6000": dict(mm_tflops=GPU["mm_tflops"] * mm_scale, dram_gbs=GPU["dram_gbs"], chips=n_gpu)}
         dev = "RTX PRO 6000 96 GB"
         res = {sc: r.run(dict(r.BASE, **dict(opt)), sc, [dev], var_patch=patch)[dev][1] for sc in r.SCEN}
         return job, res

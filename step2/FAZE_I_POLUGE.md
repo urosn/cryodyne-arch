@@ -157,5 +157,6 @@ verovatno deli više, pa je ovo bliže donjoj granici. Dužine konteksta u tragu
 3. Za hibridne SSM modele ne računati na više od 3 spekulativna predloga. Jeftinije ažuriranje
    stanja pri proveri predloga (bez ponavljanja, ×2 → ×1) je softversko pitanje vredno merenja.
 4. Ponoviti analizu kapaciteta sa većim modelom, da se vidi gde Quad-256 prestaje da važi. Posle merenja deljenja
-   (3a) ovo je glavno otvoreno pitanje za Quad-256.
+   (3a) ovo je glavno otvoreno pitanje za Quad-256. Urađeno: `VELICINA_MODELA.md` (do ~150 GB težina Quad-256 bez gubitka;
+   za veće modele ograničava brzina, ne kapacitet).
 5. Izmeriti deljenje na zapisima roja konkretnog kupca (isti oblik mere kao `prefix_share.py`: hešovi blokova).

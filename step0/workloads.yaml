@@ -60,6 +60,38 @@ models:
     vocab: 128256
     tied_embeddings: false
 
+  # dec 2026 (step2/model_size.py): veci modeli za analizu kapaciteta kartice. Nisu u skupu scenarija koraka 0/1.
+  qwen3_235b_a22b:
+    family: transformer_moe
+    source: "Qwen3-235B-A22B config.json (num_hidden_layers 94, hidden 4096, 64/4 glava x 128, 128 eksperata / 8, moe_intermediate 1536, vocab 151936)"
+    hidden: 4096
+    layers: {attention: 94}
+    attention: {q_heads: 64, kv_heads: 4, head_dim: 128}
+    moe: {experts: 128, active: 8, expert_intermediate: 1536, shared_experts: 0, every_layer: true}
+    vocab: 151936
+    tied_embeddings: false
+
+  qwen35_397b_a17b:
+    family: hybrid_gated_deltanet_moe
+    source: "Qwen3.5-397B-A17B kartica modela (60 slojeva = 15 x (3 GDN + 1 atencija), hidden 4096, GDN 16 QK / 64 V glava x 128, atencija 32/2 x 256, 512 eksperata, 10 + 1 deljeni, 1024)"
+    hidden: 4096
+    layers: {gated_deltanet: 45, attention: 15}
+    attention: {q_heads: 32, kv_heads: 2, head_dim: 256, output_gate: true}
+    gated_deltanet: {k_heads: 16, v_heads: 64, k_dim: 128, v_dim: 128, conv_kernel: 4}
+    moe: {experts: 512, active: 10, expert_intermediate: 1024, shared_intermediate: 1024, every_layer: true}   # assumption: deljeni ekspert 1024
+    vocab: 248320
+    tied_embeddings: false
+
+  deepseek_v3_671b:
+    family: mla_moe
+    source: https://huggingface.co/deepseek-ai/DeepSeek-V3/raw/52af7fb234cc798f0f08a1f573e315488d77ce66/config.json
+    hidden: 7168
+    layers: {mla: 61}                                # prva 3 sloja guste MLP, ostalih 58 MoE
+    mla: {heads: 128, kv_lora_rank: 512, q_lora_rank: 1536, qk_nope: 128, qk_rope: 64, v_dim: 128}
+    moe: {experts: 256, active: 8, expert_intermediate: 2048, shared_experts: 1, first_dense_layers: 3, dense_intermediate: 18432}
+    vocab: 129280
+    tied_embeddings: false
+
 # Broj bita po tezini u memoriji (ukljucuje skaliranje gde postoji)
 formats:
   bf16: 16
