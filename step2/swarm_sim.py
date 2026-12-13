@@ -38,6 +38,8 @@ SEED = 7
 OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 skala)
            state_bits=16,   # FP16 stanje (Q-002; NVIDIA Nemotron 3.5: FP16 + stohasticko zaokruzivanje)
            share=False,     # zajednicki prefiks S0 cuva se jednom i cita jednom po koraku (kaskadna atencija)
+           share_frac=1.0,  # dec 2026 (prefix_share.py): koji deo S0 je zajednicki svim agentima; ostatak je privatan
+           share_tok=0,     # dec 2026: ako > 0, zajednicki deo je min(S0, share_tok) tokena (npr. 3072 iz tragova Mooncake)
            mtp_draft=0,     # broj predlozenih tokena po koraku (0 = bez spekulativnog dekodiranja)
            mtp_accept=1.0,  # prosecno emitovanih tokena po koraku po agentu (ukljucuje i bonus token)
            prefetch=0.0,    # vracanje na karticu toliko sekundi pre nego sto stigne izlaz alata (nagovestaj)
@@ -97,13 +99,20 @@ def kv_gb_tok():
 
 def snap_gb(ctx):
     """Snimak jednog agenta koji je samo njegov (bez deljenog prefiksa, ako se deli)."""
-    own = ctx - S0 if OPT["share"] else ctx
+    own = ctx - shared_tok(OPT)
     return state_gb() + kv_gb_tok() * own
 
 
+def shared_tok(o):
+    """Broj tokena pocetnog konteksta koje dele svi agenti (0 bez deljenja)."""
+    if not o["share"]:
+        return 0.0
+    return min(S0, o["share_tok"]) if o.get("share_tok") else S0 * o.get("share_frac", 1.0)
+
+
 def shared_gb():
-    """Deljeni prefiks: KV za S0 tokena + jedan snimak stanja na granici prefiksa, cuva se jednom."""
-    return (kv_gb_tok() * S0 + state_gb()) if OPT["share"] else 0.0
+    """Deljeni prefiks: KV za deljeni deo S0 + jedan snimak stanja na granici prefiksa, cuva se jednom."""
+    return (kv_gb_tok() * shared_tok(OPT) + state_gb()) if OPT["share"] else 0.0
 
 
 def _v(vname, mem):
@@ -128,7 +137,8 @@ def step_s(vname, mem, batch, ctx_bucket, okey):
     ue = am.unique_experts(MX["moe"], Bt) if MX["moe"] else 0
     w_params = MX["non_expert_active"] + (MX["moe_layers"] * ue * MX["expert_p"] if MX["moe"] else 0)
     w_bytes = w_params * CFG["formats"][FMT] / 8 + MX["lm_head"] * CFG["embedding_bits"] / 8
-    ctx_kv = ctx_bucket - S0 + S0 / batch if o["share"] else ctx_bucket
+    sh = shared_tok(o)
+    ctx_kv = ctx_bucket - sh + sh / batch
     kv_bytes = MX["kv_per_tok"] * o["kv_bits"] / 8 * batch * ctx_kv     # KV se cita jednom za sve q tokena
     att_ctx = ctx_bucket
     if o["topk"]:   # cita se samo izabranih topk tokena + kljucevi indeksera (~1/16 KV, pretpostavka)
@@ -232,7 +242,8 @@ def iter_parts(vname, mem, pf_items, n_gen, ctx_gen, okey):
         f_att_pf += MX["att_per_ctx"] * pairs
     st = 0.0; f_att_dec = 0.0
     if n_gen:
-        ctx_kv = ctx_gen - S0 + S0 / n_gen if o["share"] else ctx_gen
+        sh = shared_tok(o)
+        ctx_kv = ctx_gen - sh + sh / n_gen
         att_ctx = ctx_gen
         if o["topk"]:
             kv += kvt * n_gen * (min(o["topk"], ctx_gen) + ctx_kv / 16)

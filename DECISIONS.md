@@ -240,6 +240,10 @@ rade istovremeno nad različitim agentima; +18 % u 64k. Proveriti u xcrysim.
 *Zašto:* `step2/FAZE_I_POLUGE.md` — bolje korišćenje računanja (MTP, VPU, atencija, rekurencija) ne menja odnos prema GPU-u
 (ostaje ~0,9–0,96), a prazan kapacitet je najveći trošak kartice. *Provera:* cene i dostupnost paketa LPDDR5X za 64 GB po čipu
 na 8533 MT/s; analiza sa većim modelom.
+*Dopuna (13. dec 2026), merenje deljenja (`step2/prefix_share.py`, tragovi Mooncake/Kimi):* u produkcionom tragu alata i agenata
+zajedničko je ~3.000 tokena po zahtevu (35 % tokena), a ne ceo početni kontekst kao u modelu. Sa tim deljenjem Quad-256 i dalje
+ima iste agente kao Quad-512 u 8k i alatima (480 / 1152; u 64k 240 prema 256): 48,2 / 24,1 / 115,7 na 1.000 USD, 1,5 / 4,5 / 2,5× GPU
+od 9.000 USD. Za Quad-256 nije presudno deljenje, nego veličina modela.
 
 ## Otvorena pitanja
 

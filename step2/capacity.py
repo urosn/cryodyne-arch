@@ -8,6 +8,8 @@ kapacitet direktna poluga cene. Ovde: isti cip i ista propusnost (1024 bita LPDD
 GB po cipu (64 umesto 128), sa i bez deljenog prefiksa; cena istom formulom (node14_levers.hw).
 PRETPOSTAVKE: cena po GB ista za manje kapacitete (15 USD/GB; u stvarnosti je kod manjih cipova LPDDR5X
 cesto VISA po GB); da LPDDR5X od 64 GB po cipu (1024 bita) postoje u potrebnoj brzini — PROVERITI.
+Treca varijanta (dec 2026, prefix_share.py): deli se samo prvih 3072 tokena, koliko u proseku dele zahtevi
+u produkcionom tragu alata i agenata Mooncake; ostatak pocetnog konteksta je privatan za svakog agenta.
 GPU (96 GB) i Asimov-like dobijaju isto deljenje/nedeljenje prefiksa; Asimov-like ostaje na 288 GB.
 Izlaz: results/capacity.csv. Pokretanje: python3 capacity.py
 """
@@ -35,8 +37,8 @@ def quad_price(gb_per_chip):
 def main():
     price = uc.prices()
     plan = []
-    for share in (True, False):
-        opt = [] if share else [["share", False]]
+    for share in (True, "3072", False):
+        opt = [] if share is True else ([["share_tok", 3072]] if share == "3072" else [["share", False]])
         for gb in (128, 64):
             plan.append((share, f"K1 D-64 Quad, {gb * 4} GB", ["k1", [1.15, 64, 4, 1092.2, gb, list(opt)]], quad_price(gb)))
         for name, job in pu.devices()[1:]:
