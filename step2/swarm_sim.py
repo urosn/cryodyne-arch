@@ -63,6 +63,9 @@ OPT = dict(kv_bits=16,      # 16 = BF16, 8 = FP8, 4.5 = NVFP4 (blok 16 + FP8 ska
                                 # u xcrysim (glava iz LPDDR5X, D-010, podeseno): 13.7 / 11.9 / 11.0 pri 256 / 512 / 1024
            k1_sparse=1.0,      # poluge po vatu (dec 2026): 2:4 retke tezine na K1, ubrzanje GEMM-a tezina (npr. 1.6); 1.0 = iskljuceno
            gpu_sparse=1.0,     # isto za GPU (Blackwell ima 2:4 retke tenzore)
+           k1_vec_scale=1.0,
+           k1_vec_overlap=False, gpu_vec_overlap=False,  # dec 2026: rekurencija u dekodiranju na VPU tece PARALELNO sa
+                                                         # nizovima (max umesto zbira); False = kao do sada (zbir)   # dec 2026 (use_compute.py): K1 vektorska jedinica (VPU) toliko puta jaca; 1.0 = kao u ISA 0.4
            sparse_wbytes=0.75)  # udeo bajtova tezina eksperata pri 2:4 (FP4 vrednosti + metapodaci), pretpostavka
 
 # uredjaj: varijanta iz variants.yaml, PCIe (GB/s efektivno), fiksni trosak premestanja (s), ima_li_RAM_izbacivanje
@@ -173,7 +176,7 @@ def _rates(vname, mem, o):
     k1 = vname.startswith("K1")
     bw = v["dram_gbs"] * 1e9 * chips * D["dram_eff"] * link
     mm = v["mm_tflops"] * 1e12 * chips * link * (o["k1_mm_scale"] if k1 else 1.0)
-    vec = v["vec_tflops"] * 1e12 * chips * link
+    vec = v["vec_tflops"] * 1e12 * chips * link * (o.get("k1_vec_scale", 1.0) if k1 else 1.0)
     return v, k1, bw, mm, vec
 
 
@@ -197,6 +200,13 @@ def _rec_pf(o, k1, T):
 def iter_s(vname, mem, pf_items, n_gen, ctx_gen, okey):
     """Jedan korak uredjaja kada je fuse=True: obrada ulaza (pf_items = ((T, ctx), ...)) i jedan korak
     dekodiranja za n_gen agenata dele jedan prolaz tezina. Vreme = max(memorija, racunanje) + fiksni trosak."""
+    return iter_parts(vname, mem, pf_items, n_gen, ctx_gen, okey)["t"]
+
+
+@lru_cache(maxsize=None)
+def iter_parts(vname, mem, pf_items, n_gen, ctx_gen, okey):
+    """Isto kao iter_s, ali vraca i delove (dec 2026, step2/phase_util.py): t_mem, t_cmp, fiksni trosak, MTP glava,
+    i deo racunanja po vrsti posla (GEMM, atencija, rekurencija)."""
     o = dict(okey); v, k1, bw, mm, vec = _rates(vname, mem, o)
     ae_pf = ((o["k1_attn_eff"] or 0.5) if k1 else (o["gpu_attn_eff"] or 0.5))
     rec_eff = D["rec_eff_unit"] if v["rec_unit"] else D["rec_eff_generic"]
@@ -235,13 +245,22 @@ def iter_s(vname, mem, pf_items, n_gen, ctx_gen, okey):
     n_pass = len(pf_items) + (1 if n_gen else 0)
     t_mem = (w_bytes + kv + st) / bw
     fp4 = 2.0 if ((k1 and o["k1_fp4x2"]) or (not k1 and vname.startswith("rtx") and o["gpu_fp4x2"])) else 1.0
-    t_cmp = (2 * act * ntok / (mm * fp4 * sp * _mm_eff(o, n_pass)) + f_att_pf / (mm * ae_pf)
-             + (f_att_dec / (mm * ae_dec) if n_gen else 0)
-             + MX["rec_per_tok"] * sum(T_ * _rec_pf(o, k1, T_) for T_, _ in pf_items) / mm + MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff))
-    t = max(t_mem, t_cmp) + MX["n_layers"] * v["layer_overhead_us"] * 1e-6 * (4 if pf_items else 1)
+    c_gemm = 2 * act * ntok / (mm * fp4 * sp * _mm_eff(o, n_pass))
+    c_att = f_att_pf / (mm * ae_pf) + (f_att_dec / (mm * ae_dec) if n_gen else 0)
+    c_rec_pf = MX["rec_per_tok"] * sum(T_ * _rec_pf(o, k1, T_) for T_, _ in pf_items) / mm      # nizovi (chunked)
+    c_rec_dec = MX["rec_per_tok"] * Bt * (2 if q > 1 else 1) / (vec * rec_eff)                   # VPU, token po token
+    c_rec = c_rec_pf + c_rec_dec
+    ovl = o.get("k1_vec_overlap") if k1 else o.get("gpu_vec_overlap")
+    t_cmp = max(c_gemm + c_att + c_rec_pf, c_rec_dec) if ovl else c_gemm + c_att + c_rec
+    ovh = MX["n_layers"] * v["layer_overhead_us"] * 1e-6 * (4 if pf_items else 1)
+    t = max(t_mem, t_cmp) + ovh
+    mtp = 0.0
     if n_gen:
-        t += o["mtp_draft"] * (t / MX["n_layers"] + v["layer_overhead_us"] * 1e-6)
-    return t
+        mtp = o["mtp_draft"] * (t / MX["n_layers"] + v["layer_overhead_us"] * 1e-6)
+        t += mtp
+    return dict(t=t, t_mem=t_mem, t_cmp=t_cmp, ovh=ovh, mtp=mtp, c_gemm=c_gemm, c_att=c_att, c_rec=c_rec,
+                c_rec_pf=c_rec_pf, c_rec_dec=c_rec_dec,
+                w_bytes=w_bytes, kv_bytes=kv, st_bytes=st, tok_pf=tok_pf, n_gen=n_gen)
 
 
 def simulate(dev, n_agents):

@@ -44,6 +44,10 @@ i istu obradu rekurencije kao K1.
 - Ova poređenja važe pri potvrđenoj propusnosti (A2, A4 u `PRETPOSTAVKE.md`); u pesimističkom scenariju prednost
   nestaje (`step2/PESIMISTICKI.md`).
 
+*Dopuna (13. dec 2026):* kapacitet je prevelik za ovaj model. Quad sa 256 GB ima iste agente uz ~41 % nižu cenu
+(54,6 / 35,4 / 135 na 1.000 USD, 1,5–1,7× GPU od 9.000 USD). Bolje korišćenje računanja ne menja poredak. Vidi
+`FAZE_I_POLUGE.md` i P-011.
+
 ## 3. Orbita: oblast nije prazna
 
 | Ko | Šta |

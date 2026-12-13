@@ -64,6 +64,7 @@ def _agents_job(job):
     s.ALLV[vn] = dict(perf, chips=chips)
     dev = "K1 X"
     s.DEVICES[dev] = (vn, None, 50.0, 0.001, True)
+    opt = [(k, tuple(v) if isinstance(v, list) else v) for k, v in opt]   # JSON vraca liste; kes simulacije trazi tuple
     base = dict(r.BASE, **dict(opt))   # 0.3.8: BASE nosi faktor (fit), FP4 x2 i atenciju 0,76
     res = {sc: r.run(base, sc, [dev])[dev][1] for sc in r.SCEN}
     return job, res
@@ -74,7 +75,7 @@ def jkey(job):
 
 
 def solve(jobs):
-    r.NS[:] = sorted(set(r.NS + list(range(1088, 1601, 64))))
+    r.NS[:] = sorted(set(r.NS + list(range(1088, 2561, 64))))   # dec 2026: do 2560 (ranije 1600 je bio plafon)
     cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
     todo = [j for j in dict.fromkeys(jkey(j) for j in jobs) if j not in cache]
     if todo:

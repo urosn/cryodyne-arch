@@ -231,6 +231,16 @@ prostor (sada), izvodi kućišta PCIe/OAM, rezerva napajanja kartice do ~600 W, 
 na 1,15 GHz ide na ~612 W, iznad 600 W; domaćin iz P-008 (45–75 mm²) sam pojede 56–114 % cele rezerve po statusu, pa se
 o njemu odlučuje izričito. Detalji: `step2/P010_REZERVA.md`.
 
+**P-011 · 13. dec 2026 · Kapacitet memorije kao parametar proizvoda; VPU paralelno sa nizovima (predlog, nije zamrznuto)**
+(1) Kapacitet LPDDR5X po kartici je parametar proizvoda, uz istu propusnost: Quad-256 (64 GB po čipu) za srednje modele,
+Quad-512 za velike. U modelu (Qwen3-Next 80B A3B, deljeni prefiks) roj zauzima 57–94 GB od 512 GB; Quad-256 ima iste agente
+uz ~41 % nižu cenu: 54,6 / 35,4 / 135 agenata na 1.000 USD (8k / 64k / alati), 1,5–1,7× GPU od 9.000 USD; bez deljenog
+prefiksa 1,6 / 4,1 / 3,0×. (2) Raspoređivanje u polju dozvoljava da VPU (rekurencija u generisanju) i nizovi (obrada ulaza)
+rade istovremeno nad različitim agentima; +18 % u 64k. Proveriti u xcrysim.
+*Zašto:* `step2/FAZE_I_POLUGE.md` — bolje korišćenje računanja (MTP, VPU, atencija, rekurencija) ne menja odnos prema GPU-u
+(ostaje ~0,9–0,96), a prazan kapacitet je najveći trošak kartice. *Provera:* cene i dostupnost paketa LPDDR5X za 64 GB po čipu
+na 8533 MT/s; analiza sa većim modelom.
+
 ## Otvorena pitanja
 
 Napomena (12. dec 2026): Q-022 (površina SerDes-a pored LPDDR5X) i Q-023 (neravnoteža eksperata među čipovima)

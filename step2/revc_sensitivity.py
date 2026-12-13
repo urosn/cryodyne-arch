@@ -26,7 +26,7 @@ SCEN = {"8k": dict(S0=8192, NEW=2048), "64k": dict(S0=65536, NEW=2048), "alati 5
 
 
 def clear():
-    for f in (s.step_s, s.prefill_s, s.iter_s):
+    for f in (s.step_s, s.prefill_s, s.iter_s, s.iter_parts):
         f.cache_clear()
 
 
