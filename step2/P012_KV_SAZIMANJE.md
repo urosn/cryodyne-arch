@@ -42,6 +42,12 @@ porodicu metoda, a ne samo za SGF.
 | ista pozicija za ceo blok (cos/sin u registrima) | 17 |
 | posebna pozicija po ključu (cos/sin čitani po ključu) | 22 |
 
+> **Ispravka (13. dec 2026, Q-027):** procena ispod poredi cenu RoPE-a sa granicom DRAM-a izračunatom za ~18,5 MB
+> stanja iz rada (BF16, svi slojevi), pa zaključak „nije usko grlo“ ne važi. Merenje celog koraka u
+> `Q027_POLJE_DEKODIRANJE.md` pokazuje da je odnos po stavci ~4 : 1 (RoPE na VPU-u ~22 takta, čitanje FP8 stavke
+> ~5 taktova), bez obzira na broj slojeva i KV glava: kad se pozicije menjaju pojedinačno, globalni sloj je ~4 puta
+> sporiji bez Xcry_Zkvrot-a. Tekst ispod ostaje radi istorije.
+
 **Procena za polje od ~1.071 stavke** (veličina okvira iz rada za Gemma 4 E2B; dimenzije glave i broj KV glava
 globalnih slojeva treba proveriti na pravom modelu):
 - d = 128: ~23.600 taktova ≈ 26 µs na 0,9 GHz po (sloj, KV glava) po tokenu; d = 256: ~2 puta više;

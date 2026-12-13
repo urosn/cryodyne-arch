@@ -261,6 +261,11 @@ gather → spajanje → scatter radi bez nove instrukcije; RoPE na VPU-u 17 takt
 ključu), d = 128. Procena: za 3 globalna sloja sa 1 KV glavom RoPE nije usko grlo (~305 hilj. tok/s po čipu); sa 4 KV glave i
 d = 256 (~38 hilj. tok/s) dolazi do granice DRAM-a (~59 hilj. tok/s za polje od 18,5 MB) i takmiči se sa rekurencijom (P-011).
 Detalji: `step2/P012_KV_SAZIMANJE.md`.
+*Ispravka (13. dec 2026, merenje za Q-027):* poređenje „~305 hilj. tok/s naspram granice DRAM-a“ je bilo pogrešno postavljeno.
+Ceo korak dekodiranja globalnog sloja u xcrysim-u (`step2/Q027_POLJE_DEKODIRANJE.md`) daje odnos po stavci ~4 : 1 (RoPE na
+VPU-u ~22 takta, čitanje FP8 stavke iz LPDDR5X ~5), nezavisno od broja slojeva i KV glava: sa RoPE-om na VPU-u globalni sloj je
+4,0 puta sporiji (264 agenta, model zagušenja), a sa RoPE-om u DMA najviše 1,19 puta. Xcry_Zkvrot je zato potreban ako se
+pozicije stavaka menjaju pojedinačno (Q-027, tačka 1); bit i dalje nije dodeljen.
 
 ## Otvorena pitanja
 
@@ -439,3 +444,8 @@ po agentu“ važi i za nepromenjene transformere: ~1.180 agenata po D-48 pri 50
 čitanje stanja). Proveriti: (1) broj KV glava i dimenziju glave globalnih slojeva i da li se pozicije stavaka menjaju pojedinačno
 u svakom koraku (ako ne, rotira se upit i RoPE skoro ne košta); (2) ceo korak dekodiranja nad poljem u xcrysim-u za 1, 48 i 256
 agenata i udeo VPU-a prema rekurenciji; (3) scenario u `step2/swarm_sim.py`. Od toga zavisi Xcry_Zkvrot (P-012).
+*Delimičan odgovor (13. dec 2026), tačka (2):* `isa/examples/field_decode.py`, polje 1024 x d 128 u FP8, G = 8, model zagušenja.
+Taktova po koraku jednog agenta (1 / 48 / 264 agenta): samo atencija 4.371 / 5.744 / 5.443; + spajanje (pozicije stalne)
+4.728 / 6.190 / 5.861; + RoPE na VPU-u 23.337 / 23.638 / 23.490; + RoPE u DMA (gornja granica) 6.745 / 7.023 / 6.979;
+sličnost na VPU-u dodaje još ~6 taktova po stavci, na nizu je skoro besplatna. Spajanje i bias = log(masa) koštaju 5–8 %.
+Otvoreno ostaju tačke (1) i (3) i procena površine Zkvrot-a u RTL-u. Detalji: `step2/Q027_POLJE_DEKODIRANJE.md`.
