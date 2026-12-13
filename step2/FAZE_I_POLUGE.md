@@ -1,6 +1,6 @@
 # Na čemu čip troši vreme u roju agenata, i šta se od toga može iskoristiti
 
-*13. dec 2026. Skripte: `step2/phase_util.py`, `step2/use_compute.py`, `step2/capacity.py`.
+*13. dec 2026. Skripte: `step2/phase_util.py`, `step2/use_compute.py`, `step2/capacity.py`, `step2/prefix_share.py`.
 Rezultati: `results/phase_util.csv`, `results/use_compute.csv`, `results/capacity.csv`.*
 
 Pitanje od kog se krenulo: da li čip u roju agenata uglavnom čeka podatke iz memorije, pa nizovi
@@ -109,6 +109,45 @@ nešto u 64k (216 prema 248), ali je i dalje najbolji po dolaru, a GPU sa 96 GB 
 - Varijanta sa 32 GB po čipu (128 GB) nije završena: simulacija sa izbacivanjem u RAM bila je
   predugačka i prekinuta je.
 
+## 3a. Merenje deljenja na stvarnim tragovima (`prefix_share.py`)
+
+Pretpostavka o deljenom prefiksu izmerena je na javnim produkcionim tragovima Mooncake (Kimi, Moonshot AI;
+FAST'25, `github.com/kvcache-ai/Mooncake`, `FAST25-release/traces`). To je jedan sat stvarnog saobraćaja: za svaki
+zahtev dužina ulaza i hešovi blokova od 512 tokena, a isti heš znači isti prefiks. Tekst nije objavljen, pa se ne zna
+*šta* je zajedničko. Tragovi nisu u repozitorijumu (`python3 prefix_share.py PUTANJA/traces`).
+
+| Trag | Zahteva | Prosečan ulaz | Udeo tokena u blokovima viđenim ranije | Od toga „javni“ (≥ 20 zahteva) | Javni početak po zahtevu |
+|---|---|---|---|---|---|
+| alati i agenti | 23.608 | ~8.900 tokena | 55 % | 35 % | ~3.000 tokena (medijana 71 % ulaza) |
+| razgovor | 12.031 | ~12.300 | 37 % | 5 % | ~600 tokena |
+| sintetički (javni skupovi) | 3.993 | ~15.600 | 64 % | 5 % | mali |
+
+„Javni“ početak je stabilan: između praga od 20 i 1000 zahteva ostaje oko 3.000 tokena. To su verovatno sistemska
+uputstva i opisi alata. Ostatak ponovne upotrebe (21 % u tragu alata) su raniji krugovi istog agenta, koji su i u
+modelu roja ionako jedna kopija po agentu. U prozoru aktivnosti od 30–600 s istovremeno aktivni zahtevi alata drže
+51–66 % blokova koje bi držali bez deljenja.
+
+Poređenje sa modelom: model je pretpostavljao da je ceo početni kontekst zajednički (8.192 ili 65.536 tokena).
+U tragu alata zajednički je samo oko 3.000 tokena. Za 64k u tragu nema primera, pa ostaje pretpostavka.
+
+Ponovljena analiza kapaciteta sa izmerenim deljenjem (`share_tok=3072`: zajedničkih je prvih 3.072 tokena, ostatak
+je privatan):
+
+| Uređaj | Agenti | Na 1.000 USD | Prema GPU-u 9.000 |
+|---|---|---|---|
+| K1 Quad 512 GB | 480 / 256 / 1152 | 28,5 / 15,2 / 68,3 | 0,89 / 2,9 / 1,5 |
+| **K1 Quad 256 GB** | **480 / 240 / 1152** | **48,2 / 24,1 / 115,7** | **1,51 / 4,5 / 2,5** |
+| Asimov-like 288 GB | 320 / 152 / 672 | 26,3 / 12,5 / 55,2 | 0,82 / 2,4 / 1,2 |
+| GPU 2029, 96 GB | 288 / 48 / 416 | 32,0 / 5,3 / 46,2 | 1 |
+
+Zaključak merenja: deljenje je manje nego što je model pretpostavljao, ali to Quad-256 ne ruši. Sa ~3.000
+zajedničkih tokena Quad-256 gubi u odnosu na Quad-512 samo u 64k (240 prema 256 agenata), a ostaje najbolji po dolaru.
+GPU sa 96 GB gubi mnogo više, jer mu kapacitet postaje usko grlo. Odlučujuće za Quad-256 nije deljenje, nego
+**veličina modela**: model od ~42 GB sa kontekstom roja staje u 256 GB.
+
+Ograde: trag je mešani javni saobraćaj jednog servisa, ne roj jednog kupca. Roj jednog kupca (isti agent, isti alati)
+verovatno deli više, pa je ovo bliže donjoj granici. Dužine konteksta u tragu (~9k) odgovaraju scenariju 8k, a ne 64k.
+
 ## 4. Šta sledi
 
 1. Kapacitet po kartici uvesti kao parametar proizvoda (P-011) i u modelu cene raditi sa stvarnim
@@ -117,4 +156,6 @@ nešto u 64k (216 prema 248), ali je i dalje najbolji po dolaru, a GPU sa 96 GB 
    xcrysim (konflikti SRAM banaka) pre nego što se računa kao dobitak.
 3. Za hibridne SSM modele ne računati na više od 3 spekulativna predloga. Jeftinije ažuriranje
    stanja pri proveri predloga (bez ponavljanja, ×2 → ×1) je softversko pitanje vredno merenja.
-4. Ponoviti analizu kapaciteta sa većim modelom, da se vidi gde Quad-256 prestaje da važi.
+4. Ponoviti analizu kapaciteta sa većim modelom, da se vidi gde Quad-256 prestaje da važi. Posle merenja deljenja
+   (3a) ovo je glavno otvoreno pitanje za Quad-256.
+5. Izmeriti deljenje na zapisima roja konkretnog kupca (isti oblik mere kao `prefix_share.py`: hešovi blokova).
