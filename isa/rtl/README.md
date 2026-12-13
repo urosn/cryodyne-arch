@@ -21,6 +21,7 @@
 | `lint_cdc.py` | stage 2 (20m): Verilator lint, clock-domain check, Yosys latch check; results in `results/lint_cdc_20m.md` |
 | `cosim.py` | runs the testbenches (Icarus Verilog) and the same sequences on xcrysim: check (FP8 / BF16), check_fp4, check_fp4k, check_drain, run_rtl_sram vs ref_sram |
 | `synth_area.py` | Yosys + ASAP7 area of the PE variants, accumulator port and STU lane; results in `results/area_asap7.csv` |
+| `xcry_kvrot.v`, `synth_kvrot.py` | Q-027 / P-012: rotation lanes for the proposed Xcry_Zkvrot extension (RoPE in the DMA path), area only (not simulated, not in the tile); `synth_kvrot.py` runs Yosys in a temporary folder (works with YoWASP) and writes `results/area_kvrot.csv` |
 
     python3 cosim.py            # 64 x 64, ~2 minutes with iverilog
     XCRY_SIM=verilator python3 cosim_units.py mxu   # ~16 min Verilator build, then ~10 s per case
@@ -33,3 +34,4 @@
     python3 cosim_units.py fpga                     # Icarus, 4-tile FPGA top with AXI memory, slow (~1 h)
     python3 lint_cdc.py                             # Verilator lint + clocks + Yosys, a few minutes
     python3 synth_area.py results/area_asap7.csv
+    python3 synth_kvrot.py                          # Q-027: Xcry_Zkvrot area, results/area_kvrot.csv

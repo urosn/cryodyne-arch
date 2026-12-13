@@ -7,7 +7,7 @@
 | `xcrysim/` | simulator: asembler, jezgro (podskup RV32IMF), DMA, MX0/MX1, VPU, STU, NoC, semafori |
 | `examples/*.s` | četiri primera iz nacrta 0.2, njihove verzije za 0.3 (`*_v03.s`) i greška iz nacrta 0.1 |
 | `examples/run_examples.py` | pokreće primere i poredi ih sa NumPy-jem |
-| `examples/field_decode.py` | Q-027: korak dekodiranja globalnog sloja nad poljem fiksne veličine (P-012), pet varijanti |
+| `examples/field_decode.py` | Q-027: korak dekodiranja globalnog sloja nad poljem fiksne veličine (P-012), pet varijanti, D 128 / 512, FP8 / BF16 |
 | `results/examples.md` | poslednji rezultati |
 | `xcc/` | generatori koda: GEMM preko polja (`gemm.py`), chunked prefill Gated DeltaNet (`gdn_prefill.py`) |
 | `pdf/` | specifikacija: `CRYODYNE_K1-22rD-48_Xcry_ISA_v0.3.1.pdf` (gradi je `build_v031.py`, svaki broj ponovo meri) |

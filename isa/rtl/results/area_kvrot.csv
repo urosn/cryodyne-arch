@@ -1,0 +1,13 @@
+precision,pairs_per_cycle,option,lane_um2_asap7,tile_mm2,chip_mm2,die_pct
+BF16,16,A: trake + cela tabela u novom SRAM-u,301.1,0.46,11.04,2.42
+BF16,16,"A': trake, tabela u postojećem SRAM-u",301.1,0.0413,0.99,0.22
+BF16,16,B: dvostepena tabela + drugi skup traka,301.1,0.1084,2.6,0.57
+BF16,4,A: trake + cela tabela u novom SRAM-u,301.1,0.4291,10.3,2.25
+BF16,4,"A': trake, tabela u postojećem SRAM-u",301.1,0.0103,0.25,0.05
+BF16,4,B: dvostepena tabela + drugi skup traka,301.1,0.0464,1.11,0.24
+FP32,16,A: trake + cela tabela u novom SRAM-u,1250.6,0.5903,14.17,3.1
+FP32,16,"A': trake, tabela u postojećem SRAM-u",1250.6,0.1715,4.12,0.9
+FP32,16,B: dvostepena tabela + drugi skup traka,1250.6,0.3688,8.85,1.94
+FP32,4,A: trake + cela tabela u novom SRAM-u,1250.6,0.4616,11.08,2.42
+FP32,4,"A': trake, tabela u postojećem SRAM-u",1250.6,0.0429,1.03,0.23
+FP32,4,B: dvostepena tabela + drugi skup traka,1250.6,0.1115,2.68,0.59
