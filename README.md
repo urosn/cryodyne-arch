@@ -16,7 +16,7 @@ Radni repozitorijum za korake 0–9 projektovanja arhitekture CRYODYNE AI čipa
 | --- | --- | --- | --- |
 | `step0/` | 0 — skup opterećenja | `workloads.yaml` (modeli, formati, scenariji), `footprint.py` (memorijski otisak) | gotovo, v0.2 (bez ternarnih formata) |
 | `step1/` | 1 — karakterizacija na GPU-u | merenje slojeva na stvarnim dimenzijama, ceo Nemotron-H 8B, tragovi za Chakra; 1c: roj agenata u vLLM-u (`run_agent_swarm.sh`); 1d: kodiranje eksponenata (`exponent_entropy.py`) | čeka pokretanje na GPU-u |
-| `step2/` | 2a — analitička procena | `arch_model.py`, `noc_model.py`, `agent_cache_model.py`, `swarm_sim.py`, `llmcompass_check.py` (2b), `lexi_check.py`, `variants.yaml`, `K1_REVB.md`, `BENCHMARK_AGENT.md`, `SWARM_LEVERS.md`, `K1_REVC.md`, `revc_sensitivity.py`, `results/` | gotovo, v0.1; čeka kalibraciju iz koraka 1 |
+| `step2/` | 2a — analitička procena | `P012_KV_SAZIMANJE.md`, `arch_model.py`, `noc_model.py`, `agent_cache_model.py`, `swarm_sim.py`, `llmcompass_check.py` (2b), `lexi_check.py`, `variants.yaml`, `K1_REVB.md`, `BENCHMARK_AGENT.md`, `SWARM_LEVERS.md`, `K1_REVC.md`, `revc_sensitivity.py`, `results/` | gotovo, v0.1; čeka kalibraciju iz koraka 1 |
 | `step4/` | 4 — sopstveni modeli jedinica | `attn_tile_model.py` (atencija na sistoličkom nizu, provera po taktu), `README.md` | 4a gotovo |
 | `step5b/` | 5b — TCO model kartice i servera | `tco_model.py`, `tco_assumptions.yaml`, rezultati i `README.md` | v0.1 |
 | `step3/` | 3 — površina, takt, snaga | `rtl/pe_fp8.v` (sinteza na ASAP7), `power_area_estimate.py`, `README.md` (i šta treba od PDK-a) | gruba procena, čeka PDK |

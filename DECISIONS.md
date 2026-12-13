@@ -250,6 +250,18 @@ tokenu, ne kapacitet. Pravilo: do ~150 GB težina u MXFP4 Quad-256; 150–230 GB
 Quad-1024 bez smisla. DeepSeek-V3 671B ne stiže kriterijum na jednoj kartici (Q-026). Hibridni modeli daju K1 najviše (397B hibrid:
 2,4× više agenata od 235B sa čistom atencijom).
 
+**P-012 · 13. dec 2026 · Sažimanje KV keša opštim primitivama; RoPE u DMA kao opciono proširenje (predlog, nije zamrznuto)**
+Jezgro Xcry ISA se ne menja: porodica metoda koje spajaju stavke KV keša (SGF iz arXiv 2612.17084, CaM, KVMerger, D2O)
+koristi postojeće `DMA.GATHER` / `DMA.SCATTER`, red `bias` u epilogu `MXn.ST` kao log(masa) po stavci (pre online
+softmax-a) i VPU za težinsko spajanje. Rezervisano je ime opcionog proširenja **Xcry_Zkvrot** (rotacija ključeva u DMA
+prenosu); bit u `extensions` se ne dodeljuje dok merenje ne pokaže potrebu (Q-027). Nijedna instrukcija se ne vezuje za
+SGF; pre hardverske putanje za ovu porodicu metoda pregled patentne prijave SemGrav-a.
+*Zašto:* `isa/tests/test_kvcomp.py` — spajanje m istovetnih ključeva uz `bias` = log(m) daje iste težine kao m nespojenih;
+gather → spajanje → scatter radi bez nove instrukcije; RoPE na VPU-u 17 taktova po ključu (ista pozicija) i 22 (pozicija po
+ključu), d = 128. Procena: za 3 globalna sloja sa 1 KV glavom RoPE nije usko grlo (~305 hilj. tok/s po čipu); sa 4 KV glave i
+d = 256 (~38 hilj. tok/s) dolazi do granice DRAM-a (~59 hilj. tok/s za polje od 18,5 MB) i takmiči se sa rekurencijom (P-011).
+Detalji: `step2/P012_KV_SAZIMANJE.md`.
+
 ## Otvorena pitanja
 
 Napomena (12. dec 2026): Q-022 (površina SerDes-a pored LPDDR5X) i Q-023 (neravnoteža eksperata među čipovima)
@@ -420,3 +432,10 @@ primer koji nije doneo dovoljno: Apple Bitcode. Rizici: vreme prevođenja na dom
 jednoj Quad kartici ne stižu kriterijum od 10 s po krugu, i to zbog brzine po tokenu, ne kapaciteta (`step2/VELICINA_MODELA.md`).
 Treba model podele slojeva (pipeline) ili eksperata (expert parallel) preko K1-link mreže: koliko kartica, kolika propusnost
 veze, i poređenje sa GPU ×8 modelovanim realnije (PCIe bez NVLink-a). Veza sa pitanjem interkonekcije data centra.
+
+**Q-027 · Polje fiksne veličine umesto KV keša (13. dec 2026).** Rad arXiv 2612.17084 (SGF, jedan autor, kod nije objavljen,
+nezavisno neprovereno) tvrdi da Gemma 4 E2B bez treniranja čita do 4M tokena sa ~18,5 MB stanja. Ako se potvrdi, „fiksno stanje
+po agentu“ važi i za nepromenjene transformere: ~1.180 agenata po D-48 pri 50 tok/s prema ~27 sa punim KV kešom na 128K (samo
+čitanje stanja). Proveriti: (1) broj KV glava i dimenziju glave globalnih slojeva i da li se pozicije stavaka menjaju pojedinačno
+u svakom koraku (ako ne, rotira se upit i RoPE skoro ne košta); (2) ceo korak dekodiranja nad poljem u xcrysim-u za 1, 48 i 256
+agenata i udeo VPU-a prema rekurenciji; (3) scenario u `step2/swarm_sim.py`. Od toga zavisi Xcry_Zkvrot (P-012).
