@@ -29,9 +29,28 @@ def test_mass_bias_changes_the_output():
     assert np.max(np.abs(out - out1)) / np.max(np.abs(out)) > 0.05
 
 
+@pytest.mark.parametrize("v", F.VARIANTS)
+def test_field_decode_gemma_dims(v):
+    """Gemma 4 E2B globalni sloj: D = 512, rotira se prvih 128 dimenzija (p-RoPE 0,25)."""
+    r = F.run(v, 1, nch=2, D=512)
+    assert r["ok"] and r["err"] <= 1e-2, r
+
+
+def test_field_decode_bf16_field():
+    r = F.run("V2", 1, nch=2, D=512, dt=F.B16)
+    assert r["ok"], r
+
+
 def test_vpu_rope_makes_the_step_vpu_bound():
-    """Q-027: RoPE ključeva na VPU-u (V2) traje bar 3 puta duže od istog koraka bez njega (V1),
-    a V1 je u granicama čitanja polja iz LPDDR5X (DMA zauzet >= 85 % koraka)."""
+    """Q-027: sa običnim RoPE-om (D = 128, rotira se cela glava) korak sa RoPE-om na VPU-u (V2) traje bar 2,5 puta
+    duže od istog koraka bez njega (V1); V1 je u granicama čitanja polja iz LPDDR5X (DMA zauzet >= 85 % koraka)."""
     v1, v2 = F.run("V1", 1, check=False), F.run("V2", 1, check=False)
-    assert v2["cycles"] > 3 * v1["cycles"]
+    assert v2["cycles"] > 2.5 * v1["cycles"]
     assert v1["dma_busy"] >= 0.85 * v1["cycles"]
+
+
+def test_partial_rope_keeps_the_step_near_memory_bound():
+    """Q-027: kod Gemma 4 E2B (D = 512, rotira se 128) RoPE na VPU-u produžava korak najviše 1,5 puta,
+    a RoPE u DMA (V2Z, gornja granica) najviše 1,2 puta."""
+    v1, v2, v2z = (F.run(v, 1, D=512, check=False)["cycles"] for v in ("V1", "V2", "V2Z"))
+    assert v2 < 1.5 * v1 and v2z < 1.2 * v1

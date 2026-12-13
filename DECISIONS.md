@@ -266,6 +266,11 @@ Ceo korak dekodiranja globalnog sloja u xcrysim-u (`step2/Q027_POLJE_DEKODIRANJE
 VPU-u ~22 takta, čitanje FP8 stavke iz LPDDR5X ~5), nezavisno od broja slojeva i KV glava: sa RoPE-om na VPU-u globalni sloj je
 4,0 puta sporiji (264 agenta, model zagušenja), a sa RoPE-om u DMA najviše 1,19 puta. Xcry_Zkvrot je zato potreban ako se
 pozicije stavaka menjaju pojedinačno (Q-027, tačka 1); bit i dalje nije dodeljen.
+*Dopuna (13. dec 2026, posle Q-027):* pozicije se menjaju pojedinačno, ali dobitak zavisi od dela glave koji se rotira:
+Gemma 4 E2B (p-RoPE 0,25) 2–5 % tokena, model sa punim RoPE-om ~1,5 puta. Predlog: Xcry_Zkvrot specifikovati kao proširenje
+(oblik `DMA.2D` / `DMA.GATHER` sa zastavicom rotacije i tabelom pozicija) i ugraditi u čip na 14 nm u izvedbi A' (16 parova
+po taktu, BF16, tabela cos / sin u postojećem SRAM-u polja; ~1 mm², 0,2 % čipa); novi SRAM za tabelu ne dodavati.
+Konačna odluka pri zamrzavanju RTL-a. Detalji: `step2/Q027_POLJE_DEKODIRANJE.md`.
 
 ## Otvorena pitanja
 
@@ -449,3 +454,11 @@ Taktova po koraku jednog agenta (1 / 48 / 264 agenta): samo atencija 4.371 / 5.7
 4.728 / 6.190 / 5.861; + RoPE na VPU-u 23.337 / 23.638 / 23.490; + RoPE u DMA (gornja granica) 6.745 / 7.023 / 6.979;
 sličnost na VPU-u dodaje još ~6 taktova po stavci, na nizu je skoro besplatna. Spajanje i bias = log(masa) koštaju 5–8 %.
 Otvoreno ostaju tačke (1) i (3) i procena površine Zkvrot-a u RTL-u. Detalji: `step2/Q027_POLJE_DEKODIRANJE.md`.
+*Odgovor (13. dec 2026), tačke (1)–(3) i površina:* (1) prema radu, ključevi se čuvaju bez RoPE-a i ponovo rotiraju kad god
+se okvir pomeri, pa važi „pozicija po ključu“; Gemma 4 E2B globalni slojevi imaju D = 512, 1 KV glavu i p-RoPE 0,25 (rotira se 128
+dimenzija). (2) Sa boljim rasporedom (3 bafera, RoPE petlja izmešana sa nalozima nizova) globalni sloj Gemma 4 E2B je sa RoPE-om
+na VPU-u 1,25 puta sporiji, a sa Zkvrot-om (gornja granica) 1,04 puta (264 agenta); sa običnim RoPE-om (D = 128) 3,1 puta.
+(3) Ceo token Gemma 4 E2B (procena, `step2/q027_token.py`): globalni slojevi 12–23 % koraka, RoPE na VPU-u +3 % (48 agenata) i
++6 % (264); sa Zkvrot-om +0,4 % i +1 %. Površina (Yosys + ASAP7 → 22 nm, `isa/rtl/synth_kvrot.py`): 16 parova po taktu u BF16 sa
+tabelom u postojećem SRAM-u ~1 mm² za čip (0,22 %); sa novim SRAM-om za tabelu 11 mm²; dvostepena tabela 2,6 mm². Q-027 je
+zatvoreno; odluka o ugradnji ide u P-012.
