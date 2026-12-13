@@ -42,6 +42,11 @@ def kda_params(h, k):
 
 def mla_params(h, m):
     qd = m["heads"] * (m["qk_nope"] + m["qk_rope"])
+    if m.get("q_lora_rank"):     # dec 2026: Q preko niskog ranga (DeepSeek-V3); bez toga kao do sada
+        q = h * m["q_lora_rank"] + m["q_lora_rank"] * qd
+        kv_a = h * (m["kv_lora_rank"] + m["qk_rope"])
+        kv_b = m["kv_lora_rank"] * m["heads"] * (m["qk_nope"] + m["v_dim"])
+        return q + kv_a + kv_b + m["heads"] * m["v_dim"] * h
     kv_a = h * (m["kv_lora_rank"] + m["qk_rope"])
     kv_b = m["kv_lora_rank"] * m["heads"] * (m["qk_nope"] + m["v_dim"])
     return h * qd + kv_a + kv_b + m["heads"] * m["v_dim"] * h

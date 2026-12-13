@@ -89,6 +89,15 @@ MX = am.model_extra(MD)
 WEIGHTS_GB = (MX["body_total"] * CFG["formats"][FMT] + MX["emb"] * CFG["embedding_bits"]) / 8 / 1e9
 
 
+def set_model(name, fmt=None):
+    """Promena modela roja (dec 2026, model_size.py). Posle poziva obavezno isprazniti keseve (revc_sensitivity.clear)."""
+    global MODEL, FMT, MD, MX, WEIGHTS_GB
+    MODEL, FMT = name, fmt or FMT
+    MD = CFG["models"][MODEL]
+    MX = am.model_extra(MD)
+    WEIGHTS_GB = (MX["body_total"] * CFG["formats"][FMT] + MX["emb"] * CFG["embedding_bits"]) / 8 / 1e9
+
+
 def state_gb():
     return MX["state_per_seq"] * OPT["state_bits"] / 8 / 1e9
 

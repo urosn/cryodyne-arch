@@ -244,6 +244,11 @@ na 8533 MT/s; analiza sa većim modelom.
 zajedničko je ~3.000 tokena po zahtevu (35 % tokena), a ne ceo početni kontekst kao u modelu. Sa tim deljenjem Quad-256 i dalje
 ima iste agente kao Quad-512 u 8k i alatima (480 / 1152; u 64k 240 prema 256): 48,2 / 24,1 / 115,7 na 1.000 USD, 1,5 / 4,5 / 2,5× GPU
 od 9.000 USD. Za Quad-256 nije presudno deljenje, nego veličina modela.
+*Dopuna (13. dec 2026), veličina modela (`step2/VELICINA_MODELA.md`, `step2/model_size.py`):* za Qwen3 235B (~125 GB) i Qwen3.5 397B
+(~212 GB) Quad-256, -512 i -1024 imaju isti broj agenata (osim 397B uz kratko deljenje u 64k) — za velike modele ograničava brzina po
+tokenu, ne kapacitet. Pravilo: do ~150 GB težina u MXFP4 Quad-256; 150–230 GB Quad-256 za kratke ili deljene kontekste, inače Quad-512;
+Quad-1024 bez smisla. DeepSeek-V3 671B ne stiže kriterijum na jednoj kartici (Q-026). Hibridni modeli daju K1 najviše (397B hibrid:
+2,4× više agenata od 235B sa čistom atencijom).
 
 ## Otvorena pitanja
 
@@ -410,3 +415,8 @@ AOT do nivoa polja (31a, 31e, 31f, 31i), JIT do nivoa čipa (31b, 31c, 31d, 31g,
 da se prevodi za svaku reviziju (put Itaniuma i ranog ROCm-a). Primeri koji rade: CUDA PTX, XLA na TPU, Android ART;
 primer koji nije doneo dovoljno: Apple Bitcode. Rizici: vreme prevođenja na domaćinu (P-008), gubitak od nekoliko %
 (izmeriti), promena ISA polja. Obrazloženje sa istorijom VLIW / RISC-V i JIT / AOT: `isa/Q025_AOT_JIT.md`.
+
+**Q-026 · Rad jednog modela na više K1 kartica (13. dec 2026).** Modeli klase DeepSeek-V3 / Kimi K2 (36B+ aktivnih parametara) na
+jednoj Quad kartici ne stižu kriterijum od 10 s po krugu, i to zbog brzine po tokenu, ne kapaciteta (`step2/VELICINA_MODELA.md`).
+Treba model podele slojeva (pipeline) ili eksperata (expert parallel) preko K1-link mreže: koliko kartica, kolika propusnost
+veze, i poređenje sa GPU ×8 modelovanim realnije (PCIe bez NVLink-a). Veza sa pitanjem interkonekcije data centra.
