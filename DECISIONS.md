@@ -272,6 +272,30 @@ Gemma 4 E2B (p-RoPE 0,25) 2–5 % tokena, model sa punim RoPE-om ~1,5 puta. Pred
 po taktu, BF16, tabela cos / sin u postojećem SRAM-u polja; ~1 mm², 0,2 % čipa); novi SRAM za tabelu ne dodavati.
 Konačna odluka pri zamrzavanju RTL-a. Detalji: `step2/Q027_POLJE_DEKODIRANJE.md`.
 
+**P-013 · 14. dec 2026 · Rezervisane vrednosti polja izazivaju izuzetak (predlog, nije zamrznuto)**
+Dopuna pravila P6 (P-009): ne samo nepoznata instrukcija nego i svaka rezervisana **vrednost polja** izaziva izuzetak —
+`dt` 0x9–0xF, `mask = 3` u `MXn.CFG`, bitovi 1–3 polja `layout`, bitovi 19–31 konfiguracione reči `MXn.CFG` i svako
+buduće slično polje. ILLEGAL za kodove i bitove, SHAPE gde je reč o obliku; u specifikaciji, xcrysim-u i RTL-u, sa testom.
+*Zašto:* to su najbolja mesta za buduća proširenja (Q-028), a provera u xcrysim-u (14. dec, commit d8e8ade) pokazuje da danas
+`dt = 9` ruši simulator (`KeyError`), a `layout = 2`, `mask = 3` (ponaša se kao 2) i bitovi 19 / 31 prolaze tiho. Stari čip bi
+tada na novi kod dao pogrešan rezultat bez greške. Pre 1.0 skoro besplatno, posle nemoguće. Detalji: `isa/Q028_XCRY_2029.md`, odeljak 5.
+
+**P-014 · 14. dec 2026 · „Kuke“ u hardveru za verovatna proširenja (predlog, nije zamrznuto)**
+Za verovatne trendove hardver prvog čipa napraviti nešto opštijim nego što ISA 1.0 traži, a mogućnost kasnije otključati
+imenovanim proširenjem na istom čipu (dekoder pripremljen mikrokodom ili konfigurabilnom tabelom, uključivanje firmverom).
+Kandidati: `Xcry_Zdgate` (dijagonalno skaliranje stanja u STU), `Xcry_Zmask` (maska iz bitne mape, `mask = 3`),
+`Xcry_Zmx6` (dekvantizacija MXFP6 / MXFP8 u putanji LDW). Imena se rezervišu bez dodele bitova, kao `Xcry_Zkvrot`.
+*Zašto:* proširenje inače ne stiže do već prodatih čipova (Q-028, odeljak 2). *Provera:* površina svake kuke u RTL-u, po uzoru
+na `isa/rtl/synth_kvrot.py`.
+
+**P-015 · 14. dec 2026 · Softver uporedo sa arhitekturom; put do tržišta preko proizvođača servera (predlog, nije zamrznuto)**
+Redosled proizvoda: čip → PCIe kartica → serverska kartica → sistemi u saradnji sa YADRO-om (oni rešavaju mehaniku i hlađenje,
+CRYODYNE određuje energetski okvir u arhitekturi). Softver (drajver, runtime, nisko-nivovski model, MLIR kompajler, PyTorch
+PrivateUse1 / `torch.compile`, vLLM) kreće odmah na simulatoru, pa na FPGA-u; mera: na dan tape-outa ciljni modeli rade na
+simulatoru. Partnerstvo sa YADRO-om početi FPGA karticom u njihovom serveru. Licenciranje IP-a tek kad postoji silicijum u upotrebi.
+*Zašto:* softver je najteži i najsporiji deo (i Tenstorrent zaostaje); bez toga kartice čekaju 12–24 meseca. Detalji i pitanja
+za YADRO: `docs/strategija/STRATEGIJA_2029.md`.
+
 ## Otvorena pitanja
 
 Napomena (12. dec 2026): Q-022 (površina SerDes-a pored LPDDR5X) i Q-023 (neravnoteža eksperata među čipovima)
@@ -462,3 +486,14 @@ na VPU-u 1,25 puta sporiji, a sa Zkvrot-om (gornja granica) 1,04 puta (264 agent
 +6 % (264); sa Zkvrot-om +0,4 % i +1 %. Površina (Yosys + ASAP7 → 22 nm, `isa/rtl/synth_kvrot.py`): 16 parova po taktu u BF16 sa
 tabelom u postojećem SRAM-u ~1 mm² za čip (0,22 %); sa novim SRAM-om za tabelu 11 mm²; dvostepena tabela 2,6 mm². Q-027 je
 zatvoreno; odluka o ugradnji ide u P-012.
+
+**Q-028 · Usklađenost Xcry-a sa razvojem AI-ja do 2029 (14. dec 2026).** Ne nova arhitektura, nego test postojećih odluka:
+scenariji 2029 kao skupovi brojeva, kroz xcrysim / ASTRA-sim / roofline; trendovi razvrstani na pouzdane (u silicijum),
+verovatne (proširenje ili kuka, P-014) i neizvesne (softver). Prvi pregled: dobro za formate, SSM, atenciju, MoE i aktivacije;
+praznine — MXFP6/MXFP8, dijagonalno gejtovanje stanja, proizvoljne maske (tree / difuzioni modeli), 2:4 retkost (svesno
+odbaciti). Otvoreno: scenariji u `step0/scenarios_2029.yaml`, proračun za D-48, površina kuka. Detalji: `isa/Q028_XCRY_2029.md`.
+
+**Q-029 · Poslovni model i partnerstvo sa YADRO-om (14. dec 2026).** Da li i kako ponoviti Tenstorrent model (hardver, sistemi,
+licenciranje IP-a) za rusko tržište; struktura srpske IP firme sa ruskim partnerom; uslovi saradnje sa YADRO-om (format kartice,
+veza između kartica, telemetrija, ko drži kupca, isključivost, zaštita IP-a). Pod hipotezom bez sankcija — stvarni status
+proveriti. Detalji: `docs/strategija/STRATEGIJA_2029.md`.
