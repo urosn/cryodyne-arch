@@ -30,6 +30,8 @@ Sve odluke i otvorena pitanja: [`DECISIONS.md`](DECISIONS.md). Rečnik imena: [`
 Izveštaj o arhitekturi (PDF, srpski i engleski): [`docs/izvestaj/`](docs/izvestaj/).
 Ukupni trošak po agentu (TCO) prema GPU-u iz 2029: [`docs/tco/CRYODYNE_K1_TCO.pdf`](docs/tco/CRYODYNE_K1_TCO.pdf).
 Ciljna arhitektura na 22 nm (rev D) i BOM: [`step2/K1_REVD_22.md`](step2/K1_REVD_22.md).
+Strategija izlaska na tržište 2029 (Tenstorrent model, YADRO, softver uporedo sa čipom): [`docs/strategija/`](docs/strategija/).
+Usklađenost Xcry ISA sa trendovima 2029 i proširenja `Xcry_Z…`: [`isa/Q028_XCRY_2029.md`](isa/Q028_XCRY_2029.md).
 
 ## Pravila
 
