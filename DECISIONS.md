@@ -497,3 +497,11 @@ odbaciti). Otvoreno: scenariji u `step0/scenarios_2029.yaml`, proračun za D-48,
 licenciranje IP-a) za rusko tržište; struktura srpske IP firme sa ruskim partnerom; uslovi saradnje sa YADRO-om (format kartice,
 veza između kartica, telemetrija, ko drži kupca, isključivost, zaštita IP-a). Pod hipotezom bez sankcija — stvarni status
 proveriti. Detalji: `docs/strategija/STRATEGIJA_2029.md`.
+
+**Q-030 · JEPA modeli sveta kao referentno opterećenje (16. dec 2026).** Da li D-48 / Xcry 0.4.0 izvršavaju planiranje
+V-JEPA 2-AC (CEM, 800 uzoraka × 10 iteracija, prediktor 300M) i šta od šest zahteva (dvosmerna atencija, ugradnja delova,
+slučajni brojevi, top-k, malo kašnjenje, unazadni prolaz) već postoji. *Prvi odgovor:* svih šest se pokriva postojećim
+instrukcijama ili softverom (vrsta 1); stavke 1, 3 i 4 provereno u xcrysim-u (`isa/tests/test_jepa_wm.py`). Planiranje je
+ograničeno računanjem: W1 ~4,7 s na D-48 i ~2,6 s na Duo u FP8 (RTX 4090: 16 s, izmereno u radu), ali ~1,5× sporije od
+pretpostavljenog GPU-a iz 2029; BF16 3× sporije. `Xcry_Zmask` donosi ~4 % (W2), RNG instrukcija nije potrebna.
+Otvoreno: tačnost prediktora u FP8 (korak 1), ceo sloj prediktora na 24 polja u xcrysim-u. Detalji: `step2/Q030_JEPA_WM.md`.
