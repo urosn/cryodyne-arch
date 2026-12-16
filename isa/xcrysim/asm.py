@@ -23,7 +23,7 @@ ABI = {"zero": 0, "ra": 1, "sp": 2, "gp": 3, "tp": 4, "t0": 5, "t1": 6, "t2": 7,
        **{f"a{i}": 10 + i for i in range(8)}, **{f"s{i}": 16 + i for i in range(2, 12)},
        "t3": 28, "t4": 29, "t5": 30, "t6": 31}
 
-RV_R = {"add", "sub", "mul", "and", "or", "xor", "sll", "srl", "sra", "slt", "sltu", "div", "divu", "rem", "remu"}
+RV_R = {"add", "sub", "mul", "mulh", "mulhsu", "mulhu", "and", "or", "xor", "sll", "srl", "sra", "slt", "sltu", "div", "divu", "rem", "remu"}
 RV_I = {"addi", "andi", "ori", "xori", "slli", "srli", "srai", "slti"}
 RV_B = {"beq", "bne", "blt", "bge", "bltu", "bgeu"}
 RV_F3 = {"fadd.s", "fsub.s", "fmul.s", "fdiv.s", "fmax.s", "fmin.s"}

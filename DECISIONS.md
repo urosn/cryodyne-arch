@@ -296,6 +296,19 @@ simulatoru. Partnerstvo sa YADRO-om početi FPGA karticom u njihovom serveru. Li
 *Zašto:* softver je najteži i najsporiji deo (i Tenstorrent zaostaje); bez toga kartice čekaju 12–24 meseca. Detalji i pitanja
 za YADRO: `docs/strategija/STRATEGIJA_2029.md`.
 
+**P-016 · 16. dec 2026 · Širi VPU: 128 operacija po taktu po nizu (predlog, nije zamrznuto)**
+Danas 64 trake po polju (dva niza). Dva nezavisna opterećenja traže više: atencija (step4: 0,79 pri 64 op/takt prema 0,97
+pri 128) i sloj prediktora V-JEPA 2-AC (Q-030: rezidualno + LayerNorm 14 % vremena sloja, 186 taktova po redu od 1024).
+*Zašto sada:* broj traka je hardver (vrsta 3), ne može naknadno. *Provera:* površina i snaga VPU-a sa 128 traka u RTL-u
+(`rtl/xcry_vpu.v`, parametar L), pa ponovo `isa/xcc/jepa_layer.py` i `step4/attn_tile_model.py`.
+
+**P-017 · 16. dec 2026 · Statistika za LayerNorm u epilogu niza (predlog za proučavanje, nije zamrznuto)**
+Epilog `MX.ST` već računa zbir po redu (online softmax). Uz zbir kvadrata, srednja vrednost i varijansa izlaza sloja dobile bi
+se pri pražnjenju akumulatora, bez posebnog prolaza VPU-a; zbirovi se sabiraju preko blokova kolona u deskriptoru statistike.
+Polje `rowop` je puno (0–3), slobodni su bitovi 19–31 reči `MXn.CFG`. Kandidat za kuku (P-014) i ime `Xcry_Zlnstat`.
+*Procena:* do ~10 % na sloju prediktora i slično kod transformera; nije simulirano. *Provera:* površina u `xcry_drain.v`,
+dobitak na celom sloju u xcrysim-u.
+
 ## Otvorena pitanja
 
 Napomena (12. dec 2026): Q-022 (površina SerDes-a pored LPDDR5X) i Q-023 (neravnoteža eksperata među čipovima)
@@ -497,3 +510,11 @@ odbaciti). Otvoreno: scenariji u `step0/scenarios_2029.yaml`, proračun za D-48,
 licenciranje IP-a) za rusko tržište; struktura srpske IP firme sa ruskim partnerom; uslovi saradnje sa YADRO-om (format kartice,
 veza između kartica, telemetrija, ko drži kupca, isključivost, zaštita IP-a). Pod hipotezom bez sankcija — stvarni status
 proveriti. Detalji: `docs/strategija/STRATEGIJA_2029.md`.
+
+**Q-031 · Usaglašenost jezgra sa RV32IM i zvanični riscv-arch-test (16. dec 2026).** Test usaglašenosti
+(`isa/tests/test_rv32im_conformance.py`) našao je da je jezgro specifikovano kao RV32IMF, a da `mulh`, `mulhsu` i `mulhu` nisu
+postojali ni u xcrysim-u ni u RTL-u (ispravljeno u 0.4.1) i da je `div`/`rem` u xcrysim-u računat u pokretnom zarezu (ispravljeno).
+Otvoreno: podskupu RV32I nedostaju `sltiu`, `lb`, `lh`, `lbu`, `lhu`, `sb`, `sh`, `auipc`, `jal`, `jalr`, `fence`, `ecall`, a
+xcrysim ne izvršava binarni kod, pa zvanični riscv-arch-test ne može da se pokrene. Bez toga standardni kompajler (GCC, LLVM)
+ne može da cilja jezgro. Predlog: dopuniti podskup, dodati izvršavanje binarnog koda u xcrysim i pokretati riscv-arch-test na
+simulatoru i RTL-u. Detalji: `isa/CHANGES_v0.4.1.md`.
