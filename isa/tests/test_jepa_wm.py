@@ -163,3 +163,23 @@ def test_cem_elite_selection_with_vtopk():
     idx = _get(ch, 0x3000, (64,), fp.FP32)[:k].astype(int)
     assert list(idx) == list(np.argsort(E, kind="stable")[:k])
     assert ch.t < 400, ch.t                     # 13 VTOPK po 4 takta + petlja: zanemarljivo prema predviđanju
+
+
+# ------------------------------------------------------------------ sloj prediktora (xcc/jepa_layer.py)
+def test_attn_prefill_bidirectional_with_key_padding():
+    """Dvosmerna atencija iz generatora xcc/attn_prefill.py; kljucevi iza 'valid' iskljuceni pomerajem kolona."""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "xcc"))
+    import attn_prefill
+    r = attn_prefill.run_attn(128, 64, causal=False, valid=100)
+    assert r["err"] < 5e-3, r["err"]
+    c = attn_prefill.run_attn(128, 64)                     # podrazumevano ostaje kauzalno
+    assert c["err"] < 5e-3
+
+
+def test_add_layernorm_on_vpu():
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "xcc"))
+    import jepa_layer
+    r = jepa_layer.run_add_ln(8)
+    assert r["err_h"] == 0.0
+    assert r["err_n"] < 0.07, r["err_n"]                  # izlaz u FP8 (E4M3)
+    assert r["per_row"] < 250, r["per_row"]

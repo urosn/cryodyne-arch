@@ -1,0 +1,57 @@
+{
+ "rows": [
+  {
+   "part": "QKV 1024 -> 3072",
+   "cycles": 102776.71875,
+   "flop": 1623195648.0,
+   "how": "simulirano, 1 polje x 256 redova, FP8, greska 0.0e+00"
+  },
+  {
+   "part": "izlaz atencije 1024 -> 1024",
+   "cycles": 34863.2578125,
+   "flop": 541065216.0,
+   "how": "simulirano, 1 polje x 256 redova, FP8, greska 0.0e+00"
+  },
+  {
+   "part": "MLP gore 1024 -> 4096, GELU",
+   "cycles": 136989.9375,
+   "flop": 2164260864.0,
+   "how": "simulirano, 1 polje x 256 redova, FP8, greska 0.0e+00"
+  },
+  {
+   "part": "MLP dole 4096 -> 1024",
+   "cycles": 134624.6015625,
+   "flop": 2164260864.0,
+   "how": "simulirano, 1 polje x 256 redova, FP8, greska 0.0e+00"
+  },
+  {
+   "part": "atencija, 16 glava od 64 (258 -> 320)",
+   "cycles": 176544.0,
+   "flop": 272646144.0,
+   "how": "simulirano po glavi, dvosmerno, BF16, greska 1.1e-03"
+  },
+  {
+   "part": "2 x (rezidualno + LayerNorm)",
+   "cycles": 96040.5,
+   "flop": 0.0,
+   "how": "simulirano, VPU, 186 taktova po redu, greska 2.8e-02"
+  }
+ ],
+ "layer_cycles": 681839.015625,
+ "io": {
+  "cycles": 94486.369140625,
+  "flop": 1487929344,
+  "how": "simulirano (izlaz 1024 -> 1536, srazmerno na 1408)"
+ },
+ "step_cycles": 16458622.744140625,
+ "step_flop": 163858219008.0,
+ "efficiency_fp8": 0.6076518160403463,
+ "w1_s_per_action_one_chip": 6.095786201533564,
+ "dp24_mesh": {
+  "cycles": 34617,
+  "one_tile_cycles": 34593,
+  "slowdown": 1.0006937819790132,
+  "err": 0.0,
+  "dram_bytes_per_cycle": 726.9787676575094
+ }
+}

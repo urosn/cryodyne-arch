@@ -89,9 +89,44 @@ Detalji koji nisu očigledni iz tabele:
   na 320. Izračunato: 4 % sporije u W2, a u W1 razlike nema. Zmask nije presudan za modele sveta.
 - **Glava 32 (W4):** Q K^T i P V koriste pola niza; atencija je 24 % posla u W4, pa je W4 ~24 % sporiji nego sa glavom 64.
 
-## 4. Granice ove procene
+## 4. Ceo sloj prediktora u xcrysim-u (`isa/xcc/jepa_layer.py`, 16. dec 2026)
 
-- Test atencije je jedan niz i serijski raspored (čekanje na semafor posle svakog `MX.ST`): meri
+Pokretanje: `python3 isa/xcc/jepa_layer.py` (rezultat `isa/results/jepa_layer.json`, ~25 s).
+Raspored je paralelan po podacima: svako polje računa svoje uzorke sa celim težinama, koje čita iz LPDDR5X.
+Svaki deo je simuliran u xcrysim-u i proveren prema NumPy-ju; brojevi su taktovi po uzorku (258 tokena).
+
+| Deo sloja | Taktova po uzorku | Efikasnost (prema FP8) | Kako |
+| --- | --- | --- | --- |
+| QKV 1024 → 3072 | 102.777 | 0,96 | `xcc/gemm.py`, FP8 |
+| izlaz atencije 1024 → 1024 | 34.863 | 0,95 | `xcc/gemm.py`, FP8 |
+| MLP gore 1024 → 4096, GELU | 136.990 | 0,96 | `xcc/gemm.py`, FP8 |
+| MLP dole 4096 → 1024 | 134.625 | 0,98 | `xcc/gemm.py`, FP8 |
+| atencija, 16 glava od 64 | 176.544 | **0,09** | `xcc/attn_prefill.py`, dvosmerno, BF16, 258 → 320 |
+| 2 × (rezidualno + LayerNorm) | 96.040 | — | VPU kernel, 186 taktova po redu od 1024 |
+| **sloj ukupno** | **681.839** | **0,61** (ceo korak sa ulazom i izlazom) | |
+
+**Izračunato iz simulacije:** W1 traje **6,1 s po akciji na jednom D-48** (procena u odeljku 2 bila je 4,7 s sa
+efikasnošću 0,80), odnosno ~3,4 s na Duo kartici. Prema RTX 4090 (16 s) to je i dalje 2,6× brže na jednom čipu.
+
+**Nalaz 5: linearni slojevi su skoro savršeni, a usko grlo su atencija i VPU.** Množenja matrica rade sa
+95–98 % efikasnosti. Atencija je samo 6 % operacija, ali 26 % vremena: glava od 64 daje po jedan `MX.MM` od 64 reda
+po bloku, pa troškovi `LDW`, punjenja niza i tri BF16 prolaza (D-010) prevladavaju. LayerNorm i rezidualno sabiranje
+su 14 % vremena. Zajedno su to ~40 % vremena sloja na 6 % operacija.
+
+**Nalaz 6: 24 polja ne zagušuju mrežu ni DRAM.** Množenje 1024 → 1024 na svih 24 polja istovremeno, sa modelom
+mreže `mesh`, traje 1,001 puta duže nego na jednom polju; DRAM je opterećen 727 od 1.213 B po taktu (60 %), jer
+svako polje samo čita sve težine. Sa `NOC.MCAST` od jednog čitanja to bi palo ~24 puta, ali zasad nije potrebno.
+
+**Šta bi podiglo efikasnost (procena, nije simulirano):** atencija sa blokom upita od 256 redova umesto 64
+(jedan `LDW` za četiri bloka), ili Q/K/V u FP8 (jedan prolaz umesto tri); širi VPU (P-016) i statistika za
+LayerNorm u epilogu (P-017). Gornja granica ako bi atencija i VPU bili besplatni: ~0,85 efikasnosti, ~4,3 s.
+
+## 5. Granice ove procene
+
+- Simulacija sloja: 256 redova po polju (dva bloka po uzorku zaokružena srazmerno), atencija jedne glave
+  pomnožena sa 16, ulazna i izlazna projekcija jednom po koraku. Vremenski model xcrysim-a je procena
+  (`isa/README.md`), nije izveden iz RTL-a ni izmeren na silicijumu.
+- Test atencije u `test_jepa_wm.py` je jedan niz i serijski raspored (čekanje na semafor posle svakog `MX.ST`): meri
   ispravnost, ne brzinu. Efikasnost niza je preuzeta iz step4 (0,80; raspon 0,56–0,90).
 - Uzeto je da prediktor pri planiranju vidi jedan kadar (W1); rad to ne navodi. Sa 4 kadra posao raste
   4,4× (W2).
@@ -99,9 +134,9 @@ Detalji koji nisu očigledni iz tabele:
 - Iskorišćenje RTX 4090 (0,50) izvedeno je iz jednog broja (16 s), koji uključuje i sve van prediktora.
 - GPU 2029 je pretpostavka repozitorijuma, a ne proizvod.
 
-## 5. Šta sledi
+## 6. Šta sledi
 
 1. Korak 1: tačnost V-JEPA 2-AC u FP8 (prediktor), na GPU-u (nalaz 3).
-2. Ceo sloj prediktora (24 polja, ping-pong) u xcrysim-u, preko `xcc/gemm.py`, za stvarnu efikasnost.
+2. Atencija sa glavom 64: blok upita 256 i FP8 varijanta u `xcc/attn_prefill.py` (nalaz 5).
 3. Ako modeli sveta uđu u poslovnu priču: tražiti oblast gde odlučuje vreme odluke i dokaz o njemu
    (roboti, dronovi, sertifikovani sistemi), a ne sirova brzina (nalaz 2).

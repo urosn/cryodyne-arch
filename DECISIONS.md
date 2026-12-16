@@ -505,3 +505,6 @@ instrukcijama ili softverom (vrsta 1); stavke 1, 3 i 4 provereno u xcrysim-u (`i
 ograničeno računanjem: W1 ~4,7 s na D-48 i ~2,6 s na Duo u FP8 (RTX 4090: 16 s, izmereno u radu), ali ~1,5× sporije od
 pretpostavljenog GPU-a iz 2029; BF16 3× sporije. `Xcry_Zmask` donosi ~4 % (W2), RNG instrukcija nije potrebna.
 Otvoreno: tačnost prediktora u FP8 (korak 1), ceo sloj prediktora na 24 polja u xcrysim-u. Detalji: `step2/Q030_JEPA_WM.md`.
+*Dopuna (16. dec 2026), ceo sloj u xcrysim-u (`isa/xcc/jepa_layer.py`):* efikasnost koraka prediktora 0,61 prema FP8 (ne 0,80),
+W1 6,1 s po akciji na D-48. Množenja 0,95–0,98; atencija (glava 64, BF16) 6 % operacija a 26 % vremena; LayerNorm na VPU-u 14 %.
+24 polja paralelno po podacima: mreža i DRAM ne usporavaju (×1,001, 60 % DRAM-a). Sledeće: atencija sa blokom upita 256 i u FP8.

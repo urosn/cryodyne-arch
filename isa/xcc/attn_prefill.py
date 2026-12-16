@@ -43,6 +43,7 @@ def layout(T, d, skew=None):
             take(f"P{a}{p}", BLK * BLK * 2)
     take("STAT", (T // BLK) * BLK * 16)
     take("STINIT", 16)
+    take("BIAS", BLK * 4)                          # Q-030: red pomeraja za kljuceve (0 ili -1e30), FP32
     A["_end"] = off
     return A
 
@@ -55,8 +56,13 @@ def blocks_for(n):
     return out
 
 
-def gen_attn(T, d=256, skew=None):
+def gen_attn(T, d=256, skew=None, causal=True, valid=None):
+    """Q-030 (16. dec 2026): causal=False daje dvosmernu atenciju (svaki blok upita prolazi sve blokove kljuceva,
+    mask = 0). valid < T: kljucevi od valid do T su poravnanje (npr. kadar od 258 tokena u nizu od 320); u
+    poslednjem bloku kljuceva iskljucuje ih pomeraj kolona u epilogu (CFG bias = -1e30), bez Xcry_Zmask-a."""
     assert T % BLK == 0 and d % 64 == 0 and d // 64 <= 4
+    valid = T if valid is None else valid
+    assert causal or T - BLK < valid <= T, "poravnanje mora biti unutar poslednjeg bloka"
     A = layout(T, d, skew)
     n, nb = T // BLK, d // 64
     g = Gen()
@@ -65,7 +71,8 @@ def gen_attn(T, d=256, skew=None):
     PF = {0: 2, 1: 6}
     SD = {0: 3, 1: 7}
     SI = 9
-    pro = ["# xcc attn_prefill: causal attention, %d tokens, d = %d, blocks of %d" % (T, d, BLK)]
+    pro = ["# xcc attn_prefill: %s attention, %d tokens, d = %d, blocks of %d"
+           % ("causal" if causal else "bidirectional", T, d, BLK)]
     g.L = pro
     g.e(f"fli f1, 1/sqrt({d})")
     # statistics of every block: m = -inf, l = 0 (DMA from a 16-byte constant with source stride 0)
@@ -79,7 +86,8 @@ def gen_attn(T, d=256, skew=None):
     for a in (0, 1):
         for i in blocks_for(n)[a]:
             stat = (A["STAT"] + i * BLK * 16, BLK, 4, 16, FP32)
-            for j in range(i + 1):
+            last = i if causal else n - 1
+            for j in range(last + 1):
                 g.L = []
                 g.L.append(f"# MX{a}: block {i}, chunk {j}")
                 sacc = 2 * (j % 2)
@@ -90,7 +98,10 @@ def gen_attn(T, d=256, skew=None):
                     g.e(f"MX{a}.{'MMZ' if b == 0 else 'MM'} acc{sacc}, "
                         f"{g.desc(TD[a]['mm'], A['Q'] + (i * BLK) * d * 2 + b * 128, BLK, 64, d * 2, BF16)}")
                 tds = g.desc(TD[a]["stat"], *stat)
-                c = 64 | (1 << 7) | (TD[a]["stat"] << 9) | ((1 if j == i else 0) << 16)
+                c = 64 | (1 << 7) | (TD[a]["stat"] << 9) | ((1 if causal and j == i else 0) << 16)
+                if not causal and valid < T and j == n - 1:  # pomeraj kolona: CFG ga uzima pri izdavanju
+                    c |= 4 | (TD[a]["st"] << 3)
+                    g.desc(TD[a]["st"], A["BIAS"], 1, BLK, BLK * 4, FP32)
                 g.e(f"li t1, {c}")
                 g.e(f"MX{a}.CFG t1, f1")
                 if first_st[0]:
@@ -111,7 +122,7 @@ def gen_attn(T, d=256, skew=None):
                         sem += f", s={PF[a]}"
                     g.e(f"MX{a}.{'MMZ' if j == 0 else 'MM'} acc{2 * cb + 1}, "
                         f"{g.desc(TD[a]['mm'], pb, BLK, BLK, BLK * 2, BF16)}{sem}")
-                if j == i:                       # O / l -> O rows of block i (FP32)
+                if j == last:                    # O / l -> O rows of block i (FP32)
                     g.e(f"li t1, {(2 << 7) | (TD[a]['stat'] << 9)}")
                     g.e(f"MX{a}.CFG t1, f0")
                     for cb in range(nb):
@@ -137,33 +148,41 @@ def gen_attn(T, d=256, skew=None):
     return "\n".join(out) + "\n", A
 
 
-def reference(q, k, v):
+def reference(q, k, v, causal=True, valid=None):
     T, d = q.shape
     s = (q.astype(np.float64) @ k.astype(np.float64).T) / np.sqrt(d)
-    s = np.where(np.tril(np.ones((T, T), bool)), s, -np.inf)
+    keep = np.tril(np.ones((T, T), bool)) if causal else np.ones((T, T), bool)
+    if valid is not None:
+        keep[:, valid:] = False
+    s = np.where(keep, s, -np.inf)
     p = np.exp(s - s.max(1, keepdims=True))
     return (p / p.sum(1, keepdims=True)) @ v.astype(np.float64)
 
 
-def run_attn(T=512, d=256, seed=3, timing=None, skew=None):
+def run_attn(T=512, d=256, seed=3, timing=None, skew=None, causal=True, valid=None):
     import xcrysim as X
     from xcrysim import fp
     rng = np.random.default_rng(seed)
     q = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
     k = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
     v = fp.round_to(rng.standard_normal((T, d)), fp.BF16)
-    src, A = gen_attn(T, d, skew)
+    src, A = gen_attn(T, d, skew, causal, valid)
     chip = X.Chip([X.assemble(src)], timing=timing)
 
     def put(addr, arr, dt):
         chip.mem.put(addr, fp.to_bytes(np.asarray(arr, np.float32).reshape(-1), dt))
     put(A["Q"], q, fp.BF16); put(A["K"], k, fp.BF16); put(A["V"], v, fp.BF16)
     put(A["STINIT"], np.array([-np.inf, 0, 0, 0]), fp.FP32)
+    vb = T if valid is None else valid
+    put(A["BIAS"], np.where(np.arange(BLK) + T - BLK < vb, 0.0, -1e30), fp.FP32)
     cyc = chip.run()
     O = fp.from_bytes(chip.mem.get(A["O"], T * d * 4), fp.FP32, T * d).reshape(T, d)
-    ref = reference(q, k, v)
-    err = float(np.max(np.abs(O - ref)) / np.max(np.abs(ref)))
-    macs = 2 * sum((i + 1) for i in range(T // BLK)) * BLK * BLK * d     # computed blocks (incl. masked half)
+    ref = reference(q, k, v, causal, valid)
+    use = slice(0, T if valid is None else valid)
+    err = float(np.max(np.abs(O[use] - ref[use])) / np.max(np.abs(ref[use])))
+    n = T // BLK
+    blocks = sum((i + 1) for i in range(n)) if causal else n * n
+    macs = 2 * blocks * BLK * BLK * d     # computed blocks (incl. masked half)
     st = chip.tiles[0].stats
     return dict(T=T, d=d, cycles=cyc, err=err, per_token=cyc / T, sram=A["_end"],
                 util_bf16=macs / (cyc * 2 * 4096 / 2), mx_busy=st["mx_busy"], chip=chip)
