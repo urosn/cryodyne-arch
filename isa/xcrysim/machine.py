@@ -29,7 +29,8 @@ T = YAML["timing"]
 ISA_CSR = isa_def.isa_csr_value(YAML)     # 0.4 (P-009): xcry_isa
 TPROF_CSR = isa_def.tprof_value(YAML)     # 0.4 (P-009): xcry_tprof (T1)
 TRAPS = {"ILLEGAL": 0x01, "RANGE": 0x02, "PROT": 0x03, "ALIGN": 0x04, "SHAPE": 0x05, "ECC_UE": 0x06,
-         "SEM_OVF": 0x07, "WDOG": 0x08, "NOC_ERR": 0x09, "LINK_ERR": 0x0A}   # spec section 8
+         "SEM_OVF": 0x07, "WDOG": 0x08, "NOC_ERR": 0x09, "LINK_ERR": 0x0A,   # spec section 8
+         "ECALL": 0x0B, "EBREAK": 0x0C}   # 0.4.2: ecall / ebreak (precizan izuzetak jezgra, domacin ga obradjuje)
 
 
 class HazardError(Exception):
@@ -907,6 +908,29 @@ class Chip:
                 if not any(wk == k and lo <= a0 and a1 <= hi and (wr or not write) for wk, lo, hi, wr in tl.windows):
                     raise Trap("PROT", f"{k} [0x{a0:x}, 0x{a1:x}) is outside the DMA windows of tile {tl.idx}")
 
+    def _amap(self, tl):
+        """0.4.2: indeks instrukcije -> bajt-adresa, isto kao rtl/xcry_enc.py (li i fli mogu biti dve reci)."""
+        if getattr(tl, "_amap", None) is None:
+            import os as _os
+            import sys as _sys
+            rtl = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "rtl")
+            if rtl not in _sys.path:
+                _sys.path.insert(0, rtl)
+            import xcry_enc
+            _, amap = xcry_enc.encode(tl.prog)
+            tl._amap = amap
+            tl._rmap = {v: k for k, v in amap.items()}
+        return tl._amap
+
+    def _baddr(self, tl, idx):
+        return self._amap(tl)[idx]
+
+    def _bindex(self, tl, addr):
+        self._amap(tl)
+        if addr not in tl._rmap or tl._rmap[addr] >= len(tl.prog):
+            raise Trap("ALIGN", f"skok na 0x{addr:x}, gde ne pocinje instrukcija")
+        return tl._rmap[addr]
+
     def _trap(self, tl, name, unit, pc, msg="", stop_queue=True):
         """Imprecise unit exception or precise core trap: record, stop the queue, the core takes the
         interrupt and its handler executes WFI (spec section 8)."""
@@ -951,6 +975,7 @@ class Chip:
         """Load a new program into a reset tile and let it run (TILE_RESET released)."""
         tl = self.tiles[tile]
         tl.prog, tl.labels = program
+        tl._amap = None
         tl.pc, tl.halted, tl.in_reset, tl.busy_until = 0, False, False, self.t
         tl.stall = ""
 
@@ -1052,33 +1077,50 @@ class Chip:
                  "divu": lambda: u1 // u2 if u2 else 0xFFFFFFFF,
                  "rem": lambda: x1 - q * x2 if x2 else x1, "remu": lambda: u1 % u2 if u2 else u1}[op]()
             tl.setx(a["rd"], v)
-        elif op in ("addi", "andi", "ori", "xori", "slli", "srli", "srai", "slti"):
+        elif op in ("addi", "andi", "ori", "xori", "slli", "srli", "srai", "slti", "sltiu"):
             x1, u1, im = tl.sx(a["rs1"]), tl.xr(a["rs1"]), a["imm"]
             v = {"addi": lambda: x1 + im, "andi": lambda: u1 & im, "ori": lambda: u1 | im,
                  "xori": lambda: u1 ^ im, "slli": lambda: u1 << (im & 31), "srli": lambda: u1 >> (im & 31),
-                 "srai": lambda: x1 >> (im & 31), "slti": lambda: int(x1 < im)}[op]()
+                 "srai": lambda: x1 >> (im & 31), "slti": lambda: int(x1 < im),
+                 "sltiu": lambda: int(u1 < (im & 0xFFFFFFFF))}[op]()   # 0.4.2: imm prosiren znakom, poredi se neoznaceno
             tl.setx(a["rd"], v)
         elif op == "li":
             tl.setx(a["rd"], a["imm"])
         elif op == "mv":
             tl.setx(a["rd"], tl.xr(a["rs1"]))
-        elif op in ("lw", "sw", "flw", "fsw"):
+        elif op in ("lw", "sw", "flw", "fsw", "lb", "lh", "lbu", "lhu", "sb", "sh"):
+            n = {"lb": 1, "lbu": 1, "sb": 1, "lh": 2, "lhu": 2, "sh": 2}.get(op, 4)
             addr = (tl.xr(a["rs1"]) + a["off"]) & 0xFFFFFFFF
-            if addr + 4 > SRAM_SIZE:
+            if addr % n:                                   # 0.4.2: neporavnat pristup je izuzetak (kao u RTL-u)
+                raise Trap("ALIGN", f"{op} na adresi 0x{addr:x}")
+            if addr + n > SRAM_SIZE:
                 raise SimError(f"jezgro sme samo u lokalni SRAM, adresa 0x{addr:x}")
-            reg = [(("sram", i), addr, addr + 4)]
+            reg = [(("sram", i), addr, addr + n)]
             buf = mem.sram[i]
-            if op in ("lw", "flw"):
+            if op in ("lw", "flw", "lb", "lh", "lbu", "lhu"):
                 self._core_access(tl, reads=reg, what=ins.text)
-                raw = bytes(buf[addr:addr + 4])
-                if op == "lw":
-                    tl.setx(a["r"], int.from_bytes(raw, "little"))
-                else:
+                raw = bytes(buf[addr:addr + n])
+                if op == "flw":
                     tl.f[a["r"]] = np.frombuffer(raw, np.float32)[0]
+                else:
+                    tl.setx(a["r"], int.from_bytes(raw, "little", signed=op in ("lb", "lh")))
             else:
                 self._core_access(tl, writes=reg, what=ins.text)
-                buf[addr:addr + 4] = (tl.xr(a["r"]).to_bytes(4, "little") if op == "sw"
-                                      else np.float32(tl.f[a["r"]]).tobytes())
+                buf[addr:addr + n] = (np.float32(tl.f[a["r"]]).tobytes() if op == "fsw"
+                                      else (tl.xr(a["r"]) & ((1 << 8 * n) - 1)).to_bytes(n, "little"))
+        elif op == "auipc":                                # 0.4.2: bajt-adrese kao u masinskom kodu (rtl/xcry_enc.py)
+            tl.setx(a["rd"], self._baddr(tl, tl.pc) + a["imm"])
+        elif op == "jal":
+            tl.setx(a["rd"], self._baddr(tl, tl.pc + 1))
+            nxt = a["target"]
+        elif op == "jalr":
+            t = (tl.xr(a["rs1"]) + a["off"]) & 0xFFFFFFFE
+            tl.setx(a["rd"], self._baddr(tl, tl.pc + 1))
+            nxt = self._bindex(tl, t)
+        elif op == "fence":                                # 0.4.2: jezgro vec pristupa memoriji redom; ne ceka Xcry naloge
+            pass
+        elif op in ("ecall", "ebreak"):
+            raise Trap(op.upper(), op)
         elif op in ("beq", "bne", "blt", "bge", "bltu", "bgeu"):
             x1, x2, u1, u2 = tl.sx(a["rs1"]), tl.sx(a["rs2"]), tl.xr(a["rs1"]), tl.xr(a["rs2"])
             if {"beq": x1 == x2, "bne": x1 != x2, "blt": x1 < x2, "bge": x1 >= x2,

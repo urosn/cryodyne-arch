@@ -529,3 +529,9 @@ Otvoreno: podskupu RV32I nedostaju `sltiu`, `lb`, `lh`, `lbu`, `lhu`, `sb`, `sh`
 xcrysim ne izvršava binarni kod, pa zvanični riscv-arch-test ne može da se pokrene. Bez toga standardni kompajler (GCC, LLVM)
 ne može da cilja jezgro. Predlog: dopuniti podskup, dodati izvršavanje binarnog koda u xcrysim i pokretati riscv-arch-test na
 simulatoru i RTL-u. Detalji: `isa/CHANGES_v0.4.1.md`.
+*Dopuna (17. dec 2026), Xcry 0.4.2:* svih 12 RV32I instrukcija dodato u xcrysim, enkoder i RTL (ranije je RTL svako
+učitavanje radio kao `lw` i svako upisivanje pisao 4 bajta); `fence` bez dejstva, `ecall`/`ebreak` su izuzeci 0x0B/0x0C,
+neporavnat pristup je ALIGN. Usput ispravljeno u RTL-u: PC izuzetka (bio je PC + 4) i kod izuzetka VPU-a (sve je bilo SHAPE).
+Otvoreno ostaje izvršavanje binarnog koda u xcrysim-u (zvanični riscv-arch-test) i privilegovani CSR-ovi, ako ikad zatrebaju.
+Detalji: `isa/CHANGES_v0.4.2.md`.
+

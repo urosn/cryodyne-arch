@@ -32,7 +32,7 @@ def run1(lines, traps=True):
 
 # ---------------------------------------------------------------- 1. CSR
 def test_version_and_csr_values():
-    assert Y["version"] in ("0.4.0", "0.4.1")       # 0.4.1: VABS, RV32M high multiplies (CHANGES_v0.4.1.md)
+    assert Y["version"] in ("0.4.0", "0.4.1", "0.4.2")       # 0.4.1: VABS, RV32M high multiplies (CHANGES_v0.4.1.md)
     assert M.ISA_CSR == 0x0004               # major 0, minor 4, no extensions
     assert M.TPROF_CSR == 1 == T1["id"]
     _, tl = run1(["csrr t0, xcry_isa", "csrr t1, xcry_tprof", "csrr t2, 0x7cc", "wfi"])

@@ -15,7 +15,9 @@ OPS = dict(lui=0x37, auipc=0x17, jal=0x6F, jalr=0x67, br=0x63, load=0x03, store=
 F3 = dict(add=0, sub=0, sll=1, slt=2, sltu=3, xor=4, srl=5, sra=5, **{"or": 6, "and": 7},
           mul=0, mulh=1, mulhsu=2, mulhu=3, div=4, divu=5, rem=6, remu=7)
 BR = dict(beq=0, bne=1, blt=4, bge=5, bltu=6, bgeu=7)
-IMM = dict(addi=0, slti=2, xori=4, ori=6, andi=7, slli=1, srli=5, srai=5)
+IMM = dict(addi=0, slti=2, sltiu=3, xori=4, ori=6, andi=7, slli=1, srli=5, srai=5)
+LD = dict(lb=0, lh=1, lw=2, lbu=4, lhu=5)       # 0.4.2
+SD = dict(sb=0, sh=1, sw=2)
 CSR = None
 
 
@@ -88,6 +90,8 @@ def encode(prog):
         op, a = ins.op, ins.args
         if ins.xcry:
             return [ins.word]
+        if op == "illegal":                                   # 0.4.2: .insn of an unassigned word (P6 tests)
+            return [a["word"]]
         if op == "li":
             return _li(a["rd"], a["imm"])
         if op == "fli":
@@ -109,10 +113,22 @@ def encode(prog):
             if op in ("slli", "srli", "srai"):
                 im = (im & 31) | (0x400 if op == "srai" else 0)
             return [_i(im, a["rs1"], IMM[op], a["rd"], OPS["opimm"])]
-        if op in ("lw", "flw"):
-            return [_i(a["off"], a["rs1"], 2, a["r"], OPS["load"] if op == "lw" else OPS["fload"])]
-        if op in ("sw", "fsw"):
-            return [_s(a["off"], a["r"], a["rs1"], 2, OPS["store"] if op == "sw" else OPS["fstore"])]
+        if op in LD or op == "flw":
+            return [_i(a["off"], a["rs1"], LD.get(op, 2), a["r"], OPS["load"] if op != "flw" else OPS["fload"])]
+        if op in SD or op == "fsw":
+            return [_s(a["off"], a["r"], a["rs1"], SD.get(op, 2), OPS["store"] if op != "fsw" else OPS["fstore"])]
+        if op == "auipc":                                     # 0.4.2
+            return [(a["imm"] & 0xFFFFF000) | (a["rd"] << 7) | OPS["auipc"]]
+        if op == "jal":
+            return [_j(addr[a["target"]] - here, a["rd"])]
+        if op == "jalr":
+            return [_i(a["off"], a["rs1"], 0, a["rd"], OPS["jalr"])]
+        if op == "fence":
+            return [0x0FF0000F]                               # fence iorw, iorw
+        if op == "ecall":
+            return [0x00000073]
+        if op == "ebreak":
+            return [0x00100073]
         if op in BR:
             return [_b(addr[a["target"]] - here, a["rs2"], a["rs1"], BR[op])]
         if op in ("beqz", "bnez"):

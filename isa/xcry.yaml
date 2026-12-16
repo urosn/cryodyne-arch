@@ -1,8 +1,8 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.4.1"
-date: "2026-12-16"
+version: "0.4.2"
+date: "2026-12-17"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
   custom-0: 0x0B
