@@ -63,14 +63,14 @@ def gen_gemm(M, K, N, tiles, act=1):
     return "\n".join(L) + "\n"
 
 
-def run_gemm(M, K, N, tiles, seed=0, timing=None):
+def run_gemm(M, K, N, tiles, seed=0, timing=None, act=1):
     """Assemble, run on the simulator, compare with NumPy. Returns dict."""
     import xcrysim as X
     from xcrysim import fp
     rng = np.random.default_rng(seed)
     A = fp.round_to(rng.standard_normal((M, K)), fp.FP8E4M3)
     W = fp.round_to(rng.standard_normal((K, N)) * 0.1, fp.FP8E4M3)
-    prog = X.assemble(gen_gemm(M, K, N, tiles))
+    prog = X.assemble(gen_gemm(M, K, N, tiles, act))
     chip = X.Chip([prog] * tiles, dram_bytes=max(32 << 20, K * N + (1 << 20)), timing=timing)
     chip.mem.put(X.DRAM_BASE, fp.to_bytes(W.reshape(-1), fp.FP8E4M3))
     Nt = N // tiles
@@ -86,7 +86,7 @@ def run_gemm(M, K, N, tiles, seed=0, timing=None):
     cyc = chip.run()
     C = np.concatenate([fp.from_bytes(chip.mem.get(cbase, M * Nt * 2, tile=t), fp.BF16, M * Nt).reshape(M, Nt)
                         for t in range(tiles)], axis=1)
-    ref = fp.round_to(fp.silu((A.astype(np.float64) @ W).astype(np.float32)), fp.BF16)
+    ref = fp.round_to(fp.ACT[act]((A.astype(np.float64) @ W).astype(np.float32)), fp.BF16)
     err = float(np.max(np.abs(C - ref)) / np.max(np.abs(ref)))
     ideal = M * K * N / (2 * 64 * 64 * tiles)     # two arrays per tile
     return dict(cycles=cyc, util=ideal / cyc, err=err, tiles=tiles)

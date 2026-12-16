@@ -125,3 +125,52 @@ scenarios:
 # Modeli izbaceni iz aktivnog skupa (ne mere se u koraku 1, ne ulaze u korak 2):
 excluded_models:
   bitnet_b158_2b4t: {reason: "D-004 - ternarni modeli jos nisu dokazani na velikoj skali", source: https://huggingface.co/microsoft/bitnet-b1.58-2B-4T}
+
+# ---------------------------------------------------------------------------------------------------
+# Q-030 (16. dec 2026): JEPA modeli sveta (JEPA-WM) - referentno opterecenje van jezickih modela.
+# Ne ulazi u scenarije P/D (cita ga samo step2/jepa_wm.py). Izvor V-JEPA 2: arXiv 2506.09985 (Tabela 12,
+# odeljak 3.1, Tabela 3, Dodatak B.2). Polja "assumption" su procene.
+world_models:
+  vjepa2_vitg_encoder:
+    family: vit_encoder
+    source: "arXiv 2506.09985, Tabela 12: ViT-g, 1B, sirina 1408, dubina 40, 22 glave, MLP 6144; ugradnja 2x16x16"
+    width: 1408
+    depth: 40
+    heads: 22            # glava 1408 / 22 = 64
+    mlp: 6144
+    tubelet: [2, 16, 16]
+    image: 256           # 16 x 16 = 256 tokena po kadru (odeljak 3.1, ulazi 256 x 256)
+  vjepa2_ac_predictor:
+    family: vit_predictor_block_causal
+    source: "arXiv 2506.09985, odeljak 3.1: ~300M, 24 sloja, 16 glava, sirina 1024, GELU; blokovski kauzalna atencija"
+    width: 1024
+    depth: 24
+    heads: 16            # glava 64
+    mlp: 4096            # assumption: 4 x sirina (rad navodi samo ~300M; 24 x 12 x 1024^2 = 302M se slaze)
+    tokens_per_frame: 258   # 256 delova + akcija + stanje (assumption: po jedan token za akciju i stanje)
+    out_dim: 1408        # predikcija u prostoru kodera (energija L1 nad 256 x 1408)
+    action_dim: 7
+  small_wm_predictor:
+    family: vit_predictor
+    source: "assumption: laboratorijski JEPA-WM (red velicine EB-JEPA / DINO-WM); dimenzije kao ViT-s iz Tabele 12 rada V-JEPA 2"
+    width: 384
+    depth: 12
+    heads: 12            # glava 32 (polovina niza 64 x 64 u Q K^T)
+    mlp: 1536
+    tokens_per_frame: 66    # assumption: 8 x 8 delova + akcija + stanje
+    out_dim: 384
+    action_dim: 7
+
+wm_scenarios:
+  # planiranje: CEM sa I iteracija, N uzoraka, horizont H, k najboljih; jedan prolaz kodera po akciji (trenutni kadar i cilj)
+  - {id: W1, predictor: vjepa2_ac_predictor, encoder: vjepa2_vitg_encoder, N: 800, I: 10, H: 1, k: 10, context_frames: 1,
+     note: "V-JEPA 2-AC kako je objavljen (Tabela 3: 800 uzoraka, 10 iteracija, horizont 1; Dodatak B.2: top 10); RTX 4090 ~16 s po akciji"}
+  - {id: W2, predictor: vjepa2_ac_predictor, encoder: vjepa2_vitg_encoder, N: 800, I: 10, H: 1, k: 10, context_frames: 4,
+     note: "assumption: isto, ali prediktor vidi 4 kadra konteksta (blokovski kauzalno); kontekst pri planiranju rad ne navodi"}
+  - {id: W3, predictor: vjepa2_ac_predictor, encoder: vjepa2_vitg_encoder, N: 64, I: 5, H: 1, k: 8, context_frames: 1,
+     note: "assumption: smanjen budzet za upravljanje u petlji (cilj ~10 Hz)"}
+  - {id: W4, predictor: small_wm_predictor, encoder: null, N: 300, I: 10, H: 5, k: 10, context_frames: 1,
+     note: "assumption: mali laboratorijski model sveta, tezine staju u SRAM cipa"}
+wm_reference_gpu:
+  rtx4090: {bf16_tflops_fp32acc: 165.2, measured_W1_s_per_action: 16,
+            source: "16 s: arXiv 2506.09985 Tabela 3 (provereno 16. dec 2026); 165,2 TF: NVIDIA Ada beleska (BF16 tenzorski, FP32 akumulacija) - nije ponovo provereno"}
