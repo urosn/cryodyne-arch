@@ -58,6 +58,10 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
   wire [31:0] immu = {ir[31:12], 12'd0};
   wire signed [31:0] sx1 = x1, sx2 = x2;
   wire [31:0] sdiv = sx1 / sx2, srem = sx1 % sx2, sra_i = sx1 >>> ir[24:20], sra_r = sx1 >>> x2[4:0];
+  // 0.4.1: gornja polovina proizvoda (RV32M: MULH, MULHSU, MULHU); svi cinioci izricito prosireni na 64 bita
+  wire [63:0] p_ss = {{32{x1[31]}}, x1} * {{32{x2[31]}}, x2};
+  wire [63:0] p_su = {{32{x1[31]}}, x1} * {32'd0, x2};
+  wire [63:0] p_uu = {32'd0, x1} * {32'd0, x2};
   // Xcry fields
   wire [2:0] a_op = ir[31:29]; wire [3:0] a_w = ir[28:25]; wire [4:0] a_s = ir[11:7];
   wire [3:0] i_sub = ir[31:28]; wire [7:0] i_arg = ir[27:20];
@@ -157,6 +161,9 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
           endcase
           7'h33: if (f7 == 7'h01) case (f3)                              // M
               3'd0: wx(rd, x1 * x2);
+              3'd1: wx(rd, p_ss[63:32]);
+              3'd2: wx(rd, p_su[63:32]);
+              3'd3: wx(rd, p_uu[63:32]);
               3'd4: wx(rd, (x2 == 0) ? 32'hFFFFFFFF : sdiv);
               3'd5: wx(rd, (x2 == 0) ? 32'hFFFFFFFF : x1 / x2);
               3'd6: wx(rd, (x2 == 0) ? x1 : srem);

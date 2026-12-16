@@ -688,7 +688,7 @@ def vpu_case():
            "    li t1, 0\n    VLD v1, td0, t1\n    li t1, 64\n    VLD v2, td0, t1\n    li t1, 128\n    VLD v3, td0, t1\n"
            "    VADD v4, v1, v2\n    VSUB v5, v1, v2\n    VMUL v6, v1, v2\n    VMUL v7, v1, v3\n    VFMA v7, v2, v3\n"
            "    VMAX v8, v1, v2\n    VMIN v9, v1, v2\n    VCMPLT v10, v1, v2\n    VCMPEQ v11, v1, v1\n"
-           "    fli f1, 1.5\n    VADD.F v12, v1, f1\n    VSUB.F v13, v1, f1\n    VMUL.F v14, v1, f1\n    VFMA.F v14, v2, f1\n"
+           "    fli f1, 1.5\n    VADD.F v12, v1, f1\n    VSUB.F v13, v1, f1\n    VABS v13, v13\n    VMUL.F v14, v1, f1\n    VFMA.F v14, v2, f1\n"
            "    VEXP v15, v3\n    VMUL v16, v1, v1\n    VRSQRT v16, v16\n    VRCP v17, v2\n    VSILU v18, v3\n    VGELU v19, v3\n"
            "    VCMPLT v0, v1, v2\n    VSEL v20, v1, v2\n    VQRES v21, v1\n"
            "    VREDMAX f2, v1\n    VREDSUM f3, v1\n    VREDARGMAX t2, v2\n"

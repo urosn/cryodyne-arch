@@ -1,8 +1,8 @@
 # Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.4.0"
-date: "2026-12-12"
+version: "0.4.1"
+date: "2026-12-16"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
   custom-0: 0x0B
@@ -85,6 +85,7 @@ instructions:
   - {name: VFMA, opcode: custom-1, funct3: 0, format: R, funct7: 3, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd] = v[rd] + v[rs1] * v[rs2]"}
   - {name: VMAX, opcode: custom-1, funct3: 0, format: R, funct7: 4, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd] = max(v[rs1], v[rs2])"}
   - {name: VMIN, opcode: custom-1, funct3: 0, format: R, funct7: 5, operands: "v(rd), v(rs1), v(rs2)", sync: true, pseudo: "v[rd] = min(v[rs1], v[rs2])"}
+  - {name: VABS, opcode: custom-1, funct3: 0, format: R, funct7: 6, operands: "v(rd), v(rs1)", sync: true, pseudo: "v[rd] = |v[rs1]|   # 0.4.1 (Q-030): clears the sign bit, also for -0, inf and NaN (payload kept)"}
   - {name: VADD.F, opcode: custom-1, funct3: 0, format: R, funct7: 8, operands: "v(rd), v(rs1), f(rs2)", sync: true, pseudo: "v[rd] = v[rs1] + f[rs2]"}
   - {name: VSUB.F, opcode: custom-1, funct3: 0, format: R, funct7: 9, operands: "v(rd), v(rs1), f(rs2)", sync: true, pseudo: "v[rd] = v[rs1] - f[rs2]"}
   - {name: VMUL.F, opcode: custom-1, funct3: 0, format: R, funct7: 10, operands: "v(rd), v(rs1), f(rs2)", sync: true, pseudo: "v[rd] = v[rs1] * f[rs2]"}

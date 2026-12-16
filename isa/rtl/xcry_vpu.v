@@ -266,6 +266,7 @@ module xcry_vlane (input [6:0] fn, input [31:0] a, input [31:0] b, input [31:0] 
     7'd3, 7'd11: y = fma;
     7'd4: y = lt ? b : a;
     7'd5: y = lt ? a : b;
+    7'd6: y = {1'b0, a[30:0]};                                     // 0.4.1: VABS
     7'd16: y = eu;
     7'd17: y = rs;
     7'd18: y = rd;
@@ -523,7 +524,10 @@ module xcry_vpu #(parameter L = 64) (
         end
         S_EXEC: begin
           st <= S_IDLE; done <= 1'b1;
-          if (!f3) V[rd] <= lane_y;
+          if (!f3) begin                                          // 0.4.1: unknown funct7 traps ILLEGAL (P6)
+            if (f7 <= 7'd6 || (f7 >= 7'd8 && f7 <= 7'd11) || (f7 >= 7'd16 && f7 <= 7'd24)) V[rd] <= lane_y;
+            else begin trap_v <= 1'b1; trap_code <= 8'h01; end
+          end
           else case (f7)
             7'd0, 7'd1: begin                                    // VLD / VST
               if (!(dt == 0 || dt == 1 || dt == 3 || (!is_st && (dt == 2 || dt == 4 || dt == 7)))) begin

@@ -1,8 +1,8 @@
-# Xcry 0.4.0 — referenca instrukcija
+# Xcry 0.4.1 — referenca instrukcija
 
-Generisano iz `isa/xcry.yaml` (2026-12-12). Ne menjati rucno.
+Generisano iz `isa/xcry.yaml` (2026-12-16). Ne menjati rucno.
 
-Ukupno: **58 instrukcija** (15 asinhronih, 43 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
+Ukupno: **59 instrukcija** (15 asinhronih, 44 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
 
 ## Formati
 
@@ -64,6 +64,7 @@ Ukupno: **58 instrukcija** (15 asinhronih, 43 sinhronih). Sistolicki nalozi post
 | `VFMA` | R | 3 | v(rd), v(rs1), v(rs2) | sinhrona | `v[rd] = v[rd] + v[rs1] * v[rs2]` |
 | `VMAX` | R | 4 | v(rd), v(rs1), v(rs2) | sinhrona | `v[rd] = max(v[rs1], v[rs2])` |
 | `VMIN` | R | 5 | v(rd), v(rs1), v(rs2) | sinhrona | `v[rd] = min(v[rs1], v[rs2])` |
+| `VABS` | R | 6 | v(rd), v(rs1) | sinhrona | `v[rd] = \|v[rs1]\|   # 0.4.1 (Q-030): clears the sign bit, also for -0, inf and NaN (payload kept)` |
 | `VADD.F` | R | 8 | v(rd), v(rs1), f(rs2) | sinhrona | `v[rd] = v[rs1] + f[rs2]` |
 | `VSUB.F` | R | 9 | v(rd), v(rs1), f(rs2) | sinhrona | `v[rd] = v[rs1] - f[rs2]` |
 | `VMUL.F` | R | 10 | v(rd), v(rs1), f(rs2) | sinhrona | `v[rd] = v[rs1] * f[rs2]` |

@@ -13,7 +13,7 @@ import numpy as np
 OPS = dict(lui=0x37, auipc=0x17, jal=0x6F, jalr=0x67, br=0x63, load=0x03, store=0x23, opimm=0x13, op=0x33,
            fload=0x07, fstore=0x27, opfp=0x53, system=0x73)
 F3 = dict(add=0, sub=0, sll=1, slt=2, sltu=3, xor=4, srl=5, sra=5, **{"or": 6, "and": 7},
-          mul=0, div=4, divu=5, rem=6, remu=7)
+          mul=0, mulh=1, mulhsu=2, mulhu=3, div=4, divu=5, rem=6, remu=7)
 BR = dict(beq=0, bne=1, blt=4, bge=5, bltu=6, bgeu=7)
 IMM = dict(addi=0, slti=2, xori=4, ori=6, andi=7, slli=1, srli=5, srai=5)
 CSR = None
@@ -102,7 +102,7 @@ def encode(prog):
         if op in ("add", "sub", "and", "or", "xor", "sll", "srl", "sra", "slt", "sltu"):
             f7 = 0x20 if op in ("sub", "sra") else 0
             return [_r(f7, a["rs2"], a["rs1"], F3[op], a["rd"], OPS["op"])]
-        if op in ("mul", "div", "divu", "rem", "remu"):
+        if op in ("mul", "mulh", "mulhsu", "mulhu", "div", "divu", "rem", "remu"):
             return [_r(1, a["rs2"], a["rs1"], F3[op], a["rd"], OPS["op"])]
         if op in IMM:
             im = a["imm"]

@@ -1037,13 +1037,20 @@ class Chip:
                 cost = self._exec_sync(tl, ins, f)
                 if cost is False:
                     return False
-        elif op in ("add", "sub", "mul", "and", "or", "xor", "sll", "srl", "sra", "slt", "sltu", "div", "divu", "rem", "remu"):
+        elif op in ("add", "sub", "mul", "mulh", "mulhsu", "mulhu", "and", "or", "xor", "sll", "srl", "sra", "slt",
+                    "sltu", "div", "divu", "rem", "remu"):
             x1, x2 = tl.sx(a["rs1"]), tl.sx(a["rs2"])
             u1, u2 = tl.xr(a["rs1"]), tl.xr(a["rs2"])
-            v = {"add": x1 + x2, "sub": x1 - x2, "mul": x1 * x2, "and": u1 & u2, "or": u1 | u2, "xor": u1 ^ u2,
-                 "sll": u1 << (u2 & 31), "srl": u1 >> (u2 & 31), "sra": x1 >> (u2 & 31), "slt": int(x1 < x2),
-                 "sltu": int(u1 < u2), "div": int(x1 / x2) if x2 else -1, "divu": u1 // u2 if u2 else 0xFFFFFFFF,
-                 "rem": int(math.fmod(x1, x2)) if x2 else x1, "remu": u1 % u2 if u2 else u1}[op]
+            # 0.4.1: deljenje celim brojevima (ranije int(x1 / x2) i math.fmod u pokretnom zarezu, netacno za velike
+            # kolicnike); kolicnik se zaokruzuje ka nuli, ostatak ima znak deljenika (RISC-V M)
+            q = (abs(x1) // abs(x2)) * (1 if (x1 < 0) == (x2 < 0) else -1) if x2 else -1
+            v = {"add": lambda: x1 + x2, "sub": lambda: x1 - x2, "mul": lambda: x1 * x2,
+                 "mulh": lambda: (x1 * x2) >> 32, "mulhsu": lambda: (x1 * u2) >> 32, "mulhu": lambda: (u1 * u2) >> 32,
+                 "and": lambda: u1 & u2, "or": lambda: u1 | u2, "xor": lambda: u1 ^ u2,
+                 "sll": lambda: u1 << (u2 & 31), "srl": lambda: u1 >> (u2 & 31), "sra": lambda: x1 >> (u2 & 31),
+                 "slt": lambda: int(x1 < x2), "sltu": lambda: int(u1 < u2), "div": lambda: q,
+                 "divu": lambda: u1 // u2 if u2 else 0xFFFFFFFF,
+                 "rem": lambda: x1 - q * x2 if x2 else x1, "remu": lambda: u1 % u2 if u2 else u1}[op]()
             tl.setx(a["rd"], v)
         elif op in ("addi", "andi", "ori", "xori", "slli", "srli", "srai", "slti"):
             x1, u1, im = tl.sx(a["rs1"]), tl.xr(a["rs1"]), a["imm"]
@@ -1217,6 +1224,10 @@ class Chip:
         if op in ("VADD.F", "VSUB.F", "VMUL.F", "VFMA.F"):
             x, y = V[f["rs1"]], np.float32(tl.f[f["rs2"]])
             V[f["rd"]] = {"VADD.F": x + y, "VSUB.F": x - y, "VMUL.F": x * y, "VFMA.F": V[f["rd"]] + x * y}[op]
+            tl.stats["vpu"] += 1
+            return self.T["vpu_cycles"]
+        if op == "VABS":      # 0.4.1: brise bit znaka (i za -0, beskonacnost i NaN)
+            V[f["rd"]] = (V[f["rs1"]].view(np.uint32) & np.uint32(0x7FFFFFFF)).view(np.float32)
             tl.stats["vpu"] += 1
             return self.T["vpu_cycles"]
         if op == "VQRES":     # 0.3.3 (D-010): remainder after rounding to FP8 E4M3
