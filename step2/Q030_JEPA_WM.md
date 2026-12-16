@@ -119,7 +119,7 @@ svako polje samo čita sve težine. Sa `NOC.MCAST` od jednog čitanja to bi palo
 
 **Šta bi podiglo efikasnost (procena, nije simulirano):** atencija sa blokom upita od 256 redova umesto 64
 (jedan `LDW` za četiri bloka), ili Q/K/V u FP8 (jedan prolaz umesto tri); širi VPU (P-016) i statistika za
-LayerNorm u epilogu (P-017). Gornja granica ako bi atencija i VPU bili besplatni: ~0,85 efikasnosti, ~4,3 s.
+LayerNorm u epilogu (P-017), predlozi u posebnom PR-u. Gornja granica ako bi atencija i VPU bili besplatni: samo množenja, 409.255 taktova po sloju umesto 681.839, W1 ~3,7 s.
 
 ## 5. Granice ove procene
 
