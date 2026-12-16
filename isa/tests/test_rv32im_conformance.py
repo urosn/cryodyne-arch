@@ -132,13 +132,126 @@ def test_rtl_vpu_with_vabs_matches_xcrysim():
     assert not (exact & set(rep["vreg_diffs"])), rep["vreg_diffs"]
 
 
-def test_known_rv32i_gaps():
-    """Instrukcije RV32I koje podskup jos nema; kad se dodaju, ovaj spisak se smanjuje (zapis u CHANGES)."""
-    missing = []
-    for ins in ("sltiu t0, t1, 5", "lb t0, 0(t1)", "lh t0, 0(t1)", "lbu t0, 0(t1)", "lhu t0, 0(t1)",
-                "sb t0, 0(t1)", "sh t0, 0(t1)", "auipc t0, 1", "jal ra, x", "jalr t0, 0(t1)", "fence", "ecall"):
-        try:
-            X.assemble(ins.replace(" x", " end") + "\nend:\nwfi")
-        except Exception:
-            missing.append(ins.split()[0])
-    assert missing == ["sltiu", "lb", "lh", "lbu", "lhu", "sb", "sh", "auipc", "jal", "jalr", "fence", "ecall"], missing
+def test_rv32i_previous_gaps_now_assemble():
+    """0.4.2: instrukcije koje su do 0.4.1 nedostajale (Q-031) sada postoje u asembleru i enkoderu."""
+    import xcry_enc
+    src = ("sltiu t0, t1, 5\nlb t0, 0(t1)\nlh t0, 0(t1)\nlbu t0, 0(t1)\nlhu t0, 0(t1)\nsb t0, 0(t1)\n"
+           "sh t0, 0(t1)\nauipc t0, 1\njal ra, end\njalr t0, 0(t1)\nfence\necall\nebreak\nret\nend:\nwfi")
+    prog = X.assemble(src)[0]
+    words, _ = xcry_enc.encode(prog)
+    assert words[11] == 0x00000073 and words[12] == 0x00100073 and words[10] == 0x0FF0000F
+
+
+# ------------------------------------------------------------------ 0.4.2: ostatak RV32I
+LS_SRC = """
+    li s0, 0x3000
+    li t0, 0x8180FF7F
+    sw t0, 0(s0)
+    lb t1, 0(s0)
+    sw t1, 0x100(s0)
+    lb t1, 1(s0)
+    sw t1, 0x104(s0)
+    lbu t1, 3(s0)
+    sw t1, 0x108(s0)
+    lh t1, 2(s0)
+    sw t1, 0x10C(s0)
+    lhu t1, 2(s0)
+    sw t1, 0x110(s0)
+    lh t1, 0(s0)
+    sw t1, 0x114(s0)
+    li t2, 0x12345678
+    sb t2, 4(s0)
+    sb t2, 6(s0)
+    sh t2, 8(s0)
+    sh t2, 14(s0)
+    li t3, -7
+    sltiu t4, t3, -1
+    sw t4, 0x118(s0)
+    sltiu t4, t3, 5
+    sw t4, 0x11C(s0)
+    sltiu t4, zero, 1
+    sw t4, 0x120(s0)
+    fence
+    auipc t5, 2
+    sw t5, 0x124(s0)
+    jal ra, f1
+    sw a0, 0x128(s0)
+    sw ra, 0x12C(s0)
+    la_x:
+    auipc t6, 0
+    addi t6, t6, 16
+    jalr s1, 0(t6)
+    li a1, 111
+    li a1, 222
+    sw a1, 0x130(s0)
+    sw s1, 0x134(s0)
+    wfi
+f1:
+    li a0, 77
+    ret
+"""
+
+
+def _ls_run():
+    ch = X.Chip([X.assemble(LS_SRC)])
+    ch.run()
+    m = ch.mem.sram[0]
+    w = lambda o: int.from_bytes(bytes(m[0x3000 + o:0x3004 + o]), "little")
+    return ch, w
+
+
+def test_loads_stores_sltiu_jumps_match_spec():
+    import xcry_enc
+    ch, w = _ls_run()
+    assert w(0x100) == 0x7F and w(0x104) == 0xFFFFFFFF and w(0x108) == 0x81
+    assert w(0x10C) == 0xFFFF8180 and w(0x110) == 0x8180 and w(0x114) == 0xFFFFFF7F
+    assert bytes(ch.mem.sram[0][0x3004:0x3010]) == bytes([0x78, 0, 0x78, 0, 0x78, 0x56, 0, 0, 0, 0, 0x78, 0x56])
+    assert w(0x118) == 1 and w(0x11C) == 0 and w(0x120) == 1      # -7 < 0xFFFFFFFF neoznaceno; -7 > 5 neoznaceno
+    prog = ch.tiles[0].prog
+    _, amap = xcry_enc.encode(prog)
+    k_auipc = next(k for k, ins in enumerate(prog) if ins.op == "auipc")
+    assert w(0x124) == amap[k_auipc] + 0x2000
+    assert w(0x128) == 77
+    k_jal = next(k for k, ins in enumerate(prog) if ins.op == "jal")
+    assert w(0x12C) == amap[k_jal + 1]
+    assert w(0x130) == 222                                          # jalr preskace "li a1, 111"
+    k_jalr = next(k for k, ins in enumerate(prog) if ins.op == "jalr" and ins.args["rd"] != 0)
+    assert w(0x134) == amap[k_jalr + 1]
+
+
+def test_misaligned_and_ecall_trap():
+    for src, code in (("li t0, 0x1001\nlh t1, 0(t0)\nwfi", 0x04), ("li t0, 0x1002\nsw t1, 0(t0)\nwfi", 0x04),
+                      ("ecall\nwfi", 0x0B), ("ebreak\nwfi", 0x0C)):
+        ch = X.Chip([X.assemble(src)], traps=True)
+        ch.run()
+        assert ch.tiles[0].trap and ch.tiles[0].trap["code"] == code, (src, ch.tiles[0].trap)
+
+
+@pytest.mark.skipif(shutil.which("iverilog") is None or not os.environ.get("XCRY_SLOW"),
+                    reason="RTL celog cipa: treba Icarus Verilog i XCRY_SLOW=1")
+def test_rtl_loads_stores_jumps_match_xcrysim():
+    import cosim_units as CU
+    r = CU.chip_case("RV32I ostatak", {0: LS_SRC}, lambda ch: None, maxc=100000)
+    assert not r["notes"], r["notes"]
+    assert r["sram_changed_bytes"] > 0
+    assert r["sram_diff_bytes"] == 0, CU._chip_diff[:5]
+
+
+@pytest.mark.skipif(shutil.which("iverilog") is None or not os.environ.get("XCRY_SLOW"),
+                    reason="RTL celog cipa: treba Icarus Verilog i XCRY_SLOW=1")
+def test_rtl_trap_codes_and_issue_pc():
+    """ECALL (0x0B), neporavnat lh (ALIGN 0x04) i nedodeljen funct7 VPU-a (ILLEGAL 0x01, ranije SHAPE): kod i PC
+    instrukcije koja je izazvala izuzetak (ranije je RTL javljao PC + 4)."""
+    import functools
+    import cosim_units as CU
+    w = (7 << 25) | (2 << 20) | (1 << 15) | (3 << 7) | 0x2B
+    chip = CU.X.Chip
+    CU.X.Chip = functools.partial(chip, traps=True)
+    try:
+        for src, note in (("    li t0, 5\n    ecall\n    wfi\n", "TRAP tile 0 code 0b pc 4"),
+                          ("    li t0, 0x1001\n    lh t1, 0(t0)\n    wfi\n", "TRAP tile 0 code 04 pc 8"),
+                          (f"    .insn 0x{w:08x}\n    wfi\n", "TRAP tile 0 code 01 pc 0")):
+            r = CU.chip_case("trap", {0: src}, lambda ch: None, maxc=20000)
+            assert r["notes"] == [note], r["notes"]
+    finally:
+        CU.X.Chip = chip

@@ -24,7 +24,7 @@ ABI = {"zero": 0, "ra": 1, "sp": 2, "gp": 3, "tp": 4, "t0": 5, "t1": 6, "t2": 7,
        "t3": 28, "t4": 29, "t5": 30, "t6": 31}
 
 RV_R = {"add", "sub", "mul", "mulh", "mulhsu", "mulhu", "and", "or", "xor", "sll", "srl", "sra", "slt", "sltu", "div", "divu", "rem", "remu"}
-RV_I = {"addi", "andi", "ori", "xori", "slli", "srli", "srai", "slti"}
+RV_I = {"addi", "andi", "ori", "xori", "slli", "srli", "srai", "slti", "sltiu"}
 RV_B = {"beq", "bne", "blt", "bge", "bltu", "bgeu"}
 RV_F3 = {"fadd.s", "fsub.s", "fmul.s", "fdiv.s", "fmax.s", "fmin.s"}
 RV_FC = {"flt.s", "fle.s", "feq.s"}
@@ -138,7 +138,7 @@ def _one(mn, ops, consts, labels, ln, raw):
             m = "li"
     elif m == "mv":
         a = dict(rd=_xreg(ops[0]), rs1=_xreg(ops[1]))
-    elif m in ("lw", "sw", "flw", "fsw"):
+    elif m in ("lw", "sw", "flw", "fsw", "lb", "lh", "lbu", "lhu", "sb", "sh"):   # 0.4.2: bajt i poluvec
         mm = re.fullmatch(r"(.*)\((\w+)\)", ops[1])
         if not mm:
             raise AsmError("ocekivano pomeraj(reg)")
@@ -162,8 +162,27 @@ def _one(mn, ops, consts, labels, ln, raw):
         a = dict(rd=_xreg(ops[0]), rs1=_reg(ops[1], "f", 32))
     elif m == "fli":   # pseudo: u pravom kodu lui + fmv.w.x
         a = dict(rd=_reg(ops[0], "f", 32), val=_fimm(ops[1], consts))
-    elif m in ("nop", "wfi"):
+    elif m in ("nop", "wfi", "ecall", "ebreak"):
         a = {}
+    elif m == "fence":                            # 0.4.2: operandi (iorw, iorw) se prihvataju i zanemaruju
+        a = {}
+    elif m == "auipc":                            # 0.4.2: rd = adresa ove instrukcije + (imm << 12)
+        a = dict(rd=_xreg(ops[0]), imm=(_imm(ops[1], consts) & 0xFFFFF) << 12)
+    elif m == "jal":                              # 0.4.2: "jal oznaka" (rd = ra) ili "jal rd, oznaka"
+        a = dict(rd=1, target=_label(ops[0], labels)) if len(ops) == 1 else \
+            dict(rd=_xreg(ops[0]), target=_label(ops[1], labels))
+    elif m == "jalr":                             # 0.4.2: "jalr rs1", "jalr rd, off(rs1)" ili "jalr rd, rs1, off"
+        if len(ops) == 1:
+            a = dict(rd=1, rs1=_xreg(ops[0]), off=0)
+        elif len(ops) == 3:
+            a = dict(rd=_xreg(ops[0]), rs1=_xreg(ops[1]), off=_imm(ops[2], consts))
+        else:
+            mm = re.fullmatch(r"(.*)\((\w+)\)", ops[1])
+            if not mm:
+                raise AsmError("ocekivano jalr rd, pomeraj(reg)")
+            a = dict(rd=_xreg(ops[0]), rs1=_xreg(mm.group(2)), off=_imm(mm.group(1) or "0", consts))
+    elif m == "ret":
+        m, a = "jalr", dict(rd=0, rs1=1, off=0)
     elif m == "csrw":       # 0.3.2: csrw csr, rs1
         a = dict(csr=_csr(ops[0]), rs1=_xreg(ops[1]))
     elif m == "csrr":       # 0.3.2: csrr rd, csr

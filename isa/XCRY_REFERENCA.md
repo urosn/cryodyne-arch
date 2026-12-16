@@ -1,6 +1,6 @@
-# Xcry 0.4.1 — referenca instrukcija
+# Xcry 0.4.2 — referenca instrukcija
 
-Generisano iz `isa/xcry.yaml` (2026-12-16). Ne menjati rucno.
+Generisano iz `isa/xcry.yaml` (2026-12-17). Ne menjati rucno.
 
 Ukupno: **59 instrukcija** (15 asinhronih, 44 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
 

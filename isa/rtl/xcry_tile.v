@@ -35,6 +35,7 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   wire d_req, d_we, d_gnt, d_rv; wire [31:0] d_addr; wire [511:0] d_wdata, d_rdata; wire [63:0] d_wbe;
   assign req[20] = d_req; assign we[20] = d_we; assign addr[20*32 +: 32] = d_addr; assign wdata[20*LW +: LW] = d_wdata;
   assign wbe[20*64 +: 64] = d_wbe; assign d_gnt = gnt[20]; assign d_rv = rv[20]; assign d_rdata = rdata[20*LW +: LW];
+  wire vtrap_v; wire [7:0] vtc;                         // 0.4.2: VPU trap code to the core
   wire v_valid, v_f3, v_done, v_wx, v_wf, v_trap; wire [6:0] v_f7; wire [4:0] v_rd, v_rs1, v_rs2;
   wire [31:0] v_xs1, v_xs2, v_fs1, v_res; wire [127:0] v_td;
   wire o_valid; wire [1:0] o_unit; wire [2:0] o_op, o_acc; wire [3:0] o_w; wire [4:0] o_s; wire [31:0] o_x, o_f;
@@ -46,7 +47,7 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
     .im_data(h_im_data), .d_req(d_req), .d_we(d_we), .d_addr(d_addr), .d_wdata(d_wdata), .d_wbe(d_wbe),
     .d_gnt(d_gnt), .d_rvalid(d_rv), .d_rdata(d_rdata), .v_valid(v_valid), .v_f3(v_f3), .v_f7(v_f7), .v_rd(v_rd),
     .v_rs1(v_rs1), .v_rs2(v_rs2), .v_xs1(v_xs1), .v_xs2(v_xs2), .v_fs1(v_fs1), .v_td(v_td), .v_done(v_done),
-    .v_wx(v_wx), .v_wf(v_wf), .v_res(v_res), .v_trap(v_trap), .o_valid(o_valid), .o_unit(o_unit), .o_op(o_op),
+    .v_wx(v_wx), .v_wf(v_wf), .v_res(v_res), .v_trap(v_trap), .v_trap_code(vtc), .o_valid(o_valid), .o_unit(o_unit), .o_op(o_op),
     .o_acc(o_acc), .o_w(o_w), .o_s(o_s), .o_x(o_x), .o_f(o_f), .o_td(o_td), .o_mc(o_mc), .o_ready(o_ready),
     .sw_req(c_sw_req), .sw_sem(c_sw_sem), .sw_grant(c_sw_grant), .sg_v(c_sg_v), .sg_s(c_sg_s),
     .units_idle(units_idle), .stu_idle(!sbusy), .sr_v(sr_v), .sr_t(sr_t), .sr_s(sr_s), .bar_req(bar_req),
@@ -143,7 +144,6 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   assign req[15:9] = nreq; assign we[15:9] = nwe; assign addr[9*32 +: 224] = naddr; assign wdata[9*LW +: 7*LW] = nwdata;
   assign wbe[9*64 +: 448] = nwbe;
   // ---------------- VPU
-  wire vtrap_v; wire [7:0] vtc;
   generate if (VPU) begin : vpu
     wire [1:0] vr, vw; wire [63:0] va; wire [1023:0] vd; wire [127:0] vb; wire [6:0] vl;
     xcry_vpu u (.clk(clk), .rst(c_rst), .op_valid(v_valid), .op_f3(v_f3), .op_f7(v_f7), .op_rd(v_rd), .op_rs1(v_rs1),

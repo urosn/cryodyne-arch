@@ -28,6 +28,7 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
   output reg v_valid, output reg v_f3, output reg [6:0] v_f7, output reg [4:0] v_rd, output reg [4:0] v_rs1,
   output reg [4:0] v_rs2, output reg [31:0] v_xs1, output reg [31:0] v_xs2, output reg [31:0] v_fs1,
   output reg [127:0] v_td, input v_done, input v_wx, input v_wf, input [31:0] v_res, input v_trap,
+  input [7:0] v_trap_code,
   // orders: unit 0 MX0, 1 MX1, 2 DMA, 3 STU
   output reg o_valid, output reg [1:0] o_unit, output reg [2:0] o_op, output reg [2:0] o_acc, output reg [3:0] o_w,
   output reg [4:0] o_s, output reg [31:0] o_x, output reg [31:0] o_f, output reg [6*128-1:0] o_td,
@@ -106,7 +107,7 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
   endfunction
   // ---------------- control
   localparam S_F = 0, S_X = 1, S_LD = 2, S_ST = 3, S_V = 4, S_O = 5, S_SEM = 6, S_FN = 7, S_H = 8, S_TDL = 9, S_SY = 10, S_BAR = 11;
-  reg [3:0] st; reg [31:0] la; reg ldf; reg osync;
+  reg [3:0] st; reg [31:0] la; reg ldf; reg osync; reg [2:0] lf3;   // 0.4.2: lf3 = sirina i znak ucitavanja
   wire [31:0] npc = pc + 4;
   integer i;
   function [127:0] td_set(input [127:0] d, input [2:0] fld, input [31:0] v);
@@ -131,7 +132,9 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
     default: csr_rv = 32'd0;
   endcase
   task wx(input [4:0] r, input [31:0] v); begin if (r != 0) X[r] <= v; end endtask
-  task trap(input [7:0] c); begin trap_v <= 1'b1; trap_code <= c; st <= S_H; halted <= 1'b1; end endtask
+  // 0.4.2: pc <= pc keeps the issue PC of the trapping instruction (spec: xcry_epc); before, traps raised in S_X
+  // reported pc + 4, because S_X had already scheduled pc <= npc
+  task trap(input [7:0] c); begin trap_v <= 1'b1; trap_code <= c; st <= S_H; halted <= 1'b1; pc <= pc; end endtask
   always @(posedge clk) begin
     trap_v <= 1'b0; sg_v <= 1'b0; sr_v <= 1'b0; v_valid <= 1'b0; o_valid <= 1'b0; d_req <= d_req;
     if (rst) begin
@@ -175,15 +178,24 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
               3'd4: wx(rd, x1 ^ x2); 3'd6: wx(rd, x1 | x2); 3'd7: wx(rd, x1 & x2);
               default: wx(rd, f7[5] ? sra_r : x1 >> x2[4:0]);
             endcase
-          7'h03, 7'h07: begin                                            // lw, flw
-            la <= x1 + immi; ldf <= opc[2]; st <= S_LD; pc <= pc;
-            d_req <= 1'b1; d_we <= 1'b0; d_addr <= (x1 + immi) >> 6;
+          7'h03, 7'h07: begin                                            // lb, lh, lw, lbu, lhu, flw
+            if ((opc[2] && f3 != 3'd2) || f3 == 3'd3 || f3 > 3'd5) trap(8'h01);
+            else if (((f3[1:0] == 2'd1) && (x1 + immi) & 1) || ((f3[1:0] == 2'd2) && (x1 + immi) & 3)) trap(8'h04);
+            else begin
+              la <= x1 + immi; ldf <= opc[2]; lf3 <= f3; st <= S_LD; pc <= pc;
+              d_req <= 1'b1; d_we <= 1'b0; d_addr <= (x1 + immi) >> 6;
+            end
           end
-          7'h23, 7'h27: begin                                            // sw, fsw
-            st <= S_ST; pc <= pc; d_req <= 1'b1; d_we <= 1'b1; d_addr <= (x1 + imms) >> 6;
-            d_wdata <= {480'd0, opc[2] ? F[rs2] : x2} << ((x1 + imms) & 63) * 8;
-            d_wbe <= 64'hF << ((x1 + imms) & 63);
+          7'h23, 7'h27: begin                                            // sb, sh, sw, fsw
+            if ((opc[2] && f3 != 3'd2) || f3 > 3'd2) trap(8'h01);
+            else if ((f3 == 3'd1 && (x1 + imms) & 1) || (f3 == 3'd2 && (x1 + imms) & 3)) trap(8'h04);
+            else begin
+              st <= S_ST; pc <= pc; d_req <= 1'b1; d_we <= 1'b1; d_addr <= (x1 + imms) >> 6;
+              d_wdata <= {480'd0, opc[2] ? F[rs2] : x2} << ((x1 + imms) & 63) * 8;
+              d_wbe <= (f3 == 3'd0 ? 64'h1 : f3 == 3'd1 ? 64'h3 : 64'hF) << ((x1 + imms) & 63);
+            end
           end
+          7'h0F: ;                                                       // fence: pristupi jezgra su vec redom
           7'h53: case (f7)                                               // OP-FP
             7'h00: F[rd] <= f_add; 7'h04: F[rd] <= f_sub; 7'h08: F[rd] <= f_mul; 7'h0C: F[rd] <= f_div;
             7'h10: F[rd] <= (f3 == 0) ? {fb[31], fa[30:0]} : (f3 == 1) ? {~fb[31], fa[30:0]} : {fa[31] ^ fb[31], fa[30:0]};
@@ -197,6 +209,8 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
           endcase
           7'h73: begin                                                   // SYSTEM
             if (ir == 32'h10500073) begin st <= S_H; halted <= 1'b1; end   // wfi
+            else if (ir == 32'h00000073) trap(8'h0B);                    // 0.4.2: ecall
+            else if (ir == 32'h00100073) trap(8'h0C);                    // 0.4.2: ebreak
             else if (f3 == 3'd1 || f3 == 3'd2) begin                       // csrrw / csrrs
               wx(rd, csr_rv);
               if (f3 == 3'd1 || rs1 != 0)
@@ -249,13 +263,19 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
         if (d_rvalid) begin
           if (st == S_TDL) TD[rd] <= d_rdata >> (la[5:0] * 8);
           else if (ldf) F[rd] <= d_rdata >> (la[5:0] * 8);
-          else wx(rd, d_rdata >> (la[5:0] * 8));
+          else case (lf3)                                              // 0.4.2: sirina i prosirenje znaka
+            3'd0: wx(rd, {{24{d_rdata[la[5:0] * 8 + 7]}}, d_rdata[la[5:0] * 8 +: 8]});
+            3'd1: wx(rd, {{16{d_rdata[la[5:0] * 8 + 15]}}, d_rdata[la[5:0] * 8 +: 16]});
+            3'd4: wx(rd, {24'd0, d_rdata[la[5:0] * 8 +: 8]});
+            3'd5: wx(rd, {16'd0, d_rdata[la[5:0] * 8 +: 16]});
+            default: wx(rd, d_rdata >> (la[5:0] * 8));
+          endcase
           st <= S_F; pc <= npc;
         end
       end
       S_ST: if (d_gnt) begin d_req <= 1'b0; st <= S_F; pc <= npc; end
       S_V: if (v_done) begin
-        if (v_trap) trap(8'h05);
+        if (v_trap) trap(v_trap_code != 0 ? v_trap_code : 8'h05);   // 0.4.2: VPU javlja svoj kod (ILLEGAL, SHAPE)
         else begin
           if (v_wx) wx(rd, v_res);
           if (v_wf) F[rd] <= v_res;
