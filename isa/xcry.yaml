@@ -1,7 +1,7 @@
-# Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48) i K1-14rE-96 (cip E-96, 0.4.3: odeljak revisions)
+# Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48) i K1-14rE-96 (cip E-96, 0.4.3: odeljak revisions; 0.4.4: Xcry_Zkvrot)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.4.3"
+version: "0.4.4"
 date: "2026-12-17"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
@@ -61,6 +61,9 @@ instructions:
 
   - {name: DMA.NET, opcode: custom-0, funct3: 1, format: A, op: 3, operands: "td_dst(rs2), td_src(rs1)", unit: DMA,
      pseudo: "0.3.9 (D-018, K1LINK.md): P(w); copy src (local) -> td_dst.base in tile xcry_netdst[20:16] of node xcry_netdst[15:0] over K1-link; same dt and layout on both sides; sem s += 1 on the destination tile after the last byte is written; the order completes when the last frame is acknowledged"}
+  # 0.4.4 (rev E, Xcry_Zkvrot, P-012 / Q-027): RoPE of the keys in the DMA transfer (CHANGES_v0.4.4.md)
+  - {name: DMA.ROPE, opcode: custom-0, funct3: 1, format: A, op: 4, operands: "td_dst(rs2), td_src(rs1)", unit: DMA, ext: Xcry_Zkvrot,
+     pseudo: "P(w); pos = td[rs1+1] (U32, n = rows x cols = td_src.rows positions, one per row); cs = td[rs1+2] (BF16 or FP32, row p = [cos_0 .. cos_{h-1}, sin_0 .. sin_{h-1}], R = cs.cols = 2h); for r < td_src.rows: x = cvt_fp32(src[r]); c, s = cs[pos[r]]; for j < h: dst[r][j] = cvt(x[j] c_j - x[j+h] s_j), dst[r][j+h] = cvt(x[j+h] c_j + x[j] s_j); dst[r][R..cols) = cvt(x[R..cols)); V(s)   # 0.4.4: rotate-half within the first R columns, each product and the sum rounded to FP32; src and dst same shape, layout bit0 = 0, else ILLEGAL; R odd or R > cols traps SHAPE; pos[r] >= cs.rows traps RANGE and writes nothing; rs1 <= 5; without Xcry_Zkvrot ILLEGAL"}
   - {name: MX.CFG, opcode: custom-0, funct3: [2, 3], format: A, op: 0, operands: "x(rs1), f(rs2)", unit: MX,
      pseudo: "P(w); epilog = {act = x[1:0] (0 none, 1 SiLU, 2 GELU, 3 ReLU), bias = x[2] ? td[x[5:3]] : 0, scale = x[6] ? f[rs2] : 1.0, rowop = x[8:7] (0 none, 1 OSM online softmax, 2 NORM divide by l, 3 ROWSCALE by stat[r].col2), stat = td[x[11:9]], colscale = x[12] ? td[x[15:13]] (1 x N FP32, per output channel) : 1, mask = x[17:16] (0.3.1: 0 none, 1 keep col <= row, 2 keep col < row; masked = 0, or -inf with OSM), resid = x[18] (0.3.3, D-010: MX.ST stores the rounding remainder Y - cvt(Y, td_dst.dt) instead of Y)}; V(s)   # values captured at issue"}
   - {name: MX.LDW, opcode: custom-0, funct3: [2, 3], format: A, op: 1, operands: "td_w(rs1)", unit: MX,
@@ -209,14 +212,15 @@ extensions:
   Xcry_Zsparse: {bit: 0, desc: "VHIST, VCMPRS; DMA.GATHER / DMA.SCATTER table of row indices (layout bit1)"}
   Xcry_Zdgate: {bit: 1, desc: "STU.DSCALE: channel-wise decay of the STU state (P-014 hook name, Q-028)"}
   Xcry_Zdelta: {bit: 2, requires: [Xcry_Zdgate], desc: "STU.GDN.V: fused delta step with per-channel gates, level 1 (level 2, STU.ROT and STU.GDN.R, is reserved for the 2nd generation)"}
-# Rezervisana imena bez bitova (kandidati, ne smeju se koristiti dok ne dobiju bit): Xcry_Zlexi, Xcry_Zkvrot (P-012),
+  Xcry_Zkvrot: {bit: 3, desc: "DMA.ROPE: RoPE of the keys in the DMA transfer, position per row, cos / sin table in tile SRAM (P-012, Q-027; added to rev E 2026-12-17)"}
+# Rezervisana imena bez bitova (kandidati, ne smeju se koristiti dok ne dobiju bit): Xcry_Zlexi,
 # Xcry_Zmask (P-014, mask = 3), Xcry_Zmx6 (P-014), Xcry_Zlnstat (P-017), Xcry_Zlook (DMA.GATHER iz memorije domacina).
 # Xcry_Zsnap nije hardversko prosirenje: snimak stanja je konvencija izvrsnog okruzenja (STU.ST + DMA.2D), XCRY_VERZIJE.md.
 
 # 0.4.3: revizije cipa i prosirenja koja imaju; xcrysim: Chip(rev="D") je podrazumevana (bez prosirenja)
 revisions:
   D: {chips: "K1-22rD-48, K1-22rD-64", tile_profile: T1, extensions: []}
-  E: {chips: "K1-14rE-96", tile_profile: T1, extensions: [Xcry_Zsparse, Xcry_Zdgate, Xcry_Zdelta]}
+  E: {chips: "K1-14rE-96", tile_profile: T1, extensions: [Xcry_Zsparse, Xcry_Zdgate, Xcry_Zdelta, Xcry_Zkvrot]}
 
 # Vremenski model simulatora (procena, ne izmereno; menja se kad stignu podaci iz RTL-a i PDK-a)
 timing:
@@ -241,6 +245,7 @@ timing:
   noc_hop_latency: 4
   dma_setup_cycles: 8
   vpu_cycles: 1
+  kvrot_pairs_per_cycle: 16      # 0.4.4 (Xcry_Zkvrot): rotation lanes per tile, variant A' of Q-027 (estimate; the lane is synthesized, not simulated in RTL)
   vpu_hist_cycles: 2            # 0.4.3 (Xcry_Zsparse): VHIST, estimate (64 lane bin compute + 64-way count update)
   vpu_transcendental_cycles: 4   # task 60: product VPU = issue 1 op per cycle, simple ops 1-cycle result, exp / rsqrt / rcp / SiLU / GELU a 4-stage pipeline; VLD / VST of 64 FP32 in 2 cycles (vpu_sram_bytes_per_cycle); register file 2 read + 1 write port per lane, a load and an op result in the same cycle take a second write port (RTL prototype: 2 cycles per op, 4-5 per VLD / VST, task 60)
   stu_elems_per_cycle: 64     # v0.2 synchronous STU instructions

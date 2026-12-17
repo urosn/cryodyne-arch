@@ -271,6 +271,10 @@ Gemma 4 E2B (p-RoPE 0,25) 2–5 % tokena, model sa punim RoPE-om ~1,5 puta. Pred
 (oblik `DMA.2D` / `DMA.GATHER` sa zastavicom rotacije i tabelom pozicija) i ugraditi u čip na 14 nm u izvedbi A' (16 parova
 po taktu, BF16, tabela cos / sin u postojećem SRAM-u polja; ~1 mm², 0,2 % čipa); novi SRAM za tabelu ne dodavati.
 Konačna odluka pri zamrzavanju RTL-a. Detalji: `step2/Q027_POLJE_DEKODIRANJE.md`.
+*Odluka (17. dec 2026, Uroš):* Xcry_Zkvrot ulazi u reviziju E (K1-14rE-96) kao četvrto proširenje, bit 3, instrukcija
+`DMA.ROPE` (Xcry 0.4.4, `isa/CHANGES_v0.4.4.md`). U xcrysim-u (varijanta V2R): RoPE u DMA je 1,8 puta brži od RoPE-a na
+VPU-u za pun RoPE i 5 % za Gemma 4 E2B; sa 16 traka korak je i dalje sporiji od gornje granice V2Z (1,71× i 1,20× prema V1),
+a sa 32 trake joj se približava (1,41× i 1,12×). Otvoreno: broj traka (16 ili 32), površina na 14 nm, RTL u `xcry_dma.v`.
 
 **P-013 · 14. dec 2026 · Rezervisane vrednosti polja izazivaju izuzetak (predlog, nije zamrznuto)**
 Dopuna pravila P6 (P-009): ne samo nepoznata instrukcija nego i svaka rezervisana **vrednost polja** izaziva izuzetak —

@@ -127,7 +127,7 @@ xcrysim, pre nego što dobije oznaku „Xcry 1.x, T1“.
    rev E: 0x00070004). Instrukcija proširenja koje revizija nema izaziva ILLEGAL (P6), što xcrysim
    proverava (`Chip(rev="D")` je podrazumevan; `isa/tests/test_v043.py`). Detalji: `CHANGES_v0.4.3.md`.
 
-## 7. Proširenja koja nisu u reviziji E
+## 7. Proširenja koja nisu u reviziji E (i Zkvrot, koji je ušao u 0.4.4)
 
 - **`Xcry_Zsnap` nije hardversko proširenje i ne dobija bit.** Snimak i vraćanje stanja agenta (stanje
   STU i KV keš) već rade postojeće instrukcije: `STU.ST` i `DMA.2D` upisuju stanje u DRAM, a `STU.LD`
@@ -137,4 +137,6 @@ xcrysim, pre nego što dobije oznaku „Xcry 1.x, T1“.
 - **`Xcry_Zlook`** (DMA.GATHER direktno iz memorije domaćina) i **`Xcry_Zmask`** (`mask = 3` u MXn.CFG,
   maska po blokovima) ostaju rezervisana imena za drugu generaciju; isto važi za **nivo 2 `Xcry_Zdelta`**
   (STU.ROT, STU.GDN.R). Ni jedno od njih nema dodeljen kod ni bit, pa je svaka takva reč i dalje ILLEGAL.
-- **`Xcry_Zkvrot`** (P-012) je predložen za 14 nm čip, ali u ovu reviziju nije uvršten bez posebne odluke.
+- **`Xcry_Zkvrot`** (P-012) je u 0.4.3 bio samo predlog. **Urađeno u 0.4.4:** na Uroševu odluku od 17. dec 2026
+  ušao je u reviziju E kao četvrto proširenje (bit 3, instrukcija `DMA.ROPE`); `xcry_isa` revizije E je sada
+  0x000F0004. Detalji: `CHANGES_v0.4.4.md`.
