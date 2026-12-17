@@ -139,4 +139,5 @@ xcrysim, pre nego što dobije oznaku „Xcry 1.x, T1“.
   (STU.ROT, STU.GDN.R). Ni jedno od njih nema dodeljen kod ni bit, pa je svaka takva reč i dalje ILLEGAL.
 - **`Xcry_Zkvrot`** (P-012) je u 0.4.3 bio samo predlog. **Urađeno u 0.4.4:** na Uroševu odluku od 17. dec 2026
   ušao je u reviziju E kao četvrto proširenje (bit 3, instrukcija `DMA.ROPE`); `xcry_isa` revizije E je sada
-  0x000F0004. Detalji: `CHANGES_v0.4.4.md`.
+  0x000F0004. Detalji: `CHANGES_v0.4.4.md`. U 0.4.5 proširenje je dobilo i `DMA.ROPE2` (rotirani i
+  sirovi ključevi u istom prolazu iz LPDDR5X), bez novog bita: `CHANGES_v0.4.5.md`.

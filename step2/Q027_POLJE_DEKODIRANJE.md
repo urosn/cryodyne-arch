@@ -112,4 +112,6 @@ funkcionalno simulirana; ovo je red veličine, kao i ostale ASAP7 procene u repo
   srodnoj metodi.
 - ~~Funkcionalna specifikacija Zkvrot-a, model u xcrysim-u~~ — urađeno 17. dec 2026 u Xcry 0.4.4 (`DMA.ROPE`, varijanta
   V2R u `isa/examples/field_decode.py`, `isa/CHANGES_v0.4.4.md`). RTL u `xcry_dma.v` i broj traka (16 ili 32) ostaju otvoreni.
+  Drugi prolaz kroz SRAM uklanja `DMA.ROPE2` (Xcry 0.4.5, varijanta V2D, `isa/CHANGES_v0.4.5.md`); otvorena je i širina DMA
+  porta za upis (64 ili 128 B po taktu).
 - Preklapanje atencije i težina i preklapanje uzastopnih agenata (ovde zbir i redom, pesimistično).

@@ -22,7 +22,8 @@ from xcrysim.machine import Desc  # noqa: E402
 Y, TABLE = isa_def.load()
 rng = np.random.default_rng(43)
 EXT_LINES = {"VHIST": "VHIST v1, v2, f2", "VCMPRS": "VCMPRS a0, td0, x0", "STU.DSCALE": "STU.DSCALE td0",
-             "STU.GDN.V": "STU.GDN.V td0, td5, s=1", "DMA.ROPE": "DMA.ROPE td4, td0, s=1"}   # 0.4.4: Xcry_Zkvrot
+             "STU.GDN.V": "STU.GDN.V td0, td5, s=1", "DMA.ROPE": "DMA.ROPE td4, td0, s=1",
+             "DMA.ROPE2": "DMA.ROPE2 td4, td0, s=1"}   # 0.4.4: Xcry_Zkvrot; 0.4.5: DMA.ROPE2
 
 
 def chip(lines, rev="E", traps=True):
@@ -32,7 +33,7 @@ def chip(lines, rev="E", traps=True):
 
 # ---------------------------------------------------------------- 1. revisions and xcry_isa
 def test_version_and_revisions():
-    assert Y["version"] in ("0.4.3", "0.4.4")          # 0.4.4: Xcry_Zkvrot (test_v044.py)
+    assert Y["version"] in ("0.4.3", "0.4.4", "0.4.5")          # 0.4.4: Xcry_Zkvrot (test_v044.py)
     assert isa_def.revision_extensions(Y, "D") == frozenset()
     assert isa_def.revision_extensions(Y, "E") == {"Xcry_Zsparse", "Xcry_Zdgate", "Xcry_Zdelta", "Xcry_Zkvrot"}
     assert isa_def.isa_csr_value(Y, "D") == 0x0004 == M.ISA_CSR
@@ -49,7 +50,7 @@ def test_extension_fields_point_to_known_extensions():
         if d.ext:
             by_ext.setdefault(d.ext, set()).add(d.name)
     assert by_ext == {"Xcry_Zsparse": {"VHIST", "VCMPRS"}, "Xcry_Zdgate": {"STU.DSCALE"},
-                      "Xcry_Zdelta": {"STU.GDN.V"}, "Xcry_Zkvrot": {"DMA.ROPE"}}
+                      "Xcry_Zdelta": {"STU.GDN.V"}, "Xcry_Zkvrot": {"DMA.ROPE", "DMA.ROPE2"}}
     assert set(EXT_LINES) == set().union(*by_ext.values())
     bits = [e["bit"] for e in Y["extensions"].values()]
     assert len(bits) == len(set(bits)) and max(bits) < 16

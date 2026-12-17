@@ -32,7 +32,7 @@ def run1(lines, traps=True):
 
 # ---------------------------------------------------------------- 1. CSR
 def test_version_and_csr_values():
-    assert Y["version"] in ("0.4.0", "0.4.1", "0.4.2", "0.4.3", "0.4.4")   # 0.4.1: VABS, RV32M high multiplies (CHANGES_v0.4.1.md)
+    assert Y["version"] in ("0.4.0", "0.4.1", "0.4.2", "0.4.3", "0.4.4", "0.4.5")   # 0.4.1: VABS, RV32M high multiplies (CHANGES_v0.4.1.md)
     assert M.ISA_CSR == 0x0004               # major 0, minor 4, no extensions (0.4.3: value of rev D, test_v043.py)
     assert M.TPROF_CSR == 1 == T1["id"]
     _, tl = run1(["csrr t0, xcry_isa", "csrr t1, xcry_tprof", "csrr t2, 0x7cc", "wfi"])
@@ -99,7 +99,7 @@ def _unassigned_words():
 
 def test_decoder_rejects_every_unassigned_word():
     words = _unassigned_words()
-    assert len(words) == 384 + 2 * 22       # 0.4.1: 389 free codes (VABS took one); 0.4.3: 385 (VHIST, VCMPRS, STU.DSCALE, STU.GDN.V); 0.4.4: 384 (DMA.ROPE); 22 empty classes
+    assert len(words) == 383 + 2 * 22       # 0.4.1: 389 free codes (VABS took one); 0.4.3: 385 (VHIST, VCMPRS, STU.DSCALE, STU.GDN.V); 0.4.4: 384 (DMA.ROPE); 0.4.5: 383 (DMA.ROPE2); 22 empty classes
     for w in words:
         assert not isa_def.is_assigned(w, TABLE), hex(w)
 
