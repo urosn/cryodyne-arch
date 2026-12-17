@@ -231,6 +231,7 @@ Ukupno: **65 instrukcija** (18 asinhronih, 47 sinhronih). Sistolicki nalozi post
 | vpu_cycles | 1 |
 | kvrot_write_bytes_per_cycle | 64 |
 | kvrot_write_banks | True |
+| kvrot_overlap | True |
 | kvrot_pairs_per_cycle | 16 |
 | vpu_hist_cycles | 2 |
 | vpu_transcendental_cycles | 4 |

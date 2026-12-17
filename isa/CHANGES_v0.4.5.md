@@ -146,11 +146,15 @@ the lo half and the hi half of the rotated row in chunks of at most `WB` bytes. 
 `CHANGES_v0.4.4.md` with the same rounding, so the RTL should match xcrysim bit for bit, except that the helpers
 flush subnormal inputs and products to zero.
 
-Two limits of the prototype matter for reading the numbers below:
+Limits of the prototype for reading the numbers below:
 
-- **It works in passes and row by row.** `xcry_dma.v` first copies the rows (pass A, and A2 for the raw columns
-  of DMA.ROPE2 beyond R), then the engine rotates row after row, with no overlap of reading row r + 1 and writing
-  row r. Its cycle counts are what this prototype does, not the timing of equation (2).
+- **Passes and overlap (updated by the cycle check, `rtl/results/rope_cycles.md`).** PR 49 worked in passes and
+  row by row: a copy of the rows (pass A, and A2 for the raw columns of DMA.ROPE2 beyond R), then the engine
+  rotated row after row with no overlap. The cycle check changed that: the engine runs in three overlapping
+  stages (read row r + 1, rotate row r, write row r − 1), DMA.ROPE with a local source of the destination's shape
+  skips the copy, and DMA.ROPE2 from LPDDR5X runs in groups of 16 rows, copying group g + 1 while rotating group
+  g. On one tile DMA.ROPE now takes 280 / 292 cycles against 264 in equation (2), DMA.ROPE2 382 (D = 128) and 532
+  (D = 512) against 264 / 664.
 - **`WB` is only the width of the engine's output chunk.** Each chunk becomes a data flit to the tile's own
   network interface, which writes it through the existing 64 B SRAM port. A 128 B write path into the SRAM
   (two lines into two banks per cycle, §6) is not built, so its area is not in the table below.
@@ -165,16 +169,19 @@ here) = **1 522 µm²**. The **rest** is `xcry_rope` with those modules as black
 
 | Lanes | WB | Lanes µm² | Rest µm² | Unit µm² (ASAP7, measured) | Tile mm², 22 nm | Chip mm², 22 nm (24 tiles) | Tile mm², 14 nm | Chip mm², 14 nm (48 tiles) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 16 | 64 | 24 356 | 31 103 | 55 459 | 0.475 | 11.4 | 0.238 | 11.4 |
-| 16 | 128 | 24 356 | 31 055 | 55 410 | 0.475 | 11.4 | 0.238 | 11.4 |
-| 32 | 64 | 48 712 | 32 255 | 80 967 | 0.694 | 16.7 | 0.347 | 16.7 |
-| 32 | 128 | 48 712 | 32 199 | 80 910 | 0.694 | 16.6 | 0.347 | 16.6 |
+| 16 | 64 | 24 356 | 33 569 | 57 925 | 0.497 | 11.9 | 0.248 | 11.9 |
+| 16 | 128 | 24 356 | 33 509 | 57 865 | 0.496 | 11.9 | 0.248 | 11.9 |
+| 32 | 64 | 48 712 | 34 136 | 82 848 | 0.710 | 17.0 | 0.355 | 17.0 |
+| 32 | 128 | 48 712 | 34 279 | 82 991 | 0.711 | 17.1 | 0.356 | 17.1 |
+
+(After the cycle check: the second output buffer and the request mask of the overlapped engine add about 2.5 k µm²
+to the rest; PR 49 had 31.1 k / 55.5 k µm² at 16 / 64 and 80.9 k at 32 / 128.)
 
 Only the ASAP7 µm² are measured. The mm² use the repository's scaling, which is an assumption and not foundry
 data: µm² × density factor / utilisation 0.70, with the factor 6.0 for 22 nm (`step2/revd_22nm.py`) and 3.0 for
 14 nm (`step2/tco_3y.py` PHYS14); 48 tiles for E-96 is assumed (the same T1 tile profile as D-48). Against the
-~463 mm² that the 14 nm model gives for the D-96 die (`step2/results/node14_levers.csv`, C5) that is about 2.5 %
-(16 lanes) and 3.6 % (32 lanes).
+~463 mm² that the 14 nm model gives for the D-96 die (`step2/results/node14_levers.csv`, C5) that is about 2.6 %
+(16 lanes) and 3.7 % (32 lanes).
 
 This is about ten times the earlier estimate (~1 mm² for 16 lanes, ~2 mm² for 32, `results/area_kvrot.csv`
 option A'). The difference has two causes, both visible in the table:
@@ -182,7 +189,7 @@ option A'). The difference has two causes, both visible in the table:
 1. **The lanes are FP32 with round-to-nearest**, because the ISA defines the products and sums in FP32
    (equation (1) of 0.4.4). The earlier estimate used BF16 lanes with truncating helpers (`xcry_kvrot.v`,
    NARROW = 1, 301 µm² a lane), about five times smaller.
-2. **The rest is more than half of the unit** (31 k of 55 k µm² at 16 lanes): the engine keeps whole rows
+2. **The rest is more than half of the unit** (34 k of 58 k µm² at 16 lanes): the engine keeps whole rows
    (up to 256 B per stream, four streams) in flip-flops. The earlier estimate counted lanes only.
 
 The write width WB changes almost nothing inside the engine (the output buffer is sized by the row, not by WB).
@@ -205,13 +212,17 @@ The write width WB changes almost nothing inside the engine (the output buffer i
 
 16 lanes and the 64 B write port, with `LANES` and `WB` kept as parameters:
 
-- 32 lanes add 25.5 k µm² a tile (+46 % on the engine, about +5.2 mm² a chip at 14 nm, estimate) and help only
+- 32 lanes add 24.9 k µm² a tile (+43 % on the engine, about +5.1 mm² a chip at 14 nm, estimate) and help only
   the full-RoPE case D = 128 (1.33× → 1.24× of V1 in the field step, §3), and only together with a 128 B write
   path into the SRAM, which is not built. At D = 512 (Gemma 4 E2B) both give 1.01×.
 - A 128 B output chunk costs nothing inside the engine, and the bank model (§6) shows no clashes with one line of
   buffer per stream; but without 32 lanes it gains nothing, and its real cost is in the SRAM / network-interface
   write path, which is not measured.
 - Revisit if the models the chip is sold for turn out to use full RoPE on D = 128 heads in most layers.
+- **The RTL cycle check supports this** (`rtl/results/rope_cycles.md`): the engine reads x, the position and the
+  cos / sin row of each row from the SRAM in about three cycles a row, ~195 cycles for 64 rows. With 16 lanes that
+  hides behind the 256 cycles of the lanes; with 32 lanes it becomes the limit, and the engine takes 262–281
+  cycles against 264–289 with 16. Equation (2) has no such term, so its 32-lane numbers are optimistic.
 
 ### 7.5 Cosim and checks
 
@@ -224,5 +235,9 @@ regressions (`vpu`, `stu`, `dma`, `chip`) give the same results as on main. Veri
 maps the DMA (rotation engine as a black box) and the engine on its own (16 / 64 and 32 / 128, FP32 helpers as
 black boxes) without latches (`rtl/results/lint_cdc_20m.md`).
 
-Not done: the RTL cycle counts of the engine are not compared with equation (2) (the prototype has no overlap);
-the 128 B SRAM write path; FPGA build with rev E; `xcc` still emits none of the rev E instructions.
+Cycle check (done after PR 50, `rtl/results/rope_cycles.md`): every rotation case on one tile and on the whole
+chip (24 tiles) has 0 bytes of difference from xcrysim. On the whole chip DMA.ROPE2 takes 8 % more than the plain
+read of the same chunk at D = 512 (equation (2): 0 %) and 50 % more at D = 128 (equation (2): 28 %). When both
+inputs of a pair are exactly zero the RTL writes +0 and xcrysim −0; random test data never meets it.
+
+Not done: the 128 B SRAM write path; FPGA build with rev E; `xcc` still emits none of the rev E instructions.

@@ -392,7 +392,7 @@ def math_ceil(x):
 
 # ---------------------------------------------------------------- 20e DMA (with xcry_nif, xcry_noc, controller stubs)
 DMA_SRC = ["tb_dma.v", "xcry_dma.v", "xcry_rope.v", "xcry_drain.v", "xcry_vpu.v", "fp32.v", "xcry_nif.v", "xcry_noc.v", "xcry_mc_stub.v", "xcry_sram.v"]
-DMAOPS = {"DMA.2D": 0, "DMA.GATHER": 1, "DMA.SCATTER": 2, "NOC.SEND": 4, "NOC.MCAST": 5}
+DMAOPS = {"DMA.2D": 0, "DMA.GATHER": 1, "DMA.SCATTER": 2, "NOC.SEND": 4, "NOC.MCAST": 5, "DMA.ROPE": 6, "DMA.ROPE2": 7}
 TILE_BYTES = 64 * 32 * 64            # tb_dma DEPTH = 64: 128 KB of SRAM per tile in the testbench
 MC_SIZE = 65536                      # bytes per controller stub -> 512 KB of LPDDR5X
 
@@ -405,7 +405,9 @@ def dma_orders(ops, ntiles=24, NORD=16):
         S = o.snap
         tab = S.get("rs1+1") if o.ins.op == "DMA.GATHER" else S.get("rs2+1")
         head = (DMAOPS[o.ins.op] << (4 + 5 + 24)) | (o.w << 29) | (o.s << 24) | (S.get("mcast", 0) & 0xFFFFFF)
-        per[o.tile].append([head, td_word(S["rs1"]), td_word(S["rs2"]), td_word(tab)])
+        rope = o.ins.op in ("DMA.ROPE", "DMA.ROPE2")       # task 85: positions td[rs1+1], cos / sin td[rs1+2]
+        per[o.tile].append([head, td_word(S["rs1"]), td_word(S["rs2"]), td_word(tab),
+                            td_word(S["rs1+1"]) if rope else 0, td_word(S["rs1+2"]) if rope else 0])
     for t in per:
         assert len(per[t]) <= NORD
         if per[t]:
@@ -413,10 +415,12 @@ def dma_orders(ops, ntiles=24, NORD=16):
     return per
 
 
-def run_dma(srams, dram, per, ntiles=24, NORD=16, lat=0, want=None):
+def run_dma(srams, dram, per, ntiles=24, NORD=16, lat=0, want=None, rope=None):
     """srams: initial images per tile, dram: initial LPDDR5X bytes, want: per tile the lines to dump (default all).
-    Returns (final srams, final dram, info)."""
-    cmd = runner("tb_dma", DMA_SRC, dict(NORD=NORD, LAT=lat))
+    rope = (LANES, WB) builds the testbench with REV = 1 (task 85). Returns (final srams, final dram, info)."""
+    par = dict(NORD=NORD, LAT=lat)
+    if rope:
+        par.update(REV=1, LANES=rope[0], WB=rope[1])
     d = tempfile.mkdtemp()
     init, dump = [], []
     for t in range(ntiles):
@@ -426,6 +430,9 @@ def run_dma(srams, dram, per, ntiles=24, NORD=16, lat=0, want=None):
                 dump.append((t << 24) | ln)
             if any(img[ln * 64:(ln + 1) * 64]):
                 init.append((t, ln, img[ln * 64:(ln + 1) * 64]))
+    if max(len(init), len(dump)) > 8192:     # task 85: the 24-tile rotation cases preload more than the default
+        par["NINITMAX"] = 1 << (max(len(init), len(dump)) - 1).bit_length()
+    cmd = runner("tb_dma", DMA_SRC, par)
     with open(os.path.join(d, "init.hex"), "w") as f:
         for t, ln, b in init:
             f.write(f"{t:02x}{ln:06x}" + b[::-1].hex() + "\n")
@@ -435,7 +442,7 @@ def run_dma(srams, dram, per, ntiles=24, NORD=16, lat=0, want=None):
         for t in range(ntiles):
             lst = per.get(t, [])
             for i in range(NORD):
-                row = lst[i] if i < len(lst) else [0, 0, 0, 0]
+                row = lst[i] if i < len(lst) else [0] * 6
                 f.write("\n".join(f"{v:032x}" for v in row) + "\n")
     mc = [bytearray(MC_SIZE) for _ in range(8)]
     for o in range(0, min(len(dram), 8 * MC_SIZE), 256):
@@ -454,6 +461,8 @@ def run_dma(srams, dram, per, ntiles=24, NORD=16, lat=0, want=None):
             info["cycles"] = int(p[1])
         elif p and p[0] == "END":
             info["ends"][int(p[1])] = int(p[2])
+        elif p and p[0] == "ROPE0":            # task 85: tile 0 pass A, engine, and the engine's read / lanes / write cycles
+            info["rope0"] = dict(zip(("passA", "engine", "read", "lanes", "write"), map(int, p[1:6])))
         elif p and p[0] == "TRAP":
             info.setdefault("traps", []).append(ln)
     lines = open(os.path.join(d, "out.hex")).read().split()
@@ -471,8 +480,9 @@ def run_dma(srams, dram, per, ntiles=24, NORD=16, lat=0, want=None):
     return out, dr, info
 
 
-def dma_case(name, progs, setup, timing=None):
-    """progs: {tile: source}; runs xcrysim (24 tiles) and the RTL; compares all tile SRAM and LPDDR5X."""
+def dma_case(name, progs, setup, timing=None, rev="D", rope=None):
+    """progs: {tile: source}; runs xcrysim (24 tiles) and the RTL; compares all tile SRAM and LPDDR5X.
+    rev / rope (task 85): xcrysim revision and the (LANES, WB) of the RTL rotation engine."""
     ops = []
     orig = machine.Op.__init__
 
@@ -482,7 +492,7 @@ def dma_case(name, progs, setup, timing=None):
     machine.Op.__init__ = init
     try:
         ch = X.Chip([X.assemble(progs[t]) if t in progs else None for t in range(24)], ntiles=24,
-                    dram_bytes=8 * MC_SIZE, trace=True, timing=timing)
+                    dram_bytes=8 * MC_SIZE, trace=True, timing=timing, rev=rev)
         setup(ch)
         srams0 = [bytes(s) for s in ch.mem.sram]
         dram0 = bytes(ch.mem.dram)
@@ -495,15 +505,17 @@ def dma_case(name, progs, setup, timing=None):
         a = np.frombuffer(srams0[t][:TILE_BYTES], np.uint8).reshape(-1, 64).any(1)
         b = np.frombuffer(bytes(ch.mem.sram[t][:TILE_BYTES]), np.uint8).reshape(-1, 64).any(1)
         want.append(set(np.nonzero(a | b)[0].tolist()))
-    out, dr, info = run_dma(srams0, dram0, per, want=want)
+    out, dr, info = run_dma(srams0, dram0, per, want=want, rope=rope)
     sd = sum(int(np.count_nonzero(np.frombuffer(bytes(ch.mem.sram[t][:TILE_BYTES]), np.uint8) !=
                                   np.frombuffer(bytes(out[t]), np.uint8))) for t in range(24))
     dd = int(np.count_nonzero(np.frombuffer(bytes(ch.mem.dram), np.uint8) != np.frombuffer(bytes(dr), np.uint8)))
     sim_end = max(e for s, e, t, u, op in ch.log)
     moved = sum(int(np.count_nonzero(np.frombuffer(srams0[t][:TILE_BYTES], np.uint8) !=
                                      np.frombuffer(bytes(ch.mem.sram[t][:TILE_BYTES]), np.uint8))) for t in range(24))
+    sim_ops = {t: [(op, e - s) for s, e, t2, u, op in ch.log if t2 == t and op in DMAOPS] for t in progs}
     return dict(case=name, sram_diff_bytes=sd, dram_diff_bytes=dd, changed_bytes=moved, sim_cycles=sim_end,
-                rtl_cycles=info.get("cycles"), traps=info.get("traps", []))
+                rtl_cycles=info.get("cycles"), traps=info.get("traps", []), rtl_end=info.get("ends", {}), sim_ops=sim_ops,
+                rope0=info.get("rope0"))
 
 
 def _desc(td, **kv):
@@ -595,6 +607,77 @@ def dma_all():
         out.append(r)
     return out
 
+
+
+# ---------------------------------------------------------------- task 85: cycles of DMA.ROPE / DMA.ROPE2 (RTL vs model)
+def rope_cycle_cases(chip=False):
+    """Chunks of the field decode step (examples/field_decode.py, CH = 64 rows, FP8 E4M3, cos / sin table BF16 with
+    R = 128): V2D = DMA.ROPE2 from LPDDR5X into KR (64 x 128) and KRAW (64 x D); V2R = DMA.ROPE of the first 128
+    columns of KRAW (SRAM) into KR; plus the plain DMA.2D read of the same chunk as the reference for the read part.
+    One case per run, on tile 0, so nothing else uses the mesh. Table: 256 positions (the testbench SRAM is 128 KB).
+    chip = True: the read and V2D cases on all 24 tiles at once, each tile with its own chunk in LPDDR5X (the whole
+    chip of the field step, where the tiles share the 8 controllers; at D = 512 the stubs hold 16 chunks, tiles
+    16..23 read chunks 0..7 again)."""
+    DR = machine.DRAM_BASE
+    D_ = _desc
+    CST, POS, KR, KRAW = 0x0000, 0x10000, 0x10400, 0x12400
+    cases = []
+    for D in (128, 512):
+        NCH = min(24, 8 * MC_SIZE // (64 * D))     # chunks that fit the controller stubs (D = 512: 16, read twice)
+        common = D_(4, base=POS, rows=1, cols=64, stride=256, dt=8) + D_(5, base=CST, rows=256, cols=128, stride=256, dt=1)
+        v2d = lambda t: (D_(3, base=DR + (t % NCH) * 64 * D, rows=64, cols=D, stride=D, dt=3) + common +
+               D_(0, base=KR, rows=64, cols=128, stride=128, dt=3) + D_(1, base=KRAW, rows=64, cols=D, stride=D, dt=3) +
+               "    DMA.ROPE2 td0, td3, s=1\n    SEM.WAIT sem1\n    wfi\n")
+        v2r = (D_(0, base=KRAW, rows=64, cols=128, stride=D, dt=3) + D_(1, base=POS, rows=1, cols=64, stride=256, dt=8) +
+               D_(2, base=CST, rows=256, cols=128, stride=256, dt=1) + D_(3, base=KR, rows=64, cols=128, stride=128, dt=3) +
+               "    DMA.ROPE td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n")
+        rd = lambda t: (D_(0, base=DR + (t % NCH) * 64 * D, rows=64, cols=D, stride=D, dt=3) + D_(1, base=KRAW, rows=64, cols=D, stride=D, dt=3) +
+              "    DMA.2D td1, td0, s=1\n    SEM.WAIT sem1\n    wfi\n")
+
+        def setup(ch, D=D, NCH=NCH):                # bind NCH now: the loop goes on to D = 512 before setup runs
+            rng = np.random.default_rng(D)
+            ang = rng.uniform(0, 6.3, (256, 64))
+            for t in (range(24) if chip else (0,)):
+                m = ch.mem.sram[t]
+                m[CST:CST + 256 * 256] = fp.to_bytes(np.concatenate([np.cos(ang), np.sin(ang)], 1).reshape(-1), 1)
+                m[POS:POS + 256] = rng.integers(0, 256, 64).astype(np.uint32).tobytes()
+                m[KRAW:KRAW + 64 * D] = _rnd(rng, 64 * D, 3)
+                if t < NCH:
+                    ch.mem.dram[t * 64 * D:(t + 1) * 64 * D] = _rnd(rng, 64 * D, 3)
+        if chip:
+            cases += [(f"D = {D}, 24 tiles: DMA.2D read of the chunk", "read", D, {t: rd(t) for t in range(24)}, setup),
+                      (f"D = {D}, 24 tiles: V2D, DMA.ROPE2", "rope2", D, {t: v2d(t) for t in range(24)}, setup)]
+            continue
+        cases += [(f"D = {D}: DMA.2D read of the chunk (64 x {D} FP8, LPDDR5X -> SRAM)", "read", D, {0: rd(0)}, setup),
+                  (f"D = {D}: V2D, DMA.ROPE2 (LPDDR5X -> KR 64 x 128 + KRAW 64 x {D})", "rope2", D, {0: v2d(0)}, setup),
+                  (f"D = {D}: V2R, DMA.ROPE (KRAW -> KR, 64 x 128)", "rope", D, {0: v2r}, setup)]
+    return cases
+
+
+def rope_eq2(kind, D, L, W, dram_bw=50, sram_bw=64):
+    """Terms of equation (2) of CHANGES_v0.4.5 (no setup, no hops): read, lanes, write in cycles; FP8, h = 64,
+    n = 64 rows. The read is from LPDDR5X (dram_bytes_per_cycle) for read / rope2 and from SRAM for rope."""
+    n, h = 64, 64
+    if kind == "read":
+        return dict(read=-(-64 * D // dram_bw), lanes=0, write=0)
+    if kind == "rope2":
+        return dict(read=-(-64 * D // dram_bw), lanes=-(-n * h // L), write=-(-(64 * 128 + 64 * D) // W))
+    return dict(read=-(-64 * 128 // sram_bw), lanes=-(-n * h // L), write=-(-64 * 128 // W))
+
+
+def rope_cycles_all(variants=((16, 64), (32, 128))):
+    out = []
+    for L, W in variants:
+        tim = dict(kvrot_pairs_per_cycle=L, kvrot_write_bytes_per_cycle=W)
+        for name, kind, D, progs, setup in rope_cycle_cases():
+            r = dma_case(name, progs, setup, timing=tim, rev="E", rope=(L, W))
+            ops = r["sim_ops"][0]
+            r2 = dict(lanes=L, port=W, case=name, kind=kind, D=D, diff_bytes=r["sram_diff_bytes"] + r["dram_diff_bytes"],
+                      sim=ops[0][1] if ops else None, rtl=r["rtl_end"].get(0), traps=r["traps"], eq2=rope_eq2(kind, D, L, W),
+                      rtl_parts=r["rope0"])
+            print(r2, flush=True)
+            out.append(r2)
+    return out
 
 # ============================================================ 20g: vector unit
 VPU_SRC = ["tb_vpu.v", "xcry_vpu.v", "xcry_drain.v", "xcry_sram.v"]
@@ -1407,4 +1490,4 @@ def chip_all(which=None):
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "mxu"
-    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "unit_e": unit_e_all, "chip": chip_all, "chip_e": chip_e_all, "fpga": fpga_all}[what]()
+    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "unit_e": unit_e_all, "rope_cyc": rope_cycles_all, "chip": chip_all, "chip_e": chip_e_all, "fpga": fpga_all}[what]()

@@ -1,12 +1,15 @@
 // Testbench for xcry_dma + xcry_nif + xcry_noc (tasks 20e / 20f): NT tiles (SRAM, DMA, network interface,
 // 32 semaphores), the data / request / acknowledgement meshes and 8 LPDDR5X controller stubs.
 // Inputs: init.hex  {tile[7:0], line[23:0], data[511:0]} lines to preload (count in +NINIT);
-//         ord.hex   per tile NORD entries of 4 x 128 bits: {op, w, s, mcast}, src td, dst td, tab td;
+//         ord.hex   per tile NORD entries of 6 x 128 bits: {op, w, s, mcast}, src td, dst td, tab td, pos td, cos / sin td
+//                   (pos and cos / sin only for DMA.ROPE / DMA.ROPE2, task 85: REV = 1, LANES, WB of xcry_rope);
 //         mcK.hex   LPDDR5X image of controller K (bytes);  dump.hex {tile, line} lines to dump (+NDUMP).
 // Outputs: out.hex (dumped lines), mcK_out.hex, CYCLES, per-tile end cycle of the last order.
 `timescale 1ns/1ps
 module tb_dma;
   parameter NT = 24, COLS = 6, ROWS = 4, DEPTH = 64, NORD = 16, MCSIZE = 65536, NINITMAX = 8192, LAT = 0;
+  parameter REV = 0, LANES = 16, WB = 64;
+  localparam NW = 6;                         // 128-bit words per order
   localparam WD = 1596, WR = 124, WA = 8, FD = WD + NT + 1, FR = WR + NT + 1, FA = WA + NT + 1, LW = 512;
   reg clk = 0, rst = 1, dump = 0;
   always #1 clk = ~clk;
@@ -43,7 +46,7 @@ module tb_dma;
     assign qei[e*FR +: FR] = 0; assign qeiv[e] = 0; assign keor[e] = 1'b1;
   end endgenerate
   // ---------------- tiles
-  reg [127:0] ORD [0:NT*NORD*4-1];
+  reg [127:0] ORD [0:NT*NORD*NW-1];
   reg tb_req [0:NT-1]; reg tb_we [0:NT-1]; reg [31:0] tb_addr [0:NT-1]; reg [LW-1:0] tb_wdata [0:NT-1];
   wire tb_gnt [0:NT-1]; wire [LW-1:0] tb_rdata [0:NT-1];
   integer nord [0:NT-1]; integer endc [0:NT-1]; integer cyc;
@@ -59,11 +62,11 @@ module tb_dma;
     xcry_sram #(.P(11), .NB(32), .DEPTH(DEPTH)) sram (.clk(clk), .rst(rst), .req(req), .we(we), .addr(addr),
       .wdata(wdata), .wbe(wbe), .gnt(gnt), .rvalid(rv), .rdata(rdata), .hpm7());
     // DMA
-    reg ov; reg [2:0] oop; reg [127:0] osrc, odst, otab; reg [NT-1:0] omc; reg [3:0] ow; reg [4:0] os;
+    reg ov; reg [2:0] oop; reg [127:0] osrc, odst, otab, opos, ocs; reg [NT-1:0] omc; reg [3:0] ow; reg [4:0] os;
     wire ordy, want, grant, dv, tv; wire [3:0] wsem; wire [4:0] ds; wire [7:0] tc; wire [8:0] ackb;
     wire [FD-1:0] dd; wire ddv, ddr; wire [FR-1:0] dq; wire dqv, dqr; wire dbusy; wire [63:0] moved;
-    xcry_dma #(.NT(NT), .ME(g)) dma (.clk(clk), .rst(rst), .ord_valid(ov), .ord_ready(ordy), .ord_op(oop),
-      .ord_src(osrc), .ord_dst(odst), .ord_tab(otab), .ord_mc(omc), .ord_w(ow), .ord_s(os), .ord_pos(128'd0), .ord_cs(128'd0), .sw_want(want),
+    xcry_dma #(.NT(NT), .ME(g), .REV(REV), .LANES(LANES), .WB(WB)) dma (.clk(clk), .rst(rst), .ord_valid(ov), .ord_ready(ordy), .ord_op(oop),
+      .ord_src(osrc), .ord_dst(odst), .ord_tab(otab), .ord_mc(omc), .ord_w(ow), .ord_s(os), .ord_pos(opos), .ord_cs(ocs), .sw_want(want),
       .sw_sem(wsem), .sw_grant(grant), .done_v(dv), .done_s(ds), .trap_v(tv), .trap_code(tc), .d_out(dd),
       .d_out_v(ddv), .d_out_r(ddr), .q_out(dq), .q_out_v(dqv), .q_out_r(dqr), .ack_bytes(ackb), .m_req(dreq),
       .m_addr(daddr), .m_gnt(gnt[2:0]), .m_rvalid(rv[2:0]), .m_rdata(rdata[1535:0]), .busy(dbusy), .bytes_moved(moved));
@@ -92,10 +95,24 @@ module tb_dma;
         if (ov && ordy) oi = oi + 1;
         if (oi < nord[g] && !(ov && ordy && oi >= nord[g])) begin
           ov <= 1'b1;
-          {oop, ow, os, omc} <= ORD[(g*NORD + oi)*4][3+4+5+NT-1:0];
-          osrc <= ORD[(g*NORD + oi)*4 + 1]; odst <= ORD[(g*NORD + oi)*4 + 2]; otab <= ORD[(g*NORD + oi)*4 + 3];
+          {oop, ow, os, omc} <= ORD[(g*NORD + oi)*NW][3+4+5+NT-1:0];
+          osrc <= ORD[(g*NORD + oi)*NW + 1]; odst <= ORD[(g*NORD + oi)*NW + 2]; otab <= ORD[(g*NORD + oi)*NW + 3];
+          opos <= ORD[(g*NORD + oi)*NW + 4]; ocs <= ORD[(g*NORD + oi)*NW + 5];
         end else ov <= 1'b0;
       end
+    end
+  end endgenerate
+  // ---------------- task 85: where tile 0 spends the cycles of a DMA.ROPE / ROPE2: pass A / A2 copy, then the
+  // rotation engine (pass B), whose three stages overlap: cycles with the read stage fetching, the lanes rotating and
+  // the write stage sending a chunk
+  integer rc_pa, rc_en, rc_rd, rc_ln, rc_wr;
+  generate if (REV != 0) begin : rcnt
+    always @(posedge clk) if (!rst && cyc > 0) begin
+      if (tile[0].dbusy && !tile[0].dma.r_busy) rc_pa = rc_pa + 1;
+      if (tile[0].dma.r_busy) rc_en = rc_en + 1;
+      if (tile[0].dma.g_rope.rope.rdo && !tile[0].dma.g_rope.rope.all_got) rc_rd = rc_rd + 1;
+      if (tile[0].dma.g_rope.rope.ca && !tile[0].dma.g_rope.rope.cfin) rc_ln = rc_ln + 1;
+      if (tile[0].dma.g_rope.rope.wa) rc_wr = rc_wr + 1;
     end
   end endgenerate
   // ---------------- run
@@ -115,18 +132,18 @@ module tb_dma;
     end
   endtask
   initial begin
-    cyc = 0;
+    cyc = 0; rc_pa = 0; rc_en = 0; rc_rd = 0; rc_ln = 0; rc_wr = 0;
     for (t = 0; t < NT; t = t + 1) begin tb_req[t] = 0; tb_we[t] = 0; tb_addr[t] = 0; tb_wdata[t] = 0; nord[t] = 0; endc[t] = 0; end
     if (!$value$plusargs("NINIT=%d", ninit)) ninit = 0;
     if (!$value$plusargs("NDUMP=%d", ndump)) ndump = 0;
     $readmemh("init.hex", INIT); $readmemh("dump.hex", DUMP); $readmemh("ord.hex", ORD);
-    for (t = 0; t < NT; t = t + 1) nord[t] = ORD[t*NORD*4][127:96];
+    for (t = 0; t < NT; t = t + 1) nord[t] = ORD[t*NORD*NW][127:96];
     repeat (3) @(negedge clk); rst = 0;
     for (t = 0; t < NT; t = t + 1) nord[t] = 0;          // hold the orders until the image is loaded
     for (i = 0; i < ninit; i = i + 1) access(INIT[i][543:536], 1, INIT[i][535:512], INIT[i][511:0]);
     @(negedge clk);
     cyc = 0;
-    for (t = 0; t < NT; t = t + 1) nord[t] = ORD[t*NORD*4][127:96];
+    for (t = 0; t < NT; t = t + 1) nord[t] = ORD[t*NORD*NW][127:96];
     idle = 0;
     if (!$value$plusargs("MAXC=%d", maxc)) maxc = 100000;
     while (idle < 20 && cyc < maxc) begin
@@ -135,6 +152,7 @@ module tb_dma;
       idle = any ? 0 : idle + 1;
     end
     $display("CYCLES %0d", cyc - 20);
+    if (REV != 0) $display("ROPE0 %0d %0d %0d %0d %0d", rc_pa, rc_en, rc_rd, rc_ln, rc_wr);
     for (t = 0; t < NT; t = t + 1) if (nord[t]) $display("END %0d %0d", t, endc[t]);
     f = $fopen("out.hex", "w");
     for (i = 0; i < ndump; i = i + 1) begin

@@ -868,9 +868,35 @@ class Chip:
                                                       o.writes[len(mem.regions(dst, i)):], wpc)
                 tl.stats["rope2_write_conflict"] = tl.stats.get("rope2_write_conflict", 0) + conf
             need = max(need, wcyc)
+        if not self.T.get("kvrot_overlap", True):
+            return self._rope_serial(tl, o, src, dst, two, R, h, cyc)
         extra = max(0, need - base)
         tl.stats["dma_busy"] += extra
         return cyc + extra
+
+    def _rope_serial(self, tl, o, src, dst, two, R, h, cyc):
+        """Task 85: DMA.ROPE / DMA.ROPE2 time in passes, as the rev E RTL prototype of PR 49 did (xcry_dma + xcry_rope,
+        plus the copy skip of the cycle check), timing option kvrot_overlap = False. Equation (2) of CHANGES_v0.4.5 (the default) overlaps reading, rotating and writing;
+        the RTL first moves the rows (pass A: source -> destination, or source -> raw for DMA.ROPE2; pass A2: raw
+        columns [R, dst.cols) -> destination) and only then rotates (pass B, ceil(rows h / lanes) cycles, writes hidden
+        under the lanes). DMA.ROPE skips pass A when the source is in this tile's SRAM, has the destination's shape and
+        type, R = cols, and is the destination itself or apart from it. results/rope_cycles.md compares both."""
+        i = tl.idx
+        lanes = math.ceil(src.rows * h / self.T.get("kvrot_pairs_per_cycle", 16))
+        eb = fp.elem_bytes(dst.dt)
+        local = all(k[0] == "sram" and k[1] == i for k, _, _ in self.mem.regions(src, i))
+        span = lambda d: (d.base, d.base + (d.rows - 1) * d.stride + math.ceil(d.cols * fp.elem_bytes(d.dt)))
+        (s0, s1), (d0, d1) = span(src), span(dst)
+        apart = (src.base == dst.base and src.stride == dst.stride) or s1 <= d0 or d1 <= s0
+        if not two and local and R == dst.cols and src.dt == dst.dt and apart:
+            t = self.T["dma_setup_cycles"] + lanes
+            tl.stats["dma_busy"] += t - cyc
+            return t
+        t = cyc + lanes
+        if two and dst.cols > R:
+            t += math.ceil(src.rows * (dst.cols - R) * eb / self.T["sram_bytes_per_cycle"])
+        tl.stats["dma_busy"] += t - cyc
+        return t
 
     def _region_lines(self, tl, regs):
         """64-byte SRAM line numbers a list of regions writes, in order (row by row for strided blocks)."""
