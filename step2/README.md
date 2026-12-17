@@ -105,3 +105,9 @@ eksponenti uopšte sabijaju meri `step1/exponent_entropy.py` (Q-016).
 
 Odnos rev C Duo / GPU (krug < 10 s): danas 1,17–1,54×; prema GPU-u sa 1,5× računanja i 1,3× propusnosti
 0,81–0,95×; sa 2× računanja i 1,5× propusnosti 0,68–0,74×. Projekcije su pretpostavke (Q-019).
+
+## Provera K1 putanje (`tests/test_k1_putanja.py`, 17. dec 2026)
+
+`swarm_sim.py` primenjuje K1 opcije (FP4 2x, atencija izmerena na sistoličkom nizu) samo na varijante čije ime počinje sa „K1“.
+Test proverava da svaka skripta ovde upisuje naš čip pod takvim imenom i da `tco_3y.py` i `node14_levers.py` daju isti broj
+agenata za iste kartice. Na kodu pre PR 44 pada na `tco_3y.py`. Pokretanje iz korena repoa: `python3 -m pytest -q step2/tests`.
