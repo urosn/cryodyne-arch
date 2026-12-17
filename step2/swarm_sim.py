@@ -330,15 +330,16 @@ def simulate(dev, n_agents):
             a["resident"] = True; used += need; peak = max(peak, used)
         # rad uredjaja u ovom koraku
         pf = [a for a in ag if a["phase"] == "need_prefill" and a["resident"] and a.get("swap_done", 0) <= t]
-        cap = OPT.get("pf_batch_tokens") or 0
+        # granica tokena spojenog prolaza (pcap); ranije se zvala cap i prepisivala memorijsku granicu cap iz zaglavlja
+        pcap = OPT.get("pf_batch_tokens") or 0
         if OPT.get("pf_policy") == "adaptive" and pf:      # 0.3.5 (D-012): granica samo za duge ulaze ili spor korak
             longest = NEW if any(a["turns"] > 0 for a in pf) else 0   # novi tokeni kruga; hladan pocetak se ne broji
-            cap = OPT["pf_cap_tokens"] if (longest >= OPT["pf_long_tokens"] or last_gen_dt > OPT["pf_step_target_s"]) else 0
-        if OPT["fuse"] and cap:                            # 0.3.3: granica spojenog prolaza; ostali cekaju sledeci
+            pcap = OPT["pf_cap_tokens"] if (longest >= OPT["pf_long_tokens"] or last_gen_dt > OPT["pf_step_target_s"]) else 0
+        if OPT["fuse"] and pcap:                            # 0.3.3: granica spojenog prolaza; ostali cekaju sledeci
             pf.sort(key=lambda a: a.get("t_arrive", 0)); keep = []
             for a in pf:
                 T_ = a["ctx"] if a["turns"] == 0 else NEW
-                if not keep or sum(x["ctx"] if x["turns"] == 0 else NEW for x in keep) + T_ <= cap:
+                if not keep or sum(x["ctx"] if x["turns"] == 0 else NEW for x in keep) + T_ <= pcap:
                     keep.append(a)
             pf = keep
         gens = [a for a in ag if a["phase"] == "gen" and a["resident"]]
