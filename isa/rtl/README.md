@@ -1,4 +1,4 @@
-# Xcry RTL (0.3.2–0.3.8): MX array and unit, drain epilogue, tile SRAM, DMA, NoC, VPU, STU, tile core, chip, FPGA build
+# Xcry RTL (0.3.2–0.4.5): MX array and unit, drain epilogue, tile SRAM, DMA, NoC, VPU, STU, tile core, chip, FPGA build
 
 | File | Content |
 | --- | --- |
@@ -21,6 +21,8 @@
 | `lint_cdc.py` | stage 2 (20m): Verilator lint, clock-domain check, Yosys latch check; results in `results/lint_cdc_20m.md` |
 | `cosim.py` | runs the testbenches (Icarus Verilog) and the same sequences on xcrysim: check (FP8 / BF16), check_fp4, check_fp4k, check_drain, run_rtl_sram vs ref_sram |
 | `synth_area.py` | Yosys + ASAP7 area of the PE variants, accumulator port and STU lane; results in `results/area_asap7.csv` |
+| `xcry_rope.v`, `synth_rope.py` | task 85 (rev E, `REV = 1`): rotation engine of `DMA.ROPE` / `DMA.ROPE2` inside `xcry_dma.v` (line buffers for source, positions and cos / sin rows, `LANES` = 16 or 32 pairs per cycle with FP32 products and sums rounded to nearest as in xcrysim, output in chunks of `WB` = 64 or 128 bytes); `synth_rope.py` writes `results/area_rope.csv` (lane = sum of the task 43 FP32 units, rest = the unit with the FP32 modules as black boxes) |
+| rev E in the other units | task 85: `xcry_core.v` decodes by `REV` (rev D traps ILLEGAL on VHIST, VCMPRS, STU.DSCALE, STU.GDN.V, DMA.ROPE / ROPE2; CSR `xcry_isa` 0x4 or 0x000F0004); `xcry_vpu.v` VHIST and VCMPRS, IEEE NaN in VCMPEQ / VCMPLT; `xcry_stu.v` STU.DSCALE and STU.GDN.V; `xcry_dma.v` row-index tables (layout bit1) for GATHER / SCATTER; `REV` passes from `xcry_chip.v` to the FULL tiles |
 | `xcry_kvrot.v`, `synth_kvrot.py` | Q-027 / P-012: rotation lanes for the proposed Xcry_Zkvrot extension (RoPE in the DMA path), area only (not simulated, not in the tile); `synth_kvrot.py` runs Yosys in a temporary folder (works with YoWASP) and writes `results/area_kvrot.csv` |
 
     python3 cosim.py            # 64 x 64, ~2 minutes with iverilog
@@ -31,6 +33,9 @@
     python3 cosim_units.py stu                      # Icarus, ~1.5 min
     iverilog -g2012 -o k1l tb_k1link.v xcry_k1link.v && vvp -n k1l   # task 80, seconds; prints PASS
     python3 cosim_units.py chip                     # Icarus, ~10 min (6 programs, xcrysim with 24 tiles)
+    python3 cosim_units.py unit_e                   # task 85: VHIST / VCMPRS and STU.GDN.V against xcrysim rev E, ~3 min
+    python3 cosim_units.py chip_e                   # task 85: rev E chip (ROPE, ROPE2, row indices, DSCALE) and traps, long
+    python3 synth_rope.py                           # task 85: area of the rotation engine, results/area_rope.csv
     python3 cosim_units.py fpga                     # Icarus, 4-tile FPGA top with AXI memory, slow (~1 h)
     python3 lint_cdc.py                             # Verilator lint + clocks + Yosys, a few minutes
     python3 synth_area.py results/area_asap7.csv

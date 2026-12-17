@@ -63,7 +63,7 @@ module tb_dma;
     wire ordy, want, grant, dv, tv; wire [3:0] wsem; wire [4:0] ds; wire [7:0] tc; wire [8:0] ackb;
     wire [FD-1:0] dd; wire ddv, ddr; wire [FR-1:0] dq; wire dqv, dqr; wire dbusy; wire [63:0] moved;
     xcry_dma #(.NT(NT), .ME(g)) dma (.clk(clk), .rst(rst), .ord_valid(ov), .ord_ready(ordy), .ord_op(oop),
-      .ord_src(osrc), .ord_dst(odst), .ord_tab(otab), .ord_mc(omc), .ord_w(ow), .ord_s(os), .sw_want(want),
+      .ord_src(osrc), .ord_dst(odst), .ord_tab(otab), .ord_mc(omc), .ord_w(ow), .ord_s(os), .ord_pos(128'd0), .ord_cs(128'd0), .sw_want(want),
       .sw_sem(wsem), .sw_grant(grant), .done_v(dv), .done_s(ds), .trap_v(tv), .trap_code(tc), .d_out(dd),
       .d_out_v(ddv), .d_out_r(ddr), .q_out(dq), .q_out_v(dqv), .q_out_r(dqr), .ack_bytes(ackb), .m_req(dreq),
       .m_addr(daddr), .m_gnt(gnt[2:0]), .m_rvalid(rv[2:0]), .m_rdata(rdata[1535:0]), .busy(dbusy), .bytes_moved(moved));

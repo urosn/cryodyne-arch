@@ -1,5 +1,6 @@
 // Testbench for xcry_stu (task 20h): tile SRAM with two STU ports + one testbench port, memory image mem.hex,
-// orders ord.hex (7 x 128-bit words each: {w, s}, then td S, K, V, Q, O, g). Prints CYCLES, dumps out.hex.
+// orders ord.hex (7 x 128-bit words each: {op, var, w, s}, then td S, K, V, Q, O, g; task 85: op = ord_op (0 STU.GDN,
+// 1..7 synchronous ops with their descriptor in the first td word), var = 1 for STU.GDN.V). Prints CYCLES, dumps out.hex.
 `timescale 1ns/1ps
 module tb_stu;
   parameter NORD = 4, LINES = 4096, DEPTH = 128;
@@ -16,9 +17,9 @@ module tb_stu;
   end
   xcry_sram #(.P(3), .NB(32), .DEPTH(DEPTH)) sram (.clk(clk), .rst(rst), .req(req), .we(we), .addr(addr),
     .wdata(wdata), .wbe(wbe), .gnt(gnt), .rvalid(rvalid), .rdata(rdata), .hpm7(hpm7));
-  reg ov; reg [6*128-1:0] otd; reg [3:0] ow; reg [4:0] os;
+  reg ov, ovar; reg [2:0] oop; reg [6*128-1:0] otd; reg [3:0] ow; reg [4:0] os;
   wire ordy, want, dv, tv, busy; wire [3:0] wsem; wire [4:0] ds; wire [7:0] tc; wire [63:0] bc;
-  xcry_stu u (.clk(clk), .rst(rst), .ord_valid(ov), .ord_ready(ordy), .ord_td(otd), .ord_w(ow), .ord_s(os), .ord_op(3'd0), .ord_f(32'd0),
+  xcry_stu u (.clk(clk), .rst(rst), .ord_valid(ov), .ord_ready(ordy), .ord_td(otd), .ord_w(ow), .ord_s(os), .ord_op(oop), .ord_f(32'd0), .ord_var(ovar),
     .sw_want(want), .sw_sem(wsem), .sw_grant(1'b1), .done_v(dv), .done_s(ds), .trap_v(tv), .trap_code(tc),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_wdata(m_wdata), .m_wbe(m_wbe), .m_gnt(gnt[1:0]),
     .m_rvalid(rvalid[1:0]), .m_rdata(rdata[1023:0]), .busy(busy), .busy_cycles(bc));
@@ -42,7 +43,7 @@ module tb_stu;
     tb_req = 0; tb_we = 0;
     @(negedge clk); t0 = cyc;
     for (i = 0; i < nord; i = i + 1) begin
-      {ow, os} = ORD[i*7][8:0];
+      {oop, ovar, ow, os} = ORD[i*7][12:0];
       for (k = 0; k < 6; k = k + 1) otd[k*128 +: 128] = ORD[i*7 + 1 + k];
       ov = 1; #0.2; while (!ordy) begin @(negedge clk); #0.2; end
       @(negedge clk);

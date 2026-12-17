@@ -31,8 +31,9 @@ def td_word(d):
             (d.layout << 100) | ((d.scaleoff & 0xFFFFFF) << 104))
 
 
-def capture(src, setup, trace=True, timing=None):
-    """Run src on xcrysim tile 0 after setup(chip); returns (chip, initial SRAM image, issued orders)."""
+def capture(src, setup, trace=True, timing=None, rev="D"):
+    """Run src on xcrysim tile 0 after setup(chip); returns (chip, initial SRAM image, issued orders).
+    rev = chip revision of xcrysim (task 85: "E" for the rev E instructions)."""
     ops = []
     orig = machine.Op.__init__
 
@@ -41,7 +42,7 @@ def capture(src, setup, trace=True, timing=None):
         ops.append(self)
     machine.Op.__init__ = init
     try:
-        ch = X.Chip([X.assemble(src)], trace=trace, timing=timing)
+        ch = X.Chip([X.assemble(src)], trace=trace, timing=timing, rev=rev)
         setup(ch)
         img = bytes(ch.mem.sram[0])
         ch.run()
@@ -390,7 +391,7 @@ def math_ceil(x):
 
 
 # ---------------------------------------------------------------- 20e DMA (with xcry_nif, xcry_noc, controller stubs)
-DMA_SRC = ["tb_dma.v", "xcry_dma.v", "xcry_nif.v", "xcry_noc.v", "xcry_mc_stub.v", "xcry_sram.v"]
+DMA_SRC = ["tb_dma.v", "xcry_dma.v", "xcry_rope.v", "xcry_drain.v", "xcry_vpu.v", "fp32.v", "xcry_nif.v", "xcry_noc.v", "xcry_mc_stub.v", "xcry_sram.v"]
 DMAOPS = {"DMA.2D": 0, "DMA.GATHER": 1, "DMA.SCATTER": 2, "NOC.SEND": 4, "NOC.MCAST": 5}
 TILE_BYTES = 64 * 32 * 64            # tb_dma DEPTH = 64: 128 KB of SRAM per tile in the testbench
 MC_SIZE = 65536                      # bytes per controller stub -> 512 KB of LPDDR5X
@@ -605,7 +606,7 @@ def _vspec():
     return {d["name"]: (d["funct3"], d["funct7"]) for d in y["instructions"] if d["name"].startswith("V")}
 
 
-def vpu_capture(src, setup):
+def vpu_capture(src, setup, rev="D"):
     """Run src on xcrysim tile 0; returns (chip, initial SRAM, rows [op, f3, f7, rd, rs1, rs2, xs1, xs2, fs1, td,
     result kind, result bits, cycles])."""
     spec = _vspec()
@@ -620,20 +621,24 @@ def vpu_capture(src, setup):
         rd, rs1, rs2 = f.get("rd", 0), f.get("rs1", 0), f.get("rs2", 0)
         xs1 = tl.xr(rs1) & 0xFFFFFFFF
         xs2 = tl.xr(rs2) & 0xFFFFFFFF
-        fr = rs2 if op.endswith(".F") else rs1
+        fr = rs2 if op.endswith(".F") or op == "VHIST" else rs1
         fs1 = int(np.float32(tl.f[fr]).view(np.uint32))
-        td = td_word(tl.td[rs1]) if op in ("VLD", "VST", "VQUANT.NV4") else 0
+        td = td_word(tl.td[rs1]) if op in ("VLD", "VST", "VQUANT.NV4", "VCMPRS") else 0
+        if op == "VHIST":       # task 85 (rev E): offset f[rs2] (fs1), scale f[rs2+1] (xs2)
+            xs2 = int(np.float32(tl.f[rs2 + 1]).view(np.uint32))
+        if op == "VCMPRS":      # task 85 (rev E): position x[rd] (xs1), base x[rs2] (xs2)
+            xs1 = tl.xr(rd) & 0xFFFFFFFF
         c = orig(self, tl, ins, f)
         kind, res = 0, 0
         if op in ("VREDMAX", "VREDSUM"):
             kind, res = 2, int(np.float32(tl.f[rd]).view(np.uint32))
-        elif op in ("VSETVL", "VREDARGMAX"):
+        elif op in ("VSETVL", "VREDARGMAX", "VCMPRS"):
             kind, res = 1, tl.xr(rd) & 0xFFFFFFFF
         rows.append([op, f3, f7, rd, rs1, rs2, xs1, xs2, fs1, td, kind, res, c])
         return c
     machine.Chip._exec_sync = ex
     try:
-        ch = X.Chip([X.assemble(src)], trace=False)
+        ch = X.Chip([X.assemble(src)], trace=False, rev=rev)
         setup(ch)
         img = bytes(ch.mem.sram[0])
         ch.run()
@@ -756,16 +761,79 @@ def vpu_case():
     return rep
 
 
+def vpu_case_e(seed=11):
+    """Task 85 (rev E, Xcry_Zsparse): VHIST and VCMPRS, xcrysim vs RTL: v registers, x results and the SRAM image
+    (the U32 index tables). Data with -0, NaN, +-inf, values below the first and past the last bin."""
+    rng = np.random.default_rng(seed)
+    A, T = 0x1000, 0x2000
+
+    def td(n, **kv):
+        return "".join(f"    li t0, {v}\n    TD.SET td{n}, t0, {k}\n" for k, v in kv.items())
+    src = (td(0, base=A, rows=4, cols=64, stride=256, dt=0) + td(1, base=T, rows=4, cols=64, stride=256, dt=8) +
+           "    li t1, 0\n    VLD v1, td0, t1\n    li t1, 64\n    VLD v2, td0, t1\n    li t1, 128\n    VLD v3, td0, t1\n"
+           "    li t1, 192\n    VLD v0, td0, t1\n"
+           "    VBCAST v10, f0\n    VBCAST v11, f0\n    fli f4, -2.0\n    fli f5, 12.0\n"
+           "    VHIST v10, v1, f4\n    VHIST v10, v2, f4\n    fli f6, 0.5\n    fli f7, 100.0\n    VHIST v11, v3, f6\n"
+           "    li s1, 0\n    li s2, 1000\n    VCMPRS s1, td1, s2\n    VCMPLT v0, v1, v2\n    li s2, 2000\n    VCMPRS s1, td1, s2\n"
+           "    li t0, 37\n    VSETVL t3, t0\n    VHIST v11, v1, f4\n    VCMPRS s1, td1, s2\n"
+           "    li t0, 64\n    VSETVL t3, t0\n    VCMPEQ v0, v1, v1\n    VCMPRS s1, td1, s2\n"
+           "    VBCAST v0, f0\n    li s4, 256\n    VCMPRS s4, td1, s2\n    wfi\n")
+
+    def setup(ch):
+        m = ch.mem.sram[0]
+        a = (rng.standard_normal((4, 64)) * np.array([[1.5], [3], [0.3], [1]])).astype(np.float32)
+        a[0, :6] = [np.nan, np.inf, -np.inf, -0.0, 0.0, 1e30]
+        a[1, :4] = [-2.0, -2.0 + 1 / 12, 3.25, 1e-40]
+        a[3] = rng.integers(0, 2, 64).astype(np.float32)        # mask for VCMPRS: 0, 1, -0, NaN
+        a[3, :4] = [-0.0, np.nan, 0.0, 1.0]
+        m[A:A + 1024] = a.tobytes()
+    ch, img, rows = vpu_capture(src, setup, rev="E")
+    # RANGE: the VCMPRS with the full mask again from position 250 (63 indices do not fit 256 entries). xcrysim
+    # stops on the trap, so the row is added for the RTL only: trap 02 expected, nothing written (SRAM compared).
+    ic = [i for i, r in enumerate(rows) if r[0] == "VCMPRS"][3]
+    rows.insert(ic + 1, rows[ic][:6] + [250] + rows[ic][7:10] + [0, 0, 0])
+    out, vr, res = run_vpu(img, rows)
+    sim_v = ch.tiles[0].v
+    rep = dict(case="VHIST + VCMPRS (rev E)", instructions=len(rows), vreg_diffs={})
+    for k in range(32):
+        rel, nd = _rel(sim_v[k], vr[k])
+        if nd:
+            rep["vreg_diffs"][f"v{k}"] = dict(lanes=nd, max_rel=rel)
+    bad, traps = [], []
+    for i, r in enumerate(rows):
+        g = res.get(i)
+        if g is None:
+            bad.append((i, r[0], "no result")); continue
+        if g[4]:
+            traps.append((i, r[0], g[4]))
+        if i == ic + 1:
+            if g[4] != 2:
+                bad.append((i, r[0], f"RANGE expected, trap {g[4]}"))
+            continue
+        if r[10] and g[2] != r[11]:
+            bad.append((i, r[0], f"sim {r[11]:08x} rtl {g[2]:08x}"))
+    rep["scalar_diffs"], rep["rtl_traps"] = bad, traps
+    sb = np.frombuffer(bytes(ch.mem.sram[0][:512 * 64]), np.uint8)
+    rb = np.frombuffer(out[:512 * 64], np.uint8)
+    rep["sram_diff_bytes"] = int(np.count_nonzero(sb != rb))
+    rep["sram_changed_bytes"] = int(np.count_nonzero(sb != np.frombuffer(img[:512 * 64], np.uint8)))
+    rep["sim_cycles"] = sum(r[12] for r in rows)
+    rep["rtl_cycles"] = sum(g[3] for g in res.values())
+    return rep
+
+
 # ============================================================ 20h: STU.GDN
 STU_SRC = ["tb_stu.v", "xcry_stu.v", "xcry_vpu.v", "xcry_drain.v", "xcry_sram.v"]
 
 
-def stu_case(T=8, dv=128, dk=128, sdt=fp.FP16, odt=fp.FP32, seed=3, two=False):
-    """STU.GDN of one head (as examples/gdn_v03.s): xcrysim vs RTL, state and output."""
+def stu_case(T=8, dv=128, dk=128, sdt=fp.FP16, odt=fp.FP32, seed=3, two=False, vec=False, gdt=fp.FP32):
+    """STU.GDN of one head (as examples/gdn_v03.s): xcrysim vs RTL, state and output.
+    Task 85: vec = STU.GDN.V (rev E), g rows [a (dk), b (dk), c (dv)] of type gdt."""
     rng = np.random.default_rng(seed)
     a = dict(S=0x0, K=0x10000, V=0x12000, Q=0x14000, O=0x16000, G=0x1A000)
     eb = {fp.FP32: 4, fp.BF16: 2, fp.FP16: 2}
-    src = "    STU.GDN td0, td5, s=1\n" + ("    STU.GDN td0, td5, w=1, s=2\n    SEM.WAIT sem2\n" if two else "    SEM.WAIT sem1\n") + "    wfi\n"
+    gn = "STU.GDN.V" if vec else "STU.GDN"
+    src = f"    {gn} td0, td5, s=1\n" + (f"    {gn} td0, td5, w=1, s=2\n    SEM.WAIT sem2\n" if two else "    SEM.WAIT sem1\n") + "    wfi\n"
 
     def setup(ch):
         S0 = rng.standard_normal((dv, dk)) * 0.05
@@ -778,22 +846,28 @@ def stu_case(T=8, dv=128, dk=128, sdt=fp.FP16, odt=fp.FP32, seed=3, two=False):
         put(a["S"], S0, sdt, dk * eb[sdt])
         for nm, x in (("K", k), ("V", v), ("Q", q)):
             put(a[nm], x, fp.BF16, 256)
-        put(a["G"], np.stack([al, be], 1), fp.FP32, 8)
+        if vec:     # per-channel gates: a near 1, b and c in (0.1, 0.9)
+            G = np.concatenate([rng.uniform(0.85, 0.999, (T, dk)), rng.uniform(0.1, 0.9, (T, dk)),
+                                rng.uniform(0.1, 0.9, (T, dv))], 1)
+            put(a["G"], G, gdt, (2 * dk + dv) * eb[gdt])
+        else:
+            put(a["G"], np.stack([al, be], 1), fp.FP32, 8)
         t = ch.tiles[0]
         t.td[0] = machine.Desc(a["S"], dv, dk, dk * eb[sdt], sdt)
         t.td[1] = machine.Desc(a["K"], T, dk, 256, fp.BF16)
         t.td[2] = machine.Desc(a["V"], T, dv, 256, fp.BF16)
         t.td[3] = machine.Desc(a["Q"], T, dk, 256, fp.BF16)
         t.td[4] = machine.Desc(a["O"], T, dv, dv * eb[odt], odt)
-        t.td[5] = machine.Desc(a["G"], T, 2, 8, fp.FP32)
-    ch, img, ops = capture(src, setup, trace=True)
+        t.td[5] = (machine.Desc(a["G"], T, 2 * dk + dv, (2 * dk + dv) * eb[gdt], gdt) if vec else
+                   machine.Desc(a["G"], T, 2, 8, fp.FP32))
+    ch, img, ops = capture(src, setup, trace=True, rev="E" if vec else "D")
     rows = []
     for o in ops:
         if o.unit != "STU":
             continue
         tds = o.snap["gdn"] + [o.snap["rs2"]]
-        rows.append([(o.w << 5) | o.s] + [td_word(d) for d in tds])
-    nl = 0x1B000 // 64
+        rows.append([(int(vec) << 9) | (o.w << 5) | o.s] + [td_word(d) for d in tds])
+    nl = (0x1A000 + T * (2 * dk + dv) * 4 + 63) // 64 if vec else 0x1B000 // 64
     cmd = runner("tb_stu", STU_SRC, dict(NORD=4, LINES=4096))
     d = tempfile.mkdtemp()
     write_img(os.path.join(d, "mem.hex"), img, nl)
@@ -807,8 +881,9 @@ def stu_case(T=8, dv=128, dk=128, sdt=fp.FP16, odt=fp.FP32, seed=3, two=False):
     traps = [x for x in p.stdout.splitlines() if x.startswith("TRAP")]
     out = read_img(os.path.join(d, "out.hex"))
     sim = bytes(ch.mem.sram[0][:nl * 64])
-    globals()["_stu_last"] = (sim, out)
-    rep = dict(case=f"GDN T={T} S {dv}x{dk} {fp.NAMES[sdt]} O {fp.NAMES[odt]}" + (" x2 orders" if two else ""),
+    globals()["_stu_last"] = (sim, out, img)
+    rep = dict(case=f"{gn} T={T} S {dv}x{dk} {fp.NAMES[sdt]} O {fp.NAMES[odt]}" + (" x2 orders" if two else "") +
+               (f" g {fp.NAMES[gdt]}" if vec else ""),
                traps=traps, sim_cycles=max(e for s, e, t, u, op in ch.log), rtl_cycles=cyc[0] if cyc else None)
     for nm, ad, n, dt in (("S", a["S"], dv * dk, sdt), ("O", a["O"], T * dv, odt)):
         x = np.frombuffer(sim[ad:ad + n * eb[dt]], fp._NP[dt]).astype(np.float64)
@@ -825,9 +900,18 @@ def stu_all():
         print(stu_case(**kw), flush=True)
 
 
+def unit_e_all():
+    """Task 85: rev E unit cases: VHIST / VCMPRS on the VPU (RANGE trap on the RTL side only), STU.GDN.V with FP32,
+    FP16 and BF16 gates."""
+    print(vpu_case_e(), flush=True)
+    for kw in (dict(vec=True), dict(T=4, dv=64, dk=128, vec=True, gdt=fp.FP16), dict(T=4, dv=64, dk=128, vec=True, gdt=fp.BF16),
+               dict(T=4, dv=96, dk=64, odt=fp.FP16, two=True, vec=True)):
+        print(stu_case(**kw), flush=True)
+
+
 # ============================================================ 20i / 20j / 20k: tile core and chip top
 CHIP_SRC = ["tb_chip.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v", "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v",
-            "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_nif.v", "xcry_noc.v", "xcry_mc_stub.v", "xcry_vpu.v",
+            "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_rope.v", "xcry_nif.v", "xcry_noc.v", "xcry_mc_stub.v", "xcry_vpu.v",
             "xcry_stu.v"]
 CHIP_DEPTH = 256                     # lines per bank in simulation: 512 KB per tile
 
@@ -845,10 +929,11 @@ FPGA_SRC = ["tb_fpga.v", "xcry_fpga_top.v", "xcry_mc_axi.v"] + CHIP_SRC[1:]
 FPGA_TILES = (0, 1, 6, 7)            # the 4 tiles of xcry_fpga_top (20l)
 
 
-def chip_case(name, progs, setup, consts=None, regs=None, maxc=200000, tds=None, fpga=False):
+def chip_case(name, progs, setup, consts=None, regs=None, maxc=200000, tds=None, fpga=False, rev="D", traps=False):
     """progs: {tile: source}; regs: {tile: {x register: value}} set by a prologue of li instructions (the host's
     job in xcrysim). Runs xcrysim (24 tiles) and the RTL chip from the same machine code; compares every tile's
-    SRAM and LPDDR5X."""
+    SRAM and LPDDR5X. Task 85: rev = xcrysim revision ("E" also builds the RTL with REV = 1); traps = xcrysim
+    stops a tile on an exception (Chip(traps=True)) and the report lists both sides' trap codes."""
     import xcry_enc
     from xcrysim import asm
     srcs = {}
@@ -857,7 +942,7 @@ def chip_case(name, progs, setup, consts=None, regs=None, maxc=200000, tds=None,
         pro += "".join(f"    li x{r}, {v}\n" for r, v in sorted((regs or {}).get(t, {}).items()))
         srcs[t] = pro + s
     asmd = {t: X.assemble(s, consts or {}) for t, s in srcs.items()}
-    ch = X.Chip([asmd.get(t) for t in range(24)], ntiles=24, dram_bytes=8 * MC_SIZE, trace=True)
+    ch = X.Chip([asmd.get(t) for t in range(24)], ntiles=24, dram_bytes=8 * MC_SIZE, trace=True, rev=rev, traps=traps)
     setup(ch)
     srams0 = [bytes(s) for s in ch.mem.sram]
     dram0 = bytes(ch.mem.dram)
@@ -874,7 +959,7 @@ def chip_case(name, progs, setup, consts=None, regs=None, maxc=200000, tds=None,
         # MX0 only where a program runs (simulation speed; the build has MX0 on tiles 0 and 1)
         cmd = runner("tb_fpga", FPGA_SRC, dict(DEPTH=CHIP_DEPTH, DSIZE=8 * MC_SIZE, MXM=full & 0x003))
     else:
-        cmd = runner("tb_chip", CHIP_SRC, dict(FULL=full, DEPTH=CHIP_DEPTH, MCSIZE=MC_SIZE))
+        cmd = runner("tb_chip", CHIP_SRC, dict(FULL=full, DEPTH=CHIP_DEPTH, MCSIZE=MC_SIZE, **({"REV": 1} if rev != "D" else {})))
     d = tempfile.mkdtemp()
     nprog = 0
     with open(os.path.join(d, "prog.hex"), "w") as f:
@@ -934,8 +1019,13 @@ def chip_case(name, progs, setup, consts=None, regs=None, maxc=200000, tds=None,
     dd = int(np.count_nonzero(np.frombuffer(bytes(ch.mem.dram), np.uint8) != np.frombuffer(bytes(dr), np.uint8)))
     changed = sum(int(np.count_nonzero(np.frombuffer(srams0[t][:tb], np.uint8) !=
                                        np.frombuffer(bytes(ch.mem.sram[t][:tb]), np.uint8))) for t in range(24))
-    return dict(case=name, sram_diff_bytes=sd, dram_diff_bytes=dd, sram_changed_bytes=changed,
-                sim_cycles=ch.t, rtl_cycles=cyc[0] if cyc else None, notes=notes)
+    rep = dict(case=name, sram_diff_bytes=sd, dram_diff_bytes=dd, sram_changed_bytes=changed,
+               sim_cycles=ch.t, rtl_cycles=cyc[0] if cyc else None, notes=notes)
+    if traps:
+        rep["sim_traps"] = sorted((r["tile"], r["code"]) for r in ch.trap_log)
+        rep["rtl_traps"] = sorted({(int(x.split()[1]), int(x.split()[2], 16)) for x in r.stdout.splitlines()
+                                   if x.startswith("TRAPCODE")})
+    return rep
 
 
 def chip_cases():
@@ -1192,6 +1282,118 @@ def random_core_prog(n, seed=0):
     return "\n".join(L) + "\n"
 
 
+def chip_cases_e():
+    """Task 85: rev E instructions on the RTL chip (REV = 1) against xcrysim(rev="E"): DMA.ROPE, DMA.ROPE2 (two
+    passes when td_dst.cols > R, E4M3 with an unaligned destination), VCMPRS -> DMA.GATHER with a row-index table,
+    DMA.SCATTER with a row-index table, STU.DSCALE. Each tile runs one case (6 tiles in one chip run)."""
+    DR = machine.DRAM_BASE
+    rng = np.random.default_rng(85)
+    D = _desc
+    progs = {}
+    # tile 0: DMA.ROPE BF16, 8 rows x 128, R = 64 (cos / sin BF16, 16 positions)
+    progs[0] = (D(0, base=0x1000, rows=8, cols=128, stride=256, dt=1) + D(1, base=0x2000, rows=1, cols=8, stride=32, dt=8) +
+                D(2, base=0x3000, rows=16, cols=64, stride=128, dt=1) + D(3, base=0x4000, rows=8, cols=128, stride=256, dt=1) +
+                "    DMA.ROPE td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n")
+    # tile 1: DMA.ROPE2 FP32, source 8 x 96, R = 32 (FP32 table), td_dst 8 x 64 (> R: second pass), raw 8 x 96
+    progs[1] = (D(0, base=0x1000, rows=8, cols=96, stride=384, dt=0) + D(1, base=0x2000, rows=8, cols=1, stride=4, dt=8) +
+                D(2, base=0x3000, rows=16, cols=32, stride=128, dt=0) + D(3, base=0x5000, rows=8, cols=64, stride=256, dt=0) +
+                D(4, base=0x7000, rows=8, cols=96, stride=384, dt=0) + "    DMA.ROPE2 td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n")
+    # tile 2: DMA.ROPE2 E4M3, 16 x 64, R = 64 = td_dst.cols, destination rows at an unaligned base and stride 80
+    progs[2] = (D(0, base=0x1000, rows=16, cols=64, stride=64, dt=3) + D(1, base=0x2000, rows=1, cols=16, stride=64, dt=8) +
+                D(2, base=0x3000, rows=32, cols=64, stride=128, dt=1) + D(3, base=0x5010, rows=16, cols=64, stride=80, dt=3) +
+                D(4, base=0x7000, rows=16, cols=64, stride=64, dt=3) + "    DMA.ROPE2 td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n")
+    # tile 3: VCMPRS writes the row indices of the v0 lanes that are set, DMA.GATHER takes them (layout bit1) from LPDDR5X
+    progs[3] = (D(5, base=0x1000, rows=1, cols=64, stride=256, dt=0) + D(1, base=0x2000, rows=1, cols=64, stride=256, dt=8, layout=2) +
+                D(0, base=DR + 0x40000, rows=1, cols=64, stride=128, dt=1) + D(2, base=0x8000, rows=64, cols=64, stride=128, dt=1) +
+                "    li t1, 0\n    VLD v0, td5, t1\n    li s1, 0\n    li s2, 0\n    VCMPRS s1, td1, s2\n"
+                "    TD.SET td1, s1, cols\n    TD.SET td2, s1, rows\n    DMA.GATHER td2, td0, s=1\n    SEM.WAIT sem1\n    wfi\n")
+    # tile 4: DMA.SCATTER of 4 rows to LPDDR5X rows 5, 0, 9, 2 (table of row indices)
+    progs[4] = (D(0, base=0x1000, rows=4, cols=64, stride=128, dt=1) + D(1, base=DR + 0x50000, rows=1, cols=64, stride=128, dt=1) +
+                D(2, base=0x3000, rows=1, cols=4, stride=16, dt=8, layout=2) + "    DMA.SCATTER td1, td0, s=1\n    SEM.WAIT sem1\n    wfi\n")
+    # tile 5: STU.LD of a 32 x 64 FP32 state, STU.DSCALE by a (negative and zero gates too), STU.ST as FP16
+    progs[5] = (D(0, base=0x1000, rows=32, cols=64, stride=256, dt=0) + D(1, base=0x4000, rows=1, cols=64, stride=256, dt=0) +
+                D(2, base=0x6000, rows=32, cols=64, stride=128, dt=2) + "    STU.LD td0\n    STU.DSCALE td1\n    STU.ST td2\n    wfi\n")
+
+    def setup(ch):
+        m = [ch.mem.sram[t] for t in range(6)]
+        ang = rng.uniform(0, 6.3, (32, 32))
+        cs = np.concatenate([np.cos(ang), np.sin(ang)], 1)
+        m[0][0x1000:0x1000 + 8 * 256] = _rnd(rng, 8 * 256, 1)
+        m[0][0x2000:0x2020] = rng.integers(0, 16, 8).astype(np.uint32).tobytes()
+        for r in range(16):
+            m[0][0x3000 + r * 128:0x3000 + r * 128 + 128] = fp.to_bytes(cs[r], 1)
+        m[1][0x1000:0x1000 + 8 * 384] = _rnd(rng, 8 * 384, 0)
+        m[1][0x2000:0x2020] = rng.integers(0, 16, 8).astype(np.uint32).tobytes()
+        c16 = np.concatenate([np.cos(ang[:, :16]), np.sin(ang[:, :16])], 1)
+        for r in range(16):
+            m[1][0x3000 + r * 128:0x3000 + r * 128 + 128] = fp.to_bytes(c16[r], 0)
+        m[2][0x1000:0x1000 + 16 * 64] = _rnd(rng, 16 * 64, 3)
+        m[2][0x2000:0x2040] = rng.integers(0, 32, 16).astype(np.uint32).tobytes()
+        for r in range(32):
+            m[2][0x3000 + r * 128:0x3000 + r * 128 + 128] = fp.to_bytes(cs[r], 1)
+        mask = rng.integers(0, 2, 64).astype(np.float32)
+        mask[:3] = [1, 0, 1]
+        m[3][0x1000:0x1100] = mask.tobytes()
+        ch.mem.dram[0x40000:0x40000 + 64 * 128] = _rnd(rng, 64 * 128, 1)
+        m[4][0x1000:0x1000 + 4 * 128] = _rnd(rng, 4 * 128, 1)
+        m[4][0x3000:0x3010] = np.array([5, 0, 9, 2], np.uint32).tobytes()
+        m[5][0x1000:0x1000 + 32 * 256] = fp.to_bytes(rng.standard_normal(32 * 64) * 0.5, 0)
+        a = rng.uniform(-1.2, 1.2, 64)
+        a[:2] = [0.0, -1.0]
+        m[5][0x4000:0x4100] = fp.to_bytes(a, 0)
+    return [("rev E: ROPE BF16, ROPE2 FP32 (2 passes) and E4M3, VCMPRS -> GATHER and SCATTER by row index, DSCALE",
+             progs, setup)]
+
+
+def chip_traps_e():
+    """Task 85: exceptions of the rev E instructions. Rev D (REV = 0): each new instruction traps ILLEGAL (01), and so
+    does a GATHER table with layout bit1. Rev E: DMA.ROPE with a position past the table traps RANGE (02) and writes
+    nothing; an odd R traps SHAPE (05). One tile per run (the testbench stops at the first trap)."""
+    D = _desc
+    rope = (D(0, base=0x1000, rows=4, cols=64, stride=128, dt=1) + D(1, base=0x2000, rows=1, cols=4, stride=16, dt=8) +
+            D(2, base=0x3000, rows=8, cols=32, stride=64, dt=1) + D(3, base=0x4000, rows=4, cols=64, stride=128, dt=1))
+    def su(pos):
+        def f(ch):
+            m = ch.mem.sram[0]
+            m[0x1000:0x1200] = fp.to_bytes(np.linspace(-1, 1, 256), 1)
+            m[0x2000:0x2010] = np.array(pos, np.uint32).tobytes()
+            m[0x3000:0x3200] = fp.to_bytes(np.linspace(0, 1, 256), 1)
+        return f
+    ok = su([0, 7, 3, 1])
+    cases = [
+        ("rev D: DMA.ROPE -> ILLEGAL", "D", rope + "    DMA.ROPE td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n", ok, (0, 1)),
+        ("rev D: DMA.ROPE2 -> ILLEGAL", "D", rope + D(4, base=0x6000, rows=4, cols=64, stride=128, dt=1) +
+         "    DMA.ROPE2 td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n", ok, (0, 1)),
+        ("rev D: VHIST -> ILLEGAL", "D", "    fli f4, 0.0\n    fli f5, 1.0\n    VHIST v1, v2, f4\n    wfi\n", ok, (0, 1)),
+        ("rev D: VCMPRS -> ILLEGAL", "D", D(1, base=0x2000, rows=1, cols=64, stride=256, dt=8) +
+         "    li s1, 0\n    li s2, 0\n    VCMPRS s1, td1, s2\n    wfi\n", ok, (0, 1)),
+        ("rev D: STU.DSCALE -> ILLEGAL", "D", D(0, base=0x1000, rows=4, cols=64, stride=256, dt=0) +
+         D(1, base=0x2000, rows=1, cols=64, stride=256, dt=0) + "    STU.LD td0\n    STU.DSCALE td1\n    wfi\n", ok, (0, 1)),
+        ("rev D: GATHER, table layout bit1 -> ILLEGAL", "D", D(0, base=0x1000, rows=1, cols=64, stride=128, dt=1) +
+         D(1, base=0x2000, rows=1, cols=4, stride=16, dt=8, layout=2) + D(2, base=0x4000, rows=4, cols=64, stride=128, dt=1) +
+         "    DMA.GATHER td2, td0, s=1\n    SEM.WAIT sem1\n    wfi\n", su([0, 1, 2, 3]), (0, 1)),
+        ("rev E: DMA.ROPE position 8 of 8 -> RANGE, nothing written", "E",
+         rope + "    DMA.ROPE td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n", su([0, 8, 3, 1]), (0, 2)),
+        ("rev E: DMA.ROPE R = 31 -> SHAPE", "E", rope + "    li t0, 31\n    TD.SET td2, t0, cols\n"
+         "    DMA.ROPE td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n", ok, (0, 5)),
+    ]
+    return cases
+
+
+def chip_e_all():
+    res = []
+    for name, progs, setup in chip_cases_e():
+        r = chip_case(name, progs, setup, rev="E")
+        print(r, flush=True)
+        res.append(r)
+    for name, rev, src, setup, want in chip_traps_e():
+        r = chip_case(name, {0: src}, setup, rev=rev, traps=True, maxc=20000)
+        r["want_trap"] = want
+        print(r, flush=True)
+        res.append(r)
+    return res
+
+
 def chip_all(which=None):
     res = []
     for k, (name, progs, setup, consts, regs, tds) in enumerate(chip_cases()):
@@ -1205,4 +1407,4 @@ def chip_all(which=None):
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "mxu"
-    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "chip": chip_all, "fpga": fpga_all}[what]()
+    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "unit_e": unit_e_all, "chip": chip_all, "chip_e": chip_e_all, "fpga": fpga_all}[what]()

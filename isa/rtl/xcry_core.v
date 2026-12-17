@@ -10,6 +10,10 @@
 //                                  operands are captured at issue (as xcrysim Op.snap) and sent to the unit's
 //                                  queue; the core stalls while the queue is full
 //   V*                             handed to the VPU, the core waits (synchronous)
+// Task 85 (chip revision E): parameter REV (0 = rev D, 1 = rev E). Rev E decodes VHIST, VCMPRS (Xcry_Zsparse),
+// STU.DSCALE (Xcry_Zdgate), STU.GDN.V (Xcry_Zdelta), DMA.ROPE, DMA.ROPE2 (Xcry_Zkvrot); rev D traps them ILLEGAL,
+// as xcrysim. CSR xcry_isa (0x7CC) reads 0x00000004 (rev D) or 0x000F0004 (rev E). DMA.GATHER / DMA.SCATTER
+// with a row-index table (layout bit1) trap ILLEGAL in the DMA on rev D (parameter passed to xcry_dma).
 //   SEM.WAIT / SEM.SIGNAL          tile semaphores; FENCE.ACC waits until all units are idle
 //   SEM.SIGNAL.R, BAR (task 68)    sideband to the chip: sr_* (remote semaphore += 1, this chip only: x[8] = 1
 //                                  with another chip traps) and bar_* (the chip's barrier unit releases all tiles
@@ -18,7 +22,7 @@
 //                                  until the STU is idle (synchronous)
 // Instruction memory is a separate array (IMW words, loaded through im_*); data accesses go to the tile SRAM
 // through one 64-byte port (line address, read data one cycle after the grant).
-module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT = 24) (
+module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT = 24, parameter REV = 0) (
   input clk, input rst,
   input im_we, input [31:0] im_addr, input [31:0] im_data,
   // SRAM port
@@ -125,6 +129,7 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
   reg [31:0] csr_rv;
   always @* case (ir[31:20])
     12'h7C0: csr_rv = {16'd0, NT[7:0], 3'd0, TILE};
+    12'h7CC: csr_rv = (REV != 0) ? 32'h000F0004 : 32'h00000004;   // xcry_isa (task 85)
     12'h7C1: csr_rv = csr_fcsr; 12'h7C4: csr_rv = csr_pwr; 12'h7C6: csr_rv = csr_mcast; 12'h7C7: csr_rv = csr_wdog;
     12'h7D0, 12'hC00, 12'hB00: csr_rv = cyc[31:0]; 12'hC80, 12'hB80: csr_rv = cyc[63:32];
     12'h7D1: csr_rv = mxbusy[31:0]; 12'h7D2: csr_rv = dmabytes[31:0]; 12'h7D3: csr_rv = hpm3[31:0];
@@ -231,13 +236,19 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
               4'd2: TD[rd][39:0] <= adv;
               default: trap(8'h01);
             endcase
-            3'd1: order(2'd2, (a_op == 0) ? 3'd0 : (a_op == 1) ? 3'd1 : 3'd2);
+            3'd1: if (a_op >= 3'd4 && (REV == 0 || a_op >= 3'd6)) trap(8'h01);          // rev E: DMA.ROPE / ROPE2
+                  else if (a_op >= 3'd4 && (rs1 > 5'd5 || (a_op == 3'd5 && rs2 > 5'd6))) trap(8'h05);  // td+1, td+2 exist
+                  else order(2'd2, (a_op == 0) ? 3'd0 : (a_op == 1) ? 3'd1 : (a_op == 4) ? 3'd6 : (a_op == 5) ? 3'd7 : 3'd2);
             default: order(f3 == 3'd2 ? 2'd0 : 2'd1, a_op);              // MX0 (2), MX1 (3)
           endcase
-          7'h2B: begin                                                   // custom-1: VPU
+          7'h2B: if (REV == 0 && f3 == 3'd1 && (f7 == 7'd10 || f7 == 7'd11)) trap(8'h01);   // VHIST, VCMPRS: rev E
+          else begin                                                     // custom-1: VPU
             st <= S_V; pc <= pc;
             v_valid <= 1'b1; v_f3 <= f3[0]; v_f7 <= f7; v_rd <= rd; v_rs1 <= rs1; v_rs2 <= rs2;
-            v_xs1 <= x1; v_xs2 <= x2; v_fs1 <= (f3 == 0 && f7 >= 8 && f7 <= 11) ? F[rs2] : F[rs1];
+            // rev E: VHIST takes f[rs2] (fs1) and f[rs2+1] (xs2); VCMPRS takes x[rd] (xs1) and x[rs2] (xs2)
+            v_xs1 <= (f3 == 3'd1 && f7 == 7'd11) ? ((rd == 0) ? 32'd0 : X[rd]) : x1;
+            v_xs2 <= (f3 == 3'd1 && f7 == 7'd10) ? F[rs2 + 5'd1] : x2;
+            v_fs1 <= ((f3 == 0 && f7 >= 8 && f7 <= 11) || (f3 == 3'd1 && f7 == 7'd10)) ? F[rs2] : F[rs1];
             v_td <= TD[rs1[2:0]];
           end
           7'h5B: case (f3)                                               // custom-2
@@ -251,8 +262,10 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
               default: trap(8'h01);
             endcase
             3'd2: order(2'd2, (a_op == 0) ? 3'd4 : 3'd5);                // NOC.SEND, NOC.MCAST
-            3'd3: if (rs1 > 3) trap(8'h05); else order(2'd3, 3'd0);       // STU.GDN
-            3'd0: if (f7 > 7'd5) trap(8'h01); else sorder(f7[2:0] + 3'd1);   // STU synchronous ops (task 68)
+            3'd3: if (a_op > 3'd1 || (a_op == 3'd1 && REV == 0)) trap(8'h01);   // STU.GDN.V: rev E
+                  else if (rs1 > 3) trap(8'h05); else begin order(2'd3, 3'd0); o_acc <= {2'b0, a_op[0]}; end
+            3'd0: if (f7 > 7'd6 || (f7 == 7'd6 && (REV == 0 || rd != 0 || rs2 != 0))) trap(8'h01);   // DSCALE: rev E
+                  else sorder(f7[2:0] + 3'd1);                           // STU synchronous ops (task 68)
             default: trap(8'h01);
           endcase
           default: trap(8'h01);
@@ -319,6 +332,7 @@ module xcry_core #(parameter IMW = 1024, parameter [4:0] TILE = 0, parameter NT 
       end else if (unit == 2) begin
         o_td[127:0] <= TD[rs1[2:0]]; o_td[255:128] <= TD[rs2[2:0]];
         o_td[383:256] <= (op == 1) ? TD[rs1[2:0] + 3'd1] : TD[rs2[2:0] + 3'd1];
+        o_td[511:384] <= TD[rs1[2:0] + 3'd1]; o_td[639:512] <= TD[rs1[2:0] + 3'd2];   // rev E: positions, cos / sin
       end else begin
         o_td[127:0] <= TD[rs1[2:0]]; o_td[255:128] <= TD[rs1[2:0] + 1]; o_td[383:256] <= TD[rs1[2:0] + 2];
         o_td[511:384] <= TD[rs1[2:0] + 3]; o_td[639:512] <= TD[rs1[2:0] + 4]; o_td[767:640] <= TD[rs2[2:0]];

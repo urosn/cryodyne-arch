@@ -14,6 +14,10 @@
 // Types: S, K, V, Q, g in FP32 / BF16 / FP16 / FP8 / INT8; S and O written as FP32, BF16 or FP16 (RNE, clip
 // to the type's maximum as xcrysim fp.quantize). Rounding: every elementwise step rounds as numpy float32;
 // the dot products use a pairwise tree (numpy's sgemv order is not specified, so results agree to ~1e-6).
+// Rev E (task 85): STU.DSCALE (ord_op 7, Xcry_Zdgate): S = S Diag(a), one row a cycle after reading a.
+// STU.GDN.V (ord_op 0 with ord_var = 1, Xcry_Zdelta): g row t = [a (dk), b (dk), c (dv)], read as three row
+// pieces; k and v are multiplied by b and c as they arrive (128 more multipliers), then the row pass is the one
+// of STU.GDN with the vector a in cycle 0 (S_i * a), b * k in the dot product u and beta = 1.
 module xcry_tofp16 (input [31:0] x, output reg [15:0] h);
   reg signed [9:0] e; reg [10:0] m; reg up; reg [23:0] a; integer sh; reg [23:0] rm;
   always @* begin
@@ -43,7 +47,7 @@ endmodule
 module xcry_stu #(parameter W = 128) (
   input clk, input rst,
   input ord_valid, output ord_ready, input [6*128-1:0] ord_td, input [3:0] ord_w, input [4:0] ord_s,
-  input [2:0] ord_op, input [31:0] ord_f,
+  input [2:0] ord_op, input [31:0] ord_f, input ord_var,
   output sw_want, output [3:0] sw_sem, input sw_grant,
   output reg done_v, output reg [4:0] done_s, output reg trap_v, output reg [7:0] trap_code,
   output reg [1:0] m_req, output reg [1:0] m_we, output reg [63:0] m_addr, output reg [1023:0] m_wdata,
@@ -52,9 +56,10 @@ module xcry_stu #(parameter W = 128) (
 );
   // ---------------- queue (2 orders)
   reg [6*128-1:0] q_td [0:1]; reg [3:0] q_w [0:1]; reg [4:0] q_s [0:1]; reg [2:0] q_op [0:1]; reg [31:0] q_f [0:1];
+  reg q_v [0:1]; reg vec;
   reg [1:0] qn;
   assign ord_ready = qn < 2;
-  localparam S_IDLE = 0, S_LDS = 1, S_TOK = 2, S_ROW = 3, S_OUT = 4, S_STS = 5, S_SC = 6, S_SV = 7, S_RW = 8;
+  localparam S_IDLE = 0, S_LDS = 1, S_TOK = 2, S_ROW = 3, S_OUT = 4, S_STS = 5, S_SC = 6, S_SV = 7, S_RW = 8, S_DS = 9;
   reg [3:0] st;
   // task 68: synchronous ops (ord_op 1 LD, 2 ST, 3 SCALE, 4 RANK1, 5 DELTA, 6 QRY; 0 = STU.GDN). The core waits
   // until the unit is idle. The state S kept between them is the same register array STU.GDN uses: STU.GDN
@@ -76,8 +81,9 @@ module xcry_stu #(parameter W = 128) (
   // ---------------- state, token vectors
   reg [W*32-1:0] S [0:127];
   reg [W*32-1:0] kv, qv, vv, ov; reg [31:0] ga, gb;
+  reg [W*32-1:0] av, bv, cv, bkv;               // rev E: gate vectors, b * k
   // ---------------- row mover: reads (rd) or writes (wr) one row of a descriptor, n elements, 2 lines a cycle
-  reg mv_go, mv_wr; reg [127:0] mv_d; reg [15:0] mv_row; reg [7:0] mv_n;
+  reg mv_go, mv_wr; reg [127:0] mv_d; reg [15:0] mv_row; reg [8:0] mv_n;
   wire [3:0] mv_dt = f_dt(mv_d); wire [2:0] mv_eb = f_eb(mv_dt);
   reg [31:0] mv_a; reg [3:0] mv_nl, mv_got;
   reg [10*512-1:0] mv_buf;                      // up to 10 lines of the row (512 B + misalignment)
@@ -124,14 +130,18 @@ module xcry_stu #(parameter W = 128) (
     end
   end
   // ---------------- row arithmetic
+  reg [15:0] t; reg [2:0] tp;                  // token, which row is being read (0 g/a, 1 b, 2 c, 3 k, 4 v, 5 q)
   reg [W*32-1:0] s0, s1; wire [31:0] dsub, dlt;
   wire [W*32-1:0] m_as, p_k, p_q, upd;
   wire [31:0] u, o;
   reg [7:0] ri; reg [1:0] rc;                  // row, cycle inside the row
   assign dlt = (sop == 3'd4) ? vv[ri*32 +: 32] : dsub;                 // RANK1: a_i; DELTA, GDN: v_i - u
+  wire [W*32-1:0] m_av, gl;                    // rev E: S_i * a (lanes), lanes read * b or c
   generate for (g = 0; g < W; g = g + 1) begin : ln
     xcry_fmul_rn ma (.a(ga), .b(S[ri][g*32 +: 32]), .y(m_as[g*32 +: 32]));
-    xcry_fmul_rn mk (.a(s0[g*32 +: 32]), .b(kv[g*32 +: 32]), .y(p_k[g*32 +: 32]));
+    xcry_fmul_rn mv (.a(av[g*32 +: 32]), .b(S[ri][g*32 +: 32]), .y(m_av[g*32 +: 32]));
+    xcry_fmul_rn mg (.a(mv_lanes[g*32 +: 32]), .b(tp == 3'd3 ? bv[g*32 +: 32] : cv[g*32 +: 32]), .y(gl[g*32 +: 32]));
+    xcry_fmul_rn mk (.a(s0[g*32 +: 32]), .b(vec ? bkv[g*32 +: 32] : kv[g*32 +: 32]), .y(p_k[g*32 +: 32]));
     wire [31:0] e, f;
     xcry_fmul_rn me (.a(dlt), .b(kv[g*32 +: 32]), .y(e));
     xcry_fmul_rn mf (.a(gb), .b(e), .y(f));
@@ -143,7 +153,6 @@ module xcry_stu #(parameter W = 128) (
   xcry_vsum #(.N(W)) tq (.x(p_q), .y(o));
 
   // ---------------- control
-  reg [15:0] t; reg [2:0] tp;                  // token, which row is being read (0 g, 1 k, 2 v, 3 q)
   reg [7:0] r;
   integer i;
   always @(posedge clk) begin
@@ -152,9 +161,9 @@ module xcry_stu #(parameter W = 128) (
     else begin
       if (st != S_IDLE) busy_cycles <= busy_cycles + 1;
       // queue
-      if (start) begin q_td[0] <= q_td[1]; q_w[0] <= q_w[1]; q_s[0] <= q_s[1]; q_op[0] <= q_op[1]; q_f[0] <= q_f[1]; end
+      if (start) begin q_td[0] <= q_td[1]; q_w[0] <= q_w[1]; q_s[0] <= q_s[1]; q_op[0] <= q_op[1]; q_f[0] <= q_f[1]; q_v[0] <= q_v[1]; end
       if (ord_valid && ord_ready) begin
-        i = qn - start; q_td[i] <= ord_td; q_w[i] <= ord_w; q_s[i] <= ord_s; q_op[i] <= ord_op; q_f[i] <= ord_f;
+        i = qn - start; q_td[i] <= ord_td; q_w[i] <= ord_w; q_s[i] <= ord_s; q_op[i] <= ord_op; q_f[i] <= ord_f; q_v[i] <= ord_var;
       end
       qn <= qn + (ord_valid && ord_ready) - start;
       // row mover
@@ -176,23 +185,27 @@ module xcry_stu #(parameter W = 128) (
           $display("%0t STU start TS=%h TK=%h TG=%h", $time, q_td[0][127:0], q_td[0][255:128], q_td[0][767:640]);
 `endif
           os <= q_s[0]; sop <= q_op[0]; mv_busy <= 1'b0; r <= 0; t <= 0; ri <= 0; rc <= 0; tp <= 0;
+          vec <= q_op[0] == 3'd0 && q_v[0];
           TA <= q_td[0][127:0]; TB <= q_td[0][255:128]; TR <= q_td[0][383:256];
           if (q_op[0] == 3'd0) begin
             {TG, TO, TQ, TV, TK, TS} <= q_td[0]; TW <= q_td[0][127:0]; loaded <= 1'b0; st <= S_LDS;
           end else if (q_op[0] == 3'd1) begin TS <= q_td[0][127:0]; st <= S_LDS; end
-          else if (!loaded || q_op[0] == 3'd7) begin trap_v <= 1'b1; trap_code <= 8'h05; end   // op without STU.LD
+          else if (!loaded) begin trap_v <= 1'b1; trap_code <= 8'h05; end   // op without STU.LD
+          else if (q_op[0] == 3'd7 && f_rows(q_td[0][127:0]) * f_cols(q_td[0][127:0]) != dk) begin
+            trap_v <= 1'b1; trap_code <= 8'h05; end                          // STU.DSCALE: a needs dk values
           else case (q_op[0])
             3'd2: begin TW <= q_td[0][127:0]; st <= S_STS; mv_wsrc <= S[0]; wr_row(q_td[0][127:0], 0, dk); end
             3'd3: begin ga <= q_f[0]; st <= S_SC; end
             3'd4: begin gb <= q_f[0]; st <= S_SV; rd_row(q_td[0][127:0], 0, dv); end
             3'd5: begin gb <= q_f[0]; st <= S_SV; rd_row(q_td[0][127:0], 0, dk); end
+            3'd7: begin st <= S_SV; rd_row(q_td[0][127:0], 0, dk); end    // STU.DSCALE (rev E)
             default: begin st <= S_SV; rd_row(q_td[0][127:0], 0, dk); end
           endcase
         end
         S_LDS: begin                             // S rows into the unit
           if (!mv_busy && !mv_go) begin
             if (f_rows(TS) > W || f_cols(TS) > W || sop == 3'd0 && (f_rows(TV) != f_rows(TK) || f_cols(TV) != f_rows(TS) ||
-                f_cols(TK) != f_cols(TS) || f_cols(TQ) != f_cols(TS))) begin
+                f_cols(TK) != f_cols(TS) || f_cols(TQ) != f_cols(TS) || vec && f_cols(TG) != 2 * f_cols(TS) + f_rows(TS))) begin
               trap_v <= 1'b1; trap_code <= 8'h05; st <= S_IDLE;
             end else rd_row(TS, r, dk);
           end
@@ -203,25 +216,24 @@ module xcry_stu #(parameter W = 128) (
             S[r] <= mv_lanes;
             if (r + 1 < dv) begin r <= r + 1; rd_row(TS, r + 1, dk); end
             else if (sop != 3'd0) begin st <= S_IDLE; loaded <= 1'b1; end     // STU.LD
-            else begin st <= S_TOK; tp <= 0; rd_row(TG, t, 2); end
+            else begin st <= S_TOK; tp <= 0; if (vec) rd_rowc(TG, t, 0, dk); else rd_row(TG, t, 2); end
           end
         end
         S_TOK: if (mv_go) begin                  // g[t], k[t], v[t], q[t]
           case (tp)
-            3'd0: begin
-`ifdef DBG
-              $display("%0t STU tok %0d a=%h b=%h ga=%h", $time, t, mv_lanes[31:0], mv_lanes[63:32], mv_a);
-`endif
-              ga <= mv_lanes[31:0]; gb <= mv_lanes[63:32]; rd_row(TK, t, dk); end
-            3'd1: begin kv <= mv_lanes; rd_row(TV, t, dv); end
-            3'd2: begin vv <= mv_lanes; rd_row(TQ, t, dk); end
+            3'd0: if (vec) begin av <= mv_lanes; gb <= 32'h3F800000; rd_rowc(TG, t, dk, dk); end
+                  else begin ga <= mv_lanes[31:0]; gb <= mv_lanes[63:32]; rd_row(TK, t, dk); end
+            3'd1: begin bv <= mv_lanes; rd_rowc(TG, t, 2 * dk, dv); end              // rev E: b, then c
+            3'd2: begin cv <= mv_lanes; rd_row(TK, t, dk); end
+            3'd3: begin kv <= mv_lanes; bkv <= gl; rd_row(TV, t, dv); end             // k, b * k
+            3'd4: begin vv <= vec ? gl : mv_lanes; rd_row(TQ, t, dk); end             // v or c * v
             default: begin qv <= mv_lanes; st <= S_ROW; ri <= 0; rc <= 0; end
           endcase
-          tp <= tp + 1;
+          tp <= (tp == 3'd0 && !vec) ? 3'd3 : tp + 1;
         end
         S_ROW: begin
           case (rc)
-            2'd0: begin s0 <= m_as; rc <= 1; end
+            2'd0: begin s0 <= vec ? m_av : m_as; rc <= 1; end
             2'd1: begin s1 <= upd; S[ri] <= upd; rc <= 2; end
             default: begin
               ov[ri*32 +: 32] <= o; rc <= 0;
@@ -232,7 +244,8 @@ module xcry_stu #(parameter W = 128) (
         end
         S_OUT: if (mv_go) begin
           if (sop != 3'd0) st <= S_IDLE;                                     // STU.QRY
-          else if (t + 1 < T) begin t <= t + 1; st <= S_TOK; tp <= 0; rd_row(TG, t + 1, 2); end
+          else if (t + 1 < T) begin t <= t + 1; st <= S_TOK; tp <= 0;
+            if (vec) rd_rowc(TG, t + 1, 0, dk); else rd_row(TG, t + 1, 2); end
           else begin st <= S_STS; r <= 0; mv_wsrc <= S[0]; wr_row(TW, 0, dk); end
         end
         S_STS: if (mv_go) begin
@@ -247,6 +260,7 @@ module xcry_stu #(parameter W = 128) (
         S_SV: if (mv_go) begin                   // vectors: RANK1 a, b; DELTA k, v; QRY q (1 x n descriptors)
           tp <= tp + 1;
           case (sop)
+            3'd7: begin av <= mv_lanes; st <= S_DS; ri <= 0; end                   // STU.DSCALE
             3'd4: if (tp == 0) begin vv <= mv_lanes; rd_row(TB, 0, dk); end else begin kv <= mv_lanes; st <= S_RW; end
             3'd5: if (tp == 0) begin kv <= mv_lanes; rd_row(TB, 0, dv); end else begin vv <= mv_lanes; st <= S_RW; end
             default: begin qv <= mv_lanes; st <= S_RW; end
@@ -262,6 +276,10 @@ module xcry_stu #(parameter W = 128) (
             else st <= S_IDLE;
           end
         end
+        S_DS: begin                              // STU.DSCALE (rev E): S_i = S_i * a, a row a cycle
+          S[ri] <= m_av;
+          if (ri + 1 < dv) ri <= ri + 1; else st <= S_IDLE;
+        end
         default: st <= S_IDLE;
       endcase
     end
@@ -270,6 +288,13 @@ module xcry_stu #(parameter W = 128) (
   task rd_row(input [127:0] d, input [15:0] row, input [7:0] n);
     reg [31:0] a; begin
       a = f_base(d) + row * f_str(d);
+      mv_busy <= 1'b1; mv_wr <= 1'b0; mv_d <= d; mv_row <= row; mv_n <= n; mv_a <= a;
+      mv_nl <= ((a & 63) + n * f_eb(f_dt(d)) + 63) >> 6; mv_l0 <= 0; mv_l1 <= 1; mv_got <= 0;
+    end
+  endtask
+  task rd_rowc(input [127:0] d, input [15:0] row, input [8:0] col, input [8:0] n);   // rev E: from column col
+    reg [31:0] a; begin
+      a = f_base(d) + row * f_str(d) + col * f_eb(f_dt(d));
       mv_busy <= 1'b1; mv_wr <= 1'b0; mv_d <= d; mv_row <= row; mv_n <= n; mv_a <= a;
       mv_nl <= ((a & 63) + n * f_eb(f_dt(d)) + 63) >> 6; mv_l0 <= 0; mv_l1 <= 1; mv_got <= 0;
     end

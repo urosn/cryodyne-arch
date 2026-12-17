@@ -8,13 +8,14 @@ Errors: **0** (exit code 0).
 
 | Kind | Count | Files |
 | --- | ---: | --- |
-| Warning WIDTHEXPAND | 212 | xcry_mxu.v 62, xcry_dma.v 43, xcry_tile.v 24, xcry_stu.v 21 |
-| Warning UNUSEDSIGNAL | 105 | xcry_chip.v 22, xcry_mxu.v 13, xcry_vpu.v 11, xcry_tile.v 10 |
-| Warning WIDTHTRUNC | 98 | xcry_mxu.v 38, xcry_dma.v 12, xcry_stu.v 10, xcry_core.v 10 |
-| Warning BLKSEQ | 41 | xcry_core.v 16, xcry_dma.v 7, xcry_mxu.v 5, xcry_nif.v 3 |
-| Warning VARHIDDEN | 14 | xcry_vpu.v 7, xcry_drain.v 5, xcry_stu.v 1, xcry_pe.v 1 |
-| Warning UNUSEDPARAM | 7 | xcry_dma.v 3, xcry_mc_axi.v 1, xcry_mxu.v 1, xcry_nif.v 1 |
+| Warning WIDTHEXPAND | 233 | xcry_mxu.v 69, xcry_dma.v 47, xcry_stu.v 28, xcry_tile.v 24 |
+| Warning UNUSEDSIGNAL | 117 | xcry_chip.v 21, xcry_mxu.v 16, xcry_core.v 12, xcry_mc_axi.v 11 |
+| Warning WIDTHTRUNC | 115 | xcry_mxu.v 38, xcry_stu.v 18, xcry_dma.v 15, xcry_core.v 14 |
+| Warning BLKSEQ | 50 | xcry_core.v 16, xcry_dma.v 15, xcry_mxu.v 5, xcry_stu.v 4 |
+| Warning VARHIDDEN | 18 | xcry_drain.v 8, xcry_vpu.v 7, xcry_stu.v 1, xcry_mc_axi.v 1 |
 | Warning DECLFILENAME | 6 | xcry_mc_axi.v 1, fp32.v 1, xcry_drain.v 1, xcry_noc.v 1 |
+| Warning UNUSEDPARAM | 5 | xcry_dma.v 2, xcry_mxu.v 1, xcry_nif.v 1, xcry_noc.v 1 |
+| Warning UNDRIVEN | 3 | xcry_mxu.v 3 |
 | Warning UNOPTFLAT | 2 | xcry_vpu.v 2 |
 | Warning UNSIGNED | 1 | xcry_drain.v 1 |
 
@@ -24,7 +25,7 @@ Meaning of the remaining warnings: WIDTH* are implicit zero extension / truncati
 
 | Event control | Blocks |
 | --- | ---: |
-| @(posedge clk) | 36 |
+| @(posedge clk) | 39 |
 
 All clocked blocks use posedge clk with synchronous reset: one clock domain, nothing to cross inside the design. The FPGA top registers rst from the shell's rst_n (already synchronous to clk from proc_sys_reset); the host AXI4-Lite and the 8 memory ports cross to the shell clocks in AMD IP (SmartConnect, NoC). The behavioural controller stub (xcry_mc_stub.v) has a dump event and is simulation only.
 
@@ -32,9 +33,11 @@ All clocked blocks use posedge clk with synchronous reset: one clock domain, not
 
 | Module | Maps, no latch | Cells | Note |
 | --- | --- | ---: | --- |
-| xcry_core | yes | 83757 |  |
-| xcry_dma | yes | 201751 |  |
+| xcry_core | yes | 103126 |  |
+| xcry_dma REV 1 | yes | 230034 |  |
+| xcry_rope LANES 16, WB 64 | yes | 224243 |  |
+| xcry_rope LANES 32, WB 128 | yes | 232979 |  |
 | xcry_nif | yes | 37117 |  |
 | xcry_noc_router | yes | 21902 |  |
-| xcry_mc_axi | yes | 48105 |  |
+| xcry_mc_axi | yes | 69131 |  |
 | xcry_host_axil | yes | 5460 |  |

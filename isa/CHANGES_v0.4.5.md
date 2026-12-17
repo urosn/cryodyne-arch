@@ -86,7 +86,8 @@ What this says, in order of certainty:
 
 ## 4. Not done
 
-- RTL: neither `DMA.ROPE` nor `DMA.ROPE2` is in `xcry_dma.v` (the RTL prototype is rev D); no cosim.
+- RTL: neither `DMA.ROPE` nor `DMA.ROPE2` is in `xcry_dma.v` (the RTL prototype is rev D); no cosim. Done later
+  with the rest of rev E, §7.
 - The width of the DMA write port (64 or 128 B per cycle) and the number of lanes (16 or 32) are open; together
   they decide whether the full-RoPE case (D = 128) reaches 1.24× or stays at 1.33×. Item 85 in `TASKS.md`.
 - Compiler (`xcc`) does not emit `DMA.ROPE` / `DMA.ROPE2`.
@@ -122,3 +123,103 @@ unit that pairs line k of one stream with line k of the other in the same cycle 
 field layout. The RTL of the write path is what settles this (task 85).
 
 Tests: three new cases in `tests/test_v045.py` (21 in all).
+
+## 7. Addendum (task 85): RTL of rev E, cosim and area
+
+### 7.1 What was built
+
+The RTL prototype now builds both revisions from one source: parameter `REV` (0 = rev D, 1 = rev E) goes from
+`xcry_chip.v` through `xcry_tile.v` to the core, the DMA and (through the core) every unit. Rev D keeps
+`xcry_isa` = 0x00000004 and traps ILLEGAL on every rev E instruction; rev E reads 0x000F0004.
+
+| Part | What was added |
+| --- | --- |
+| core (`xcry_core.v`) | decode of VHIST, VCMPRS, STU.DSCALE, STU.GDN.V, DMA.ROPE, DMA.ROPE2 by `REV`; SHAPE trap when the descriptors after `td_src` / `td_dst` do not fit (td6 / td7); unit-2 orders carry `td[rs1+1]` and `td[rs1+2]` (positions, cos / sin table) |
+| VPU (`xcry_vpu.v`) | VHIST (8 lanes a cycle into 64 bins, NaN dropped, clipped to 0..63), VCMPRS (indices of the set lanes of v0 written as U32 rows, RANGE when they do not fit); VCMPEQ / VCMPLT now follow IEEE for NaN (NaN = NaN is false), as xcrysim does |
+| STU (`xcry_stu.v`) | STU.DSCALE (state columns times a vector), STU.GDN.V (vector gates g, b; FP32, FP16 or BF16 gate rows) |
+| DMA (`xcry_dma.v`, new `xcry_rope.v`) | GATHER / SCATTER with a row-index table (layout bit1: offset = index × stride; rev D traps ILLEGAL); DMA.ROPE and DMA.ROPE2 through a rotation engine with `LANES` pairs per cycle and a `WB`-byte write path; the RANGE / SHAPE / ILLEGAL checks run before anything is written |
+
+The rotation engine (`xcry_rope.v`) reads the source row, the position and the cos / sin row into line buffers,
+widens them to FP32 (`xcry_ldcvt`), forms the four products and two sums with round-to-nearest FP32 helpers
+(`xcry_fmul_rn`, `xcry_fadd_rn`, the same ones the drain epilogue uses), converts back (`xcry_cvt`) and writes
+the lo half and the hi half of the rotated row in chunks of at most `WB` bytes. That is equation (1) of
+`CHANGES_v0.4.4.md` with the same rounding, so the RTL should match xcrysim bit for bit, except that the helpers
+flush subnormal inputs and products to zero.
+
+Two limits of the prototype matter for reading the numbers below:
+
+- **It works in passes and row by row.** `xcry_dma.v` first copies the rows (pass A, and A2 for the raw columns
+  of DMA.ROPE2 beyond R), then the engine rotates row after row, with no overlap of reading row r + 1 and writing
+  row r. Its cycle counts are what this prototype does, not the timing of equation (2).
+- **`WB` is only the width of the engine's output chunk.** Each chunk becomes a data flit to the tile's own
+  network interface, which writes it through the existing 64 B SRAM port. A 128 B write path into the SRAM
+  (two lines into two banks per cycle, §6) is not built, so its area is not in the table below.
+
+### 7.2 Area (Yosys + ASAP7, `rtl/synth_rope.py`, `rtl/results/area_rope.csv`)
+
+Yosys runs out of memory on a whole FP32 lane on the 16 GB machine, so the engine is measured in two parts. A
+**lane** is the sum of its units: 4 × `xcry_fmul_rn` (273.4 µm²) + 2 × `xcry_fadd_rn` (120.6) + 2 × `xcry_cvt`
+(41.7), synthesised one by one in task 43 (`pdf/results_v037.json`), plus 4 × `xcry_ldcvt` (26.0, synthesised
+here) = **1 522 µm²**. The **rest** is `xcry_rope` with those modules as black boxes: line buffers (20 lines of
+64 B in flip-flops), alignment shifters, output buffer, state machine.
+
+| Lanes | WB | Lanes µm² | Rest µm² | Unit µm² (ASAP7, measured) | Tile mm², 22 nm | Chip mm², 22 nm (24 tiles) | Tile mm², 14 nm | Chip mm², 14 nm (48 tiles) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 64 | 24 356 | 31 103 | 55 459 | 0.475 | 11.4 | 0.238 | 11.4 |
+| 16 | 128 | 24 356 | 31 055 | 55 410 | 0.475 | 11.4 | 0.238 | 11.4 |
+| 32 | 64 | 48 712 | 32 255 | 80 967 | 0.694 | 16.7 | 0.347 | 16.7 |
+| 32 | 128 | 48 712 | 32 199 | 80 910 | 0.694 | 16.6 | 0.347 | 16.6 |
+
+Only the ASAP7 µm² are measured. The mm² use the repository's scaling, which is an assumption and not foundry
+data: µm² × density factor / utilisation 0.70, with the factor 6.0 for 22 nm (`step2/revd_22nm.py`) and 3.0 for
+14 nm (`step2/tco_3y.py` PHYS14); 48 tiles for E-96 is assumed (the same T1 tile profile as D-48). Against the
+~463 mm² that the 14 nm model gives for the D-96 die (`step2/results/node14_levers.csv`, C5) that is about 2.5 %
+(16 lanes) and 3.6 % (32 lanes).
+
+This is about ten times the earlier estimate (~1 mm² for 16 lanes, ~2 mm² for 32, `results/area_kvrot.csv`
+option A'). The difference has two causes, both visible in the table:
+
+1. **The lanes are FP32 with round-to-nearest**, because the ISA defines the products and sums in FP32
+   (equation (1) of 0.4.4). The earlier estimate used BF16 lanes with truncating helpers (`xcry_kvrot.v`,
+   NARROW = 1, 301 µm² a lane), about five times smaller.
+2. **The rest is more than half of the unit** (31 k of 55 k µm² at 16 lanes): the engine keeps whole rows
+   (up to 256 B per stream, four streams) in flip-flops. The earlier estimate counted lanes only.
+
+The write width WB changes almost nothing inside the engine (the output buffer is sized by the row, not by WB).
+
+### 7.3 What could make it smaller (estimate, not synthesised)
+
+- **Narrow lanes for BF16 and E4M3 keys.** Keys of the target models arrive in BF16 or FP8; a lane with BF16
+  products is about 301 µm² instead of 1 522 (`area_kvrot.csv`, truncating helpers). That changes the rounding
+  of the products, so xcrysim and the ISA text would have to allow it (for example: products of 8-bit mantissas,
+  sums in FP32), and FP32 keys would need two passes or the FP32 lanes kept for them.
+- **Buffers per step instead of per row.** The engine needs `LANES` elements of each stream per cycle, not whole
+  rows; reading the SRAM line by line into a few lines of buffer would remove most of the 31 k µm² of the rest.
+- Both together are, by a rough sum, about 16 × 301 + 31 103 / 4 ≈ 12.6 k µm² for 16 lanes, i.e. ~2.6 mm² on the
+  48 tiles at 14 nm. This number is a guess on top of the scaling assumption.
+
+### 7.4 Recommendation on lanes and the write port (task 85)
+
+16 lanes and the 64 B write port, with `LANES` and `WB` kept as parameters:
+
+- 32 lanes add 25.5 k µm² a tile (+46 % on the engine, about +5.2 mm² a chip at 14 nm, estimate) and help only
+  the full-RoPE case D = 128 (1.33× → 1.24× of V1 in the field step, §3), and only together with a 128 B write
+  path into the SRAM, which is not built. At D = 512 (Gemma 4 E2B) both give 1.01×.
+- A 128 B output chunk costs nothing inside the engine, and the bank model (§6) shows no clashes with one line of
+  buffer per stream; but without 32 lanes it gains nothing, and its real cost is in the SRAM / network-interface
+  write path, which is not measured.
+- Revisit if the models the chip is sold for turn out to use full RoPE on D = 128 heads in most layers.
+
+### 7.5 Cosim and checks
+
+Results in `rtl/results/cosim_units_rev_e.md`: the rev E chip run (ROPE BF16, ROPE2 FP32 in two passes and
+E4M3 with an unaligned destination, VCMPRS → GATHER by row index, SCATTER by row index, DSCALE) has 0 bytes of
+difference from xcrysim in SRAM and LPDDR5X; all eight trap cases (six ILLEGAL on rev D, RANGE and SHAPE on rev E)
+match. VHIST / VCMPRS match exactly after two fixes in the VPU (IEEE NaN in VCMPEQ / VCMPLT, NaN detection in
+VHIST); STU.GDN.V differs only in the last bit of a few FP16 state elements, as the scalar STU.GDN does. The rev D
+regressions (`vpu`, `stu`, `dma`, `chip`) give the same results as on main. Verilator lint has no errors; Yosys
+maps the DMA (rotation engine as a black box) and the engine on its own (16 / 64 and 32 / 128, FP32 helpers as
+black boxes) without latches (`rtl/results/lint_cdc_20m.md`).
+
+Not done: the RTL cycle counts of the engine are not compared with equation (2) (the prototype has no overlap);
+the 128 B SRAM write path; FPGA build with rev E; `xcc` still emits none of the rev E instructions.

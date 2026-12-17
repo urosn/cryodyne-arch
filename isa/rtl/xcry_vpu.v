@@ -9,6 +9,9 @@
 // INT8), two 64-byte SRAM ports (128 B/cycle). VQUANT.NV4: per 16 lanes amax / 6 -> FP8 scale (FP32 division,
 // RNE), codes = E2M1 RNE of v / scale, one block per cycle. VTOPK: 16 selection steps over the 16 + vl candidates.
 // Prototype: every lane operation is one combinational cycle (xcrysim charges 4 for transcendentals).
+// Rev E (task 85, Xcry_Zsparse): VHIST (8 histogram lanes, 8 cycles of bins + 8 cycles adding the counts to v[rd]) and
+// VCMPRS (stream compaction of the v0 lanes into a U32 table, written through the VST path, 4 bytes per element).
+// The core traps both ILLEGAL on rev D; the unit itself does not know the revision.
 module xcry_rsqrt (input [31:0] x, output [31:0] y);
   function [31:0] rsqrt_lut(input [6:0] k);
     case (k)
@@ -258,7 +261,8 @@ module xcry_vlane (input [6:0] fn, input [31:0] a, input [31:0] b, input [31:0] 
   xcry_cvt cv (.x(a), .dt(2'd2), .q(hq), .v(hv));
   xcry_fadd_rn qr (.a(a), .b({~hv[31], hv[30:0]}), .y(lo));
   wire lt = (a[31] != b[31]) ? (a[31] && (a[30:0] != 0 || b[30:0] != 0)) : (a[31] ? a[30:0] > b[30:0] : a[30:0] < b[30:0]);
-  wire eq = a == b || (a[30:0] == 0 && b[30:0] == 0);
+  wire nab = (a[30:23] == 8'hFF && a[22:0] != 0) || (b[30:23] == 8'hFF && b[22:0] != 0);   // IEEE: NaN compares false
+  wire eq = !nab && (a == b || (a[30:0] == 0 && b[30:0] == 0));
   always @* case (fn)
     7'd0, 7'd8: y = s_add;
     7'd1, 7'd9: y = s_sub;
@@ -271,7 +275,7 @@ module xcry_vlane (input [6:0] fn, input [31:0] a, input [31:0] b, input [31:0] 
     7'd17: y = rs;
     7'd18: y = rd;
     7'd19, 7'd20: y = big ? {a[31], 31'd0} : ya;
-    7'd21: y = lt ? 32'h3F800000 : 32'd0;
+    7'd21: y = (lt && !nab) ? 32'h3F800000 : 32'd0;
     7'd22: y = eq ? 32'h3F800000 : 32'd0;
     7'd23: y = (m[30:0] != 0) ? a : b;
     7'd24: y = lo;
@@ -404,6 +408,57 @@ module xcry_vpu #(parameter L = 64) (
     assign st_q[g*32 +: 32] = q;
   end endgenerate
 
+  // ---------------- rev E (task 85): VCMPRS compaction and VHIST bins
+  wire is_cmp = f3 && f7 == 7'd11;
+  reg [31:0] cbase;                           // VCMPRS: x[rs2], the index of lane 0
+  reg [L-1:0] cmask; reg [7:0] cn; reg [6:0] clane [0:L-1]; integer ci;
+  always @* begin                             // lanes with v0 != 0 (-0.0 counts as zero, NaN as set), in order
+    cn = 0;
+    for (ci = 0; ci < L; ci = ci + 1) begin
+      clane[ci] = 0;
+      cmask[ci] = (ci < vl) && (V[0][ci*32 +: 31] != 0);
+    end
+    for (ci = 0; ci < L; ci = ci + 1)
+      if (cmask[ci]) begin clane[cn[5:0]] = ci; cn = cn + 1; end
+  end
+  reg [L*32-1:0] cdata; integer cj;
+  always @* for (cj = 0; cj < L; cj = cj + 1) cdata[cj*32 +: 32] = cbase + clane[cj];
+  wire [L*32-1:0] st_w = is_cmp ? cdata : st_q;
+  // VHIST: HL lanes a cycle, b = clamp(floor((x - f[rs2]) * f[rs2+1]), 0, 63), both steps rounded to FP32
+  localparam HL = 8;
+  reg [3:0] hb; reg [6:0] hcnt [0:63];
+  wire [31:0] hsc = x2;                       // f[rs2+1] (the core passes it in xs2)
+  wire [6:0] hbin [0:HL-1]; wire [HL-1:0] hval;
+  generate for (g = 0; g < HL; g = g + 1) begin : hl
+    wire [31:0] x = V[rs1][(hb[2:0]*HL+g)*32 +: 32];
+    wire [31:0] d, t;
+    xcry_fadd_rn s (.a(x), .b({~f1[31], f1[30:0]}), .y(d));
+    xcry_fmul_rn m (.a(d), .b(hsc), .y(t));
+    // NaN as IEEE gives it (the fp32 helpers do not carry NaN through): x or the offset NaN, inf - inf,
+    // a NaN scale, inf * 0
+    wire xn = x[30:23] == 8'hFF && x[22:0] != 0, on = f1[30:23] == 8'hFF && f1[22:0] != 0;
+    wire sn = hsc[30:23] == 8'hFF && hsc[22:0] != 0;
+    wire xi = x[30:0] == 31'h7F800000, oi = f1[30:0] == 31'h7F800000, si = hsc[30:0] == 31'h7F800000;
+    wire dn = xn || on || (xi && oi && x[31] == f1[31]);
+    wire di = !dn && (xi || oi || d[30:23] == 8'hFF), dz = d[30:0] == 0;
+    wire nan = dn || sn || (di && hsc[30:0] == 0) || (dz && !di && si);
+    wire [7:0] e = t[30:23];
+    wire [5:0] fl = (e < 8'd127) ? 6'd0 : ({1'b1, t[22:0]} >> (8'd150 - e));
+    assign hbin[g] = (t[31] || t[30:0] == 0) ? 7'd0 : (e >= 8'd133) ? 7'd63 : {1'b0, fl};
+    assign hval[g] = !nan && (hb[2:0]*HL + g) < vl;
+  end endgenerate
+  reg [64*7-1:0] hnext; integer hh;             // counts after this cycle's HL lanes
+  always @* begin
+    for (hh = 0; hh < 64; hh = hh + 1) hnext[hh*7 +: 7] = hcnt[hh];
+    for (hh = 0; hh < HL; hh = hh + 1) if (hval[hh]) hnext[hbin[hh]*7 +: 7] = hnext[hbin[hh]*7 +: 7] + 7'd1;
+  end
+  // second phase: HL bins a cycle, v[rd][b] += count (one FP32 addition of the exact count; same as count
+  // additions of 1.0 while the bin stays below 2^24)
+  wire [31:0] hsum [0:HL-1];
+  generate for (g = 0; g < HL; g = g + 1) begin : ha
+    xcry_fadd_rn a (.a(V[rd][(hb[2:0]*HL+g)*32 +: 32]), .b(i2f({25'd0, hcnt[hb[2:0]*HL+g]})), .y(hsum[g]));
+  end endgenerate
+
   // ---------------- VQUANT.NV4 (one block of 16 lanes per cycle)
   reg [2:0] qb;                               // block
   reg [31:0] qam; integer qi;
@@ -451,7 +506,7 @@ module xcry_vpu #(parameter L = 64) (
   endfunction
 
   // ---------------- control
-  localparam S_IDLE = 0, S_EXEC = 1, S_MEM = 2, S_QNT = 3, S_TOPK = 4;
+  localparam S_IDLE = 0, S_EXEC = 1, S_MEM = 2, S_QNT = 3, S_TOPK = 4, S_HIST = 5, S_HADD = 6;
   reg [2:0] st; reg [63:0] pend, infl;       // lanes still to load / store; lanes whose line read is in flight
   reg [1:0] ogr; reg [31:0] oline [0:1];
   integer i, p;
@@ -475,13 +530,13 @@ module xcry_vpu #(parameter L = 64) (
     for (p = 0; p < L; p = p + 1) begin
       bo = ea[p][5:0];
       if (m1[p]) begin
-        for (wi = 0; wi < 4; wi = wi + 1) if (wi < eb) begin wl[0][(bo + wi) * 8 +: 8] = st_q[p*32 + wi*8 +: 8]; wm[0][bo + wi] = 1'b1; end
+        for (wi = 0; wi < 4; wi = wi + 1) if (wi < eb) begin wl[0][(bo + wi) * 8 +: 8] = st_w[p*32 + wi*8 +: 8]; wm[0][bo + wi] = 1'b1; end
       end else if (m2[p]) begin
-        for (wi = 0; wi < 4; wi = wi + 1) if (wi < eb) begin wl[1][(bo + wi) * 8 +: 8] = st_q[p*32 + wi*8 +: 8]; wm[1][bo + wi] = 1'b1; end
+        for (wi = 0; wi < 4; wi = wi + 1) if (wi < eb) begin wl[1][(bo + wi) * 8 +: 8] = st_w[p*32 + wi*8 +: 8]; wm[1][bo + wi] = 1'b1; end
       end
     end
   end
-  wire is_st = f3 && f7 == 7'd1;
+  wire is_st = f3 && (f7 == 7'd1 || f7 == 7'd11);     // VST, rev E VCMPRS
   always @* begin
     m_req = 0; m_we = 0; m_addr = 0; m_wdata = 0; m_wbe = 0;
     if (st == S_MEM) begin
@@ -558,8 +613,32 @@ module xcry_vpu #(parameter L = 64) (
                 end
               end
             end
+            7'd10: begin                                         // VHIST (rev E)
+              if (rs2 > 30) begin trap_v <= 1'b1; trap_code <= 8'h01; end
+              else begin st <= S_HIST; done <= 1'b0; hb <= 0; for (i = 0; i < 64; i = i + 1) hcnt[i] <= 0; end
+            end
+            7'd11: begin                                         // VCMPRS (rev E): x[rd] in xs1, x[rs2] in xs2
+              if (dt != 4'd8) begin trap_v <= 1'b1; trap_code <= 8'h05; end
+              else if ({8'd0, x1} + cn > D[55:40] * D[71:56]) begin trap_v <= 1'b1; trap_code <= 8'h02; end
+              else if (cn == 0) begin res <= x1; wx <= 1'b1; end
+              else begin
+                st <= S_MEM; done <= 1'b0; infl <= 0; x2 <= x1; cbase <= x2; res <= x1 + cn;
+                for (i = 0; i < L; i = i + 1) pend[i] <= i < cn;
+              end
+            end
             default: begin trap_v <= 1'b1; trap_code <= 8'h01; end
           endcase
+        end
+        S_HIST: begin
+          for (i = 0; i < 64; i = i + 1) hcnt[i] <= hnext[i*7 +: 7];
+          hb <= hb + 1;
+          if (hb == 7) begin hb <= 0; st <= S_HADD; end
+        end
+        S_HADD: begin
+          for (i = 0; i < HL; i = i + 1)
+            if (hcnt[hb[2:0]*HL+i] != 0) V[rd][(hb[2:0]*HL+i)*32 +: 32] <= hsum[i];
+          hb <= hb + 1;
+          if (hb == 7) begin st <= S_IDLE; done <= 1'b1; end
         end
         S_MEM: begin
           if (m_gnt[0]) oline[0] <= L1;
@@ -569,7 +648,7 @@ module xcry_vpu #(parameter L = 64) (
             infl <= (infl & ~clr) | (m_gnt[0] ? m1 : 64'd0) | (m_gnt[1] ? m2 : 64'd0);
           end
           pend <= pend & ~clr;
-          if ((pend & ~clr) == 0) begin st <= S_IDLE; done <= 1'b1; end
+          if ((pend & ~clr) == 0) begin st <= S_IDLE; done <= 1'b1; if (is_cmp) wx <= 1'b1; end
         end
         S_QNT: begin
           ogr <= ogr | m_gnt;

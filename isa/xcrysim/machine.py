@@ -863,7 +863,7 @@ class Chip:
             wb = int(dst.rows * dst.cols * fp.elem_bytes(dst.dt) + raw.rows * raw.cols * fp.elem_bytes(raw.dt))
             wpc = self.T.get("kvrot_write_bytes_per_cycle", 64)
             wcyc = math.ceil(wb / wpc)
-            if self.T.get("kvrot_write_banks", True):     # 0.4.6: the two write streams share the 32 SRAM banks
+            if self.T.get("kvrot_write_banks", True):     # 0.4.5 §6 (task 85): the two write streams share the 32 SRAM banks
                 wcyc, conf = self._rope2_write_cycles(tl, o.writes[:len(mem.regions(dst, i))],
                                                       o.writes[len(mem.regions(dst, i)):], wpc)
                 tl.stats["rope2_write_conflict"] = tl.stats.get("rope2_write_conflict", 0) + conf
@@ -888,7 +888,7 @@ class Chip:
         return out
 
     def _rope2_write_cycles(self, tl, dregs, rregs, wpc):
-        """0.4.6 (task 85, measurement): cycles the DMA.ROPE2 write port needs when the rotated stream (td_dst) and
+        """0.4.5 §6 (task 85, measurement): cycles the DMA.ROPE2 write port needs when the rotated stream (td_dst) and
         the raw stream (td_raw) each write their lines in order and a bank (line mod sram_banks) takes one line per
         cycle, as in rtl/xcry_sram.v. The port takes wpc / 64 lines per cycle; the two streams take turns for the
         first line of a cycle. A stream whose next line hits a bank already written this cycle waits a cycle.
