@@ -24,7 +24,7 @@
 {\semi Izvor}     & \texttt{cryodyne-arch}: \texttt{step2/tco\_3y.py}, \texttt{tco\_chart.py} \\
 {\semi Rezultati} & \texttt{step2/results/tco\_*.csv} \\
 {\semi Status}    & radna verzija, \textbf{nije zamrznuta} \\
-{\semi Datum}     & 10.\ decembar 2026 \\
+{\semi Datum}     & 17.\ decembar 2026 (prva verzija 10.\ decembra) \\
 \end{tabular}
 \vfill
 {\footnotesize\textcolor{mid}{Svaka brojka u ovom dokumentu pripada jednoj od tri vrste: \textbf{provereno} (javni izvor), \textbf{izračunato} (skripta u repozitorijumu) ili \textbf{procena} (pretpostavka ili sud). Ništa nije izmereno na silicijumu. Konkurent iz 2029.\ je projekcija, a ne podatak proizvođača.}}
@@ -36,18 +36,21 @@
 Do sada smo K1 poredili po broju agenata po kartici. Po toj meri K1 na 22~nm zaostaje za GPU-om za radne stanice iz 2029.\ otprilike dva puta. Kupac, međutim, ne plaća karticu, nego agente: kupovinu uređaja i struju koju troši. Zato je ovde mera \textbf{ukupni trošak po agentu za tri godine}. Prema njemu slika je sledeća:
 
 \begin{itemize}
-\item \textbf{Duo 22~nm} je ravnopravan sa NVIDIA-om samo ako GPU iz 2029.\ ostane skup, oko 16.000~USD kao danas. Ako GPU bude jeftiniji od oko 10.000--18.000~USD (zavisno od posla), Duo je skuplji po agentu.
-\item \textbf{Quad 22~nm} je najbolji proizvod na 22~nm. Jeftiniji je po agentu sve dok GPU košta više od 8.900--13.700~USD.
-\item \textbf{Duo 14/16~nm} je jeftiniji sve dok GPU košta više od 6.400--9.100~USD.
-\item \textbf{Quad 14/16~nm} je jeftiniji sve dok GPU košta više od 4.700--7.400~USD, dakle u gotovo svakom razumnom scenariju.
+\item \textbf{Duo 22~nm} je jeftiniji po agentu sve dok GPU iz 2029.\ košta više od oko 8.700--12.800~USD (zavisno od posla). Pri današnjoj ceni od oko 16.000~USD jeftiniji je u svim scenarijima, a pri ceni na kojoj je RTX PRO 6000 izašao (8.565~USD) skuplji.
+\item \textbf{Quad 22~nm} je najbolji proizvod na 22~nm. Jeftiniji je po agentu sve dok GPU košta više od 7.700--10.700~USD.
+\item \textbf{Duo 14/16~nm} je jeftiniji sve dok GPU košta više od 6.100--6.200~USD.
+\item \textbf{Quad 14/16~nm} je jeftiniji sve dok GPU košta više od 4.800--5.400~USD, dakle u gotovo svakom razumnom scenariju.
 \end{itemize}
 
-Ove granice važe prema GPU-u „umereno“. Prema jačem GPU-u granice su za oko 25--35\% više, odnosno nepovoljnije za nas. Za orijentaciju: RTX PRO 6000 danas košta 16.000~USD na NVIDIA-inoj prodavnici, a na izlasku je koštao 8.565~USD (provereno, decembar 2026).
+Ove granice važe prema GPU-u „umereno“. Prema jačem GPU-u granice su za oko 13--45\% više, odnosno nepovoljnije za nas; razlika je najveća u scenariju 64k. Za orijentaciju: RTX PRO 6000 danas košta 16.000~USD na NVIDIA-inoj prodavnici, a na izlasku je koštao 8.565~USD (provereno, decembar 2026).
 
-Dva nalaza su važnija od ostalih. Prvo, \textbf{struja malo pomera rezultat}: i pri ceni od 0,25~USD/kWh granice se pomeraju za najviše oko 11\%. Odlučuju cena kartice i broj agenata. Drugo, \textbf{najveća poluga je cena memorije}, koja čini oko 75\% BOM-a. Ona je takođe tržišna veličina koju ne kontrolišemo, a utiče i na cenu GPU-a.
+Dva nalaza su važnija od ostalih. Prvo, \textbf{struja malo pomera rezultat}: i pri ceni od 0,25~USD/kWh granice se pomeraju za najviše oko 9\%. Odlučuju cena kartice i broj agenata. Drugo, \textbf{najveća poluga je cena memorije}, koja čini oko 75\% BOM-a. Ona je takođe tržišna veličina koju ne kontrolišemo, a utiče i na cenu GPU-a.
 
 \callout{Šta bismo pošteno mogli da kažemo investitorima}{%
-„Na 22~nm, na koji imamo pristup, \cry\ K1 dostiže ukupni trošak po agentu uporediv sa GPU-om za radne stanice iz 2029, pod uslovom da GPU ostane u današnjem cenovnom razredu. Uređaj Quad je prema takvom GPU-u, u umerenoj projekciji, jeftiniji u svim našim scenarijima. Druga generacija na 14/16~nm jeftinija je po agentu sve dok GPU košta više od 6.400--9.100~USD (Duo), odnosno 4.700--7.400~USD (Quad).“}
+„Na 22~nm, na koji imamo pristup, \cry\ K1 je u našem modelu jeftiniji po agentu od GPU-a za radne stanice iz 2029.\ u svim scenarijima, sve dok taj GPU košta više od oko 12.800~USD (Duo), odnosno 10.700~USD (Quad), u umerenoj projekciji. Druga generacija na 14/16~nm jeftinija je po agentu sve dok GPU košta više od oko 6.200~USD (Duo), odnosno 5.400~USD (Quad).“}
+
+\callout{Šta je promenjeno u odnosu na verziju od 10.\ decembra}{%
+Verzija od 10.\ decembra računala je broj agenata naših uređaja pogrešnom putanjom simulatora. Skripta \texttt{tco\_3y.py} davala im je ime koje ne počinje sa „K1“, pa \texttt{swarm\_sim.py} na njih nije primenio opcije predviđene za K1: FP4 množenje dvostrukom brzinom i efikasnost atencije izmerenu na sistoličkom nizu. GPU je FP4 dvostrukom brzinom dobio, pa poređenje nije bilo pod istim softverskim merama, kako odeljak~1 tvrdi. Posle ispravke Duo na 22~nm opslužuje 200 umesto 136 agenata u scenariju 8k, a granična cena za njega pada sa 10.400--18.300 na 8.700--12.800~USD. Brojevi agenata sada se poklapaju sa analizom po vatu (\texttt{node14\_levers.py}), koja iste čipove računa kroz K1 putanju. Uz to, model površine od 11.\ decembra uračunava epilog nizova (D-015, D-016) i linije za kašnjenje (zadatak 52), pa čip na 22~nm ima 457 umesto 384~mm², a Duo košta 5.100 umesto 5.041~USD. Ispravka memorijske granice u \texttt{swarm\_sim.py} (PR 43) ove tabele ne menja.}
 
 \callout{Šta je u ovom dokumentu}{%
 \textbf{1} Pitanje i metod. \quad
@@ -135,13 +138,13 @@ Uređaj & Cena, USD & Snaga, W & 8k & 64k & alati \\
 \dcap{Tabela 2}{TCO po agentu za 3 godine, USD (24/7, 0,15 USD/kWh, bez domaćina). Izračunato.}
 \end{table}
 
-Kako se tabela čita, na jednom primeru. Duo na 22~nm košta 5.041~USD i troši 465~W. Za tri godine rada 24/7 struja košta oko 1.830~USD, pa je ukupni trošak oko 6.870~USD. U scenariju 8k kartica opslužuje 136 agenata, što daje 50,5~USD po agentu. GPU „umereno“ od 16.000~USD sa strujom od oko 2.370~USD i 352 agenta daje 52,2~USD po agentu. Ta dva broja su skoro jednaka: Duo jedva pobeđuje, i to samo prema skupom GPU-u.
+Kako se tabela čita, na jednom primeru. Duo na 22~nm košta 5.100~USD i troši 465~W. Za tri godine rada 24/7 struja košta oko 1.830~USD, pa je ukupni trošak oko 6.930~USD. U scenariju 8k kartica opslužuje 200 agenata, što daje 34,7~USD po agentu. GPU „umereno“ od 16.000~USD sa strujom od oko 2.370~USD i 320 agenata daje 57,4~USD po agentu. Duo je ovde jeftiniji za oko 40\%. Prema GPU-u od 9.000~USD (35,5~USD po agentu) ta prednost gotovo nestaje.
 
 Tabela pokazuje i sledeće pravilnosti:
 \begin{itemize}
-\item \textbf{Quad je u oba procesa bolji od Duo-a.} Četiri čipa dele jedan zajednički kontekst i jednu ploču, pa uređaj ima više nego dvostruko agenata Duo-a u scenarijima 8k i 64k, za manje od dvostruke cene.
-\item \textbf{Prelaz na 14/16~nm smanjuje trošak po agentu 1,4 do 1,8 puta.} Cena uređaja ostaje gotovo ista (memorija dominira), a broj agenata raste.
-\item \textbf{Scenario 64k je naša najslabija tačka}, a scenario alata najjača. Tome je posvećen odeljak~8.
+\item \textbf{Quad je u oba procesa bolji od Duo-a.} Četiri čipa dele jedan zajednički kontekst i jednu ploču, pa uređaj ima najmanje dvostruko agenata Duo-a, a u scenariju 64k i više, za manje od dvostruke cene.
+\item \textbf{Prelaz na 14/16~nm smanjuje trošak po agentu 1,3 do 1,8 puta.} Cena uređaja ostaje gotovo ista (memorija dominira), a broj agenata raste.
+\item \textbf{Razlike među scenarijima su manje nego u verziji od 10.\ decembra.} Na 22~nm najbolji je scenario 8k, a scenariji 64k i alata su blizu jedan drugom; na 14/16~nm granična cena je gotovo ista u sva tri. Tome je posvećen odeljak~8.
 \end{itemize}
 
 %================ 4. GRANICA =================
@@ -166,7 +169,7 @@ Uređaj & GPU 2029 & 8k & 64k & alati & Raspon \\
 \dcap{Dijagram 1}{Raspon granične cene po scenarijima. Crveno: GPU „umereno“; sivo: GPU „jako“.\\ Uređaj je jeftiniji po agentu kada je stvarna cena GPU-a desno od njegove trake.}
 \end{figure}
 
-Isprekidane linije na dijagramu pokazuju današnje cene RTX PRO 6000. Trake Duo-a na 22~nm nalaze se desno od cene na izlasku i dobrim delom i desno od današnje cene: to znači da Duo na 22~nm pobeđuje samo ako je GPU vrlo skup. Traka Quad-a na 14/16~nm nalazi se cela levo od cene na izlasku, a traka Duo-a na 14/16~nm gotovo cela: ti proizvodi pobeđuju i ako NVIDIA vrati cene na nivo na kome je RTX PRO 6000 izašao 2025.
+Isprekidane linije na dijagramu pokazuju cenu RTX PRO 6000 na izlasku (8.565~USD) i danas (16.000~USD). Crvena traka Duo-a na 22~nm leži između cene na izlasku i današnje cene: Duo na 22~nm pobeđuje ako GPU ostane bliži današnjoj ceni nego ceni na izlasku. Crvena traka Quad-a na 22~nm seče cenu na izlasku. Crvene trake oba proizvoda na 14/16~nm leže cele levo od cene na izlasku: ti proizvodi pobeđuju i ako NVIDIA vrati cene na nivo na kome je RTX PRO 6000 izašao 2025.
 
 %================ 5. OSETLJIVOST =================
 \section{Šta pomera rezultat}
@@ -185,41 +188,41 @@ Pretpostavka & Duo 22 & Quad 22 & Duo 14/16 & Quad 14/16 \\
 \end{table}
 
 \subsection{Struja i opterećenje: mali uticaj}
-Promena cene struje od 0,10 do 0,25~USD/kWh pomera granice za najviše oko 11\%. Isto važi za opterećenje: ako uređaj radi pola vremena, a u mirovanju troši 15\% snage, granica za Duo na 22~nm pada samo sa 10,4--18,3 na 10,0--16,9 hiljada USD. Razlog je to što je cena uređaja za tri godine veća od cene struje, i kod nas i kod GPU-a.
+Promena cene struje od 0,10 do 0,25~USD/kWh pomera granice za najviše oko 9\%. Isto važi za opterećenje: ako uređaj radi pola vremena, a u mirovanju troši 15\% snage, granica za Duo na 22~nm pada samo sa 8,7--12,8 na 8,5--12,1 hiljada USD. Razlog je to što je cena uređaja za tri godine veća od cene struje, i kod nas i kod GPU-a.
 
 Smer uticaja je ipak zanimljiv. Skuplja struja i duži rok \textbf{pogađaju 22~nm}, jer tu trošimo više struje po agentu od GPU-a. Na 14/16~nm skuplja struja nam čak malo \textbf{pomaže}, jer tamo trošimo manje po agentu. Pet godina rada pri 0,15~USD/kWh daje isti trošak struje kao tri godine pri 0,25~USD/kWh, pa su ta dva reda u tabeli jednaka.
 
 \subsection{Memorija: najveća poluga}
-Cena LPDDR5X je od svih pretpostavki najuticajnija. Ona je sada oko 15~USD/GB (provereno 8.\ decembra 2026), više od četiri puta više nego pre godinu dana. Ako padne na 6~USD/GB, granica za Quad na 14/16~nm spušta se na 2,4--4,3 hiljade USD, a za Duo na 22~nm na 6,6--12,0 hiljada. Ako poraste na 21~USD/GB, sve granice rastu za 25--30\%.
+Cena LPDDR5X je od svih pretpostavki najuticajnija. Ona je sada oko 15~USD/GB (provereno 8.\ decembra 2026), više od četiri puta više nego pre godinu dana. Ako padne na 6~USD/GB, granica za Quad na 14/16~nm spušta se na 2,5--3,0 hiljade USD, a za Duo na 22~nm na 5,4--8,2 hiljade. Ako poraste na 21~USD/GB, sve granice rastu za 25--30\%.
 
 Pri tome treba imati na umu da cena memorije utiče i na GPU. Ako memorija pojeftini, verovatno će pojeftiniti i GPU, pa se deo naše dobiti poništava. Model to ne obuhvata, jer cenu GPU-a zadaje spolja.
 
 \subsection{Marža i serija: naša odluka}
-Marža od 1,5 umesto 1,8 spušta granice za 12--17\%. Manja serija (3.000 umesto 10.000 komada) jače pogađa 14/16~nm, jer su tamo maske i IP licence skuplje (oko 9 umesto 4,5 miliona USD). Za prvu generaciju to je argument za 22~nm: manja serija manje kvari cenu.
+Marža od 1,5 umesto 1,8 spušta granice za 13--17\%. Manja serija (3.000 umesto 10.000 komada) jače pogađa 14/16~nm, jer su tamo maske i IP licence skuplje (oko 9 umesto 4,5 miliona USD). Za prvu generaciju to je argument za 22~nm: manja serija manje kvari cenu.
 
 \subsection{Domaćin: pomaže Quad-u}
-Duo i GPU traže mesto u radnoj stanici. Ako se po kartici računa 1.500~USD za deo radne stanice i 75~W, a Quad-u se doda 600~USD i 40~W za ARM domaćina (pretpostavke), Duo na 22~nm gubi (granica raste na 11,9--21,9 hiljada), a Quad na oba procesa dobija. Quad na 14/16~nm tada je jeftiniji već kada GPU košta više od 3,3--6,2 hiljade USD.
+Duo i GPU traže mesto u radnoj stanici. Ako se po kartici računa 1.500~USD za deo radne stanice i 75~W, a Quad-u se doda 600~USD i 40~W za ARM domaćina (pretpostavke), Duo na 22~nm gubi (granica raste na 9,8--14,9 hiljada), a Quad na oba procesa dobija. Quad na 14/16~nm tada je jeftiniji već kada GPU košta više od 3,4--4,1 hiljade USD.
 
 \subsection{Energija po operaciji na 14/16~nm}
-Pretpostavka od 0,40~pJ po MAC-u za 14/16~nm je optimistična. Pri 0,60~pJ Duo troši 560~W umesto 415~W, a granica raste samo sa 6,4--9,1 na 7,1--10,0 hiljada USD. Dakle, čak i pri lošijoj energiji 14/16~nm zadržava prednost po trošku; ono što gubi je paritet po vatu.
+Pretpostavka od 0,40~pJ po MAC-u za 14/16~nm je optimistična. Pri 0,60~pJ Duo troši 560~W umesto 415~W, a granica raste samo sa 6,1--6,2 na 6,7--6,9 hiljada USD. Dakle, čak i pri lošijoj energiji 14/16~nm zadržava prednost po trošku; ono što gubi je paritet po vatu.
 
 %================ 6. ZAKLJUČCI =================
 \section{Zaključci po proizvodu}
 
 \subsection{Duo 22~nm}
-Ravnopravan je sa GPU-om samo ako GPU ostane skup kao danas. U scenariju 64k gubi i prema GPU-u od 16.000~USD. Kao proizvod koji pobeđuje na trošku po agentu nije dovoljan. Ima, međutim, tri prave uloge: prva kartica preko koje se razvija softver (D-003), proizvod za kupce koji NVIDIA nemaju ili ne smeju da imaju, i proizvod za kupce kojima je bitna početna cena (5.041~USD prema 9.000--16.000~USD).
+Jeftiniji je od GPU-a „umereno“ u svim scenarijima sve dok GPU košta više od 12.800~USD. Pri 12.000~USD gubi u scenariju 64k (78,8 prema 74,8~USD po agentu), a u scenariju alata je izjednačen (18,1 prema 18,0). Pri 9.000~USD dobija samo u scenariju 8k, i to tesno (34,7 prema 35,5). Njegova prednost, dakle, zavisi od toga da GPU ne pojeftini mnogo. Pored toga ima tri prave uloge: prva kartica preko koje se razvija softver (D-003), proizvod za kupce koji NVIDIA nemaju ili ne smeju da imaju, i proizvod za kupce kojima je bitna početna cena (5.100~USD prema 9.000--16.000~USD).
 
 \subsection{Quad 22~nm}
-Najbolji proizvod na 22~nm. Prema GPU-u „umereno“ od 16.000~USD jeftiniji je u svim scenarijima, a prema GPU-u od 12.000~USD u scenariju alata. Ako bi se na 22~nm birao jedan proizvod za prodaju po trošku, to je Quad.
+Najbolji proizvod na 22~nm. Prema GPU-u „umereno“ od 12.000 i 16.000~USD jeftiniji je u svim scenarijima, a prema GPU-u od 9.000~USD samo u scenariju 8k (31,5 prema 35,5~USD po agentu). Ako bi se na 22~nm birao jedan proizvod za prodaju po trošku, to je Quad.
 
 \subsection{Duo 14/16~nm}
-Jeftiniji od GPU-a „umereno“ i kada GPU košta 9.000~USD, osim u scenariju 64k, gde je izjednačen. Prema GPU-u „jako“ gubi samo ako bi taj GPU bio jeftin.
+Jeftiniji od GPU-a „umereno“ u svim scenarijima i kada GPU košta 9.000~USD. Isto važi i prema GPU-u „jako“ od 9.000~USD; gubi tek ako bi GPU koštao manje od oko 6.100--8.700~USD.
 
 \subsection{Quad 14/16~nm}
-Jeftiniji gotovo svuda. Gubi samo prema GPU-u „jako“ od 9.000~USD u scenarijima 8k i 64k. To je proizvod koji bi mogao da se prodaje na trošku po agentu kao glavnom argumentu.
+Jeftiniji u svakom polju tabele 2, i prema GPU-u „jako“ od 9.000~USD. To je proizvod koji bi mogao da se prodaje na trošku po agentu kao glavnom argumentu.
 
 \callout{Posledica za plan}{%
-22~nm je dovoljan za prvu generaciju i za razvoj softvera, a uređaj Quad na 22~nm može da bude konkurentan ako GPU ostane skup. Proizvod koji pobeđuje na trošku nezavisno od NVIDIA-ine cenovne politike traži 14/16~nm. Ovo potvrđuje plan dve generacije (K1-22 pa K1-16) i pitanje Q-008.}
+22~nm je dovoljan za prvu generaciju i za razvoj softvera, a Duo i Quad na 22~nm konkurentni su po trošku ako GPU iz 2029.\ košta više od oko 11.000--13.000~USD. Proizvod koji pobeđuje na trošku nezavisno od NVIDIA-ine cenovne politike traži 14/16~nm. Ovo potvrđuje plan dve generacije (K1-22 pa K1-16) i pitanje Q-008.}
 
 %================ 7. OGRANIČENJA =================
 \section{Ograničenja i otvorena pitanja}
@@ -238,10 +241,10 @@ Otvoreno pitanje \textbf{Q-021} (upisano u \texttt{DECISIONS.md}): da li u drugu
 %================ 8. IDEJA VIŠE =================
 \section{Ideja više: na koje tržište ciljati}
 
-U svakom poređenju naš najbolji rezultat je u scenariju \textbf{alata}: kratki krugovi i mnogo istovremenih agenata koji čekaju na spoljne alate. Najslabiji je u scenariju \textbf{64k}, sa dugim zajedničkim kontekstom. To nije slučajnost. K1 dobro drži mnogo kratkih, istovremenih sesija i brzo premešta stanje agenata, dok kod dugog konteksta odlučuje sirovo računanje u atenciji, gde GPU na naprednom procesu ima prednost.
+U verziji od 10.\ decembra naš najbolji rezultat bio je u scenariju \textbf{alata}, pa smo predlagali da se ciljaju rojevi agenata koji rade sa alatima. Sa ispravljenim proračunom ta razlika nestaje. Na 22~nm najbolji je scenario \textbf{8k}: Duo je jeftiniji po agentu već kada GPU košta više od 8.700~USD, a Quad kada košta više od 7.700~USD. Scenariji 64k i alata su blizu jedan drugom (10.200--12.800~USD). Na 14/16~nm granična cena je gotovo ista u sva tri scenarija: 6.100--6.200~USD za Duo i 4.800--5.400~USD za Quad.
 
-Zato predlažemo da pozicioniranje ne bude „agenti uopšte“, nego \textbf{rojevi agenata koji rade sa alatima}: automatizacija poslovnih procesa, programerski agenti, agenti nad bazama podataka i sistemi gde agenti pretežno pozivaju druge sisteme. Tu je granična cena najniža: Quad na 22~nm je jeftiniji po agentu već kada GPU košta više od 8.900~USD, a Quad na 14/16~nm kada košta više od 4.700~USD.
+Za pozicioniranje iz toga sledi drugačiji zaključak. Prednost u trošku ne zavisi od toga da li agenti pretežno pozivaju alate, pa nema razloga da se tržište sužava na tu oblast. Za prvu generaciju na 22~nm najjači argument su \textbf{mnogi istovremeni agenti sa kratkim kontekstom}: programerski agenti, agenti za obradu dokumenata i automatizaciju poslovnih procesa. Dug kontekst na 22~nm ostaje slabija strana, ali više nije presudna. Druga generacija na 14/16~nm može da se nudi za agente uopšte.
 
-Za investitore iz toga sledi i praktičan korak: \textbf{javni benchmark treba da bude scenario alata}, opisan tako da ga svako može ponoviti, a ne opšta brzina. To je teren na kome se arhitektura K1 najbolje vidi, a NVIDIA-ina prednost u procesu najmanje.
+Za investitore praktičan korak ostaje: \textbf{javni benchmark} opisan tako da ga svako može ponoviti, a ne opšta brzina. Predlažemo da obuhvati sva tri scenarija, jer je granična cena u njima slična, pa nijedan ne treba izostaviti. Sve ovo važi u modelu: simulator još nije kalibrisan na pravom GPU-u (odeljak~7).
 
 \end{document}
