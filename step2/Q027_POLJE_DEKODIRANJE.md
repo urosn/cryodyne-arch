@@ -110,6 +110,6 @@ funkcionalno simulirana; ovo je red veličine, kao i ostale ASAP7 procene u repo
 
 - Broj stavaka polja i tačan raspored p-RoPE-a kod SGF-a (kod nije objavljen); proveriti kad izađe, ili na otvorenoj
   srodnoj metodi.
-- Funkcionalna specifikacija Zkvrot-a (oblik naloga `DMA.2D` / `DMA.GATHER` sa zastavicom i tabelom pozicija), model u
-  xcrysim-u i RTL u `xcry_dma.v` — tek kad se odluči da ulazi u čip.
+- ~~Funkcionalna specifikacija Zkvrot-a, model u xcrysim-u~~ — urađeno 17. dec 2026 u Xcry 0.4.4 (`DMA.ROPE`, varijanta
+  V2R u `isa/examples/field_decode.py`, `isa/CHANGES_v0.4.4.md`). RTL u `xcry_dma.v` i broj traka (16 ili 32) ostaju otvoreni.
 - Preklapanje atencije i težina i preklapanje uzastopnih agenata (ovde zbir i redom, pesimistično).

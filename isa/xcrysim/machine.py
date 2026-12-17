@@ -662,6 +662,8 @@ class Chip:
                 outs.append((b, data[k * R:(k + 1) * R])); o.writes += mem.regions(b, i)
             o.apply = lambda: [mem.write(b, i, a) for b, a in outs]
             return self._dma_time(tl, o, int(data.size * fp.elem_bytes(dst.dt)))
+        if n == "DMA.ROPE":
+            return self._dma_rope(tl, o)
         if n in ("STU.GDN", "STU.GDN.V"):
             return self._stu_gdn(tl, o, vec=n == "STU.GDN.V")
         # ---- sistolicki niz
@@ -809,6 +811,40 @@ class Chip:
             st["mx_busy"][arr] += 0 if self.T["mx_pipelined"] else d.rows * per
             return max(1, d.rows * per) + (self.T["mx_drain_latency"] if (self.T["mx_pipelined"] and rowop) else 0)
         raise SimError(f"nepodrzan nalog {n}")
+
+    def _dma_rope(self, tl, o):
+        """0.4.4 (Xcry_Zkvrot, P-012 / Q-027): DMA.ROPE, RoPE of the first R columns (rotate-half) in the transfer.
+        Position per row from td[rs1+1] (U32), cos / sin rows from td[rs1+2]; arithmetic in FP32 as in the pseudo."""
+        mem, i = self.mem, tl.idx
+        src, pos_d, cs_d, dst = o.snap["rs1"], o.snap["rs1+1"], o.snap["rs1+2"], o.snap["rs2"]
+        if (src.layout | dst.layout) & 1 or (src.rows, src.cols) != (dst.rows, dst.cols):
+            raise Trap("ILLEGAL", "DMA.ROPE: source and destination need the same shape and layout bit0 = 0")
+        if pos_d.dt != fp.U32 or cs_d.dt not in (fp.BF16, fp.FP32):
+            raise Trap("ILLEGAL", "DMA.ROPE: positions are U32, the cos / sin table BF16 or FP32")
+        R = cs_d.cols
+        if R % 2 or R > src.cols or pos_d.rows * pos_d.cols != src.rows:
+            raise Trap("SHAPE", f"DMA.ROPE: R = {R} (even, <= {src.cols}), {pos_d.rows * pos_d.cols} positions for {src.rows} rows")
+        pos = mem.read(pos_d, i).astype(np.uint64).reshape(-1)
+        if pos.size and int(pos.max()) >= cs_d.rows:
+            raise Trap("RANGE", f"DMA.ROPE: position {int(pos.max())} past the table ({cs_d.rows} rows)")
+        x = mem.read(src, i).astype(np.float32)
+        cs = mem.read(cs_d, i).astype(np.float32)[pos.astype(np.int64)]
+        h = R // 2
+        c, sn = cs[:, :h], cs[:, h:]
+        lo, hi = x[:, :h], x[:, h:R]
+        y = x.copy()
+        y[:, :h] = (lo * c).astype(np.float32) - (hi * sn).astype(np.float32)
+        y[:, h:R] = (hi * c).astype(np.float32) + (lo * sn).astype(np.float32)
+        o.reads = mem.regions(src, i) + mem.regions(pos_d, i) + mem.regions(cs_d, i)
+        o.writes = mem.regions(dst, i)
+        o.apply = lambda: mem.write(dst, i, y.astype(np.float32))
+        nbytes = int(src.rows * src.cols * fp.elem_bytes(src.dt))
+        cyc = self._dma_time(tl, o, nbytes)
+        # rotation lanes: a stream that is faster than kvrot_pairs_per_cycle pairs per cycle waits for them (estimate)
+        rot = math.ceil(src.rows * h / self.T.get("kvrot_pairs_per_cycle", 16))
+        extra = max(0, rot - (cyc - self.T["dma_setup_cycles"]))
+        tl.stats["dma_busy"] += extra
+        return cyc + extra
 
     def _table_offsets(self, tab, blk, i):
         """DMA.GATHER / DMA.SCATTER table: U32 byte offsets, or 0.4.3 (Xcry_Zsparse) row indices when
@@ -1056,6 +1092,11 @@ class Chip:
                     o.acc_rows = o.snap["rs1"].rows       # 0.3.1: rows of the accumulator tile it touches
                 if op in ("DMA.GATHER",):
                     o.snap["rs1+1"] = tl.td[f["rs1"] + 1].copy()
+                if op == "DMA.ROPE":                      # 0.4.4: td_src, positions, cos / sin table
+                    if f["rs1"] > 5:
+                        raise SimError(f"{op}: td_src mora biti td0..td5 (koristi td_src..td_src+2)")
+                    o.snap["rs1+1"] = tl.td[f["rs1"] + 1].copy()
+                    o.snap["rs1+2"] = tl.td[f["rs1"] + 2].copy()
                 if op in ("STU.GDN", "STU.GDN.V"):
                     if f["rs1"] > 3:
                         raise SimError(f"{op}: td_n mora biti td0..td3 (koristi td_n..td_n+4)")

@@ -2,6 +2,8 @@
 
 Datum: 13. dec 2026. Status: predlog, nije zamrznuto. Odluka u `DECISIONS.md` (P-012), otvoreno pitanje Q-027.
 
+> **17. dec 2026:** Uroš je odlučio da Xcry_Zkvrot uđe u reviziju E (Xcry 0.4.4, bit 3, `DMA.ROPE`; `isa/CHANGES_v0.4.4.md`).
+
 ## Povod
 
 Rad *Fixed Memory, Long Context: Semantic Gravity Fields for Unmodified Language Models* (C. Siemens, SemGrav Inc.,

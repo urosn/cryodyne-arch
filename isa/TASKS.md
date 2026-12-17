@@ -143,6 +143,9 @@ Tenstorrent-style chip link (Ethernet PHY + MAC on the chip, light own header, n
 84. **Done 0.4.0:** version policy P-009 steps 1–3: CSRs xcry_isa (0x7CC) and xcry_tprof (0x7CD), read-only; tile profile T1 as `tile_profile` in xcry.yaml, checked against xcrysim; every unassigned word in custom-0..3 is ILLEGAL in the decoder and in xcrysim (new `.insn` directive); reference regenerated; tests/test_v040.py. Open before 1.0: reserved-field policy (non-zero bits in fields an instruction does not use), the same check in the RTL decoder. PDF 0.4.0 done (appendix E, isa/pdf/build_v040.py).
 83. **Measure GDN prefill on a real GPU.** Run Qwen3-Next prefill on an RTX PRO 6000 (vLLM / FLA chunked kernel), take the recurrent prefill time per token and compare with the K1 factor 10.07 + 966 / T (the GPU now uses 10 in swarm_sim). Decides whether STU.GDN gives a speed edge (~1.5 h + GPU time, can share the run with 32).
 
+## New from 0.4.4 (17 December 2026)
+85. **RTL for the rev E extensions** (Xcry_Zsparse, Xcry_Zdgate, Xcry_Zdelta level 1, Xcry_Zkvrot): VHIST / VCMPRS in the VPU, STU.DSCALE / STU.GDN.V in the STU, DMA.ROPE in `xcry_dma.v` with the `xcry_kvrot.v` lanes; cosim against xcrysim rev E; area at 14 nm. Decide the number of rotation lanes: with 16 (estimate ~1 mm²) the decode step over a field is 1.71× / 1.20× of V1 (D 128 / 512), with 32 1.41× / 1.12× (CHANGES_v0.4.4.md, section 3). The RTL prototype is rev D today.
+
 ## Time estimates for the open items (11 December 2026)
 | Item | Work | Estimate |
 |---|---|---|

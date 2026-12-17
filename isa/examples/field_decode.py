@@ -19,6 +19,8 @@ Varijante:
       sirovim ključevima (dodatni LDW za rotirane blokove)
   V2Z kao V2, ali RoPE radi DMA (Xcry_Zkvrot): sirovi ključ stiže jednom, DMA upisuje i rotirani deo (ovde kopija
       SRAM -> SRAM; sama rotacija se ne računa, pa je ovo gornja granica cene, a niz vidi nerotirane ključeve)
+  V2R kao V2Z, ali sa pravom instrukcijom DMA.ROPE (0.4.4, Xcry_Zkvrot, revizija E): ključevi su zaista rotirani i
+      proveravaju se prema referenci iz V2; trake za rotaciju po kvrot_pairs_per_cycle (procena)
   V3  + RoPE i sličnost, oboje na VPU-u (naivno)
 
     python3 examples/field_decode.py            # tabela za D = 128 i za Gemma 4 E2B (D = 512)
@@ -36,7 +38,7 @@ from xcrysim import fp                                # noqa: E402
 G, CH, ROT_FIX = 8, 64, 128
 FRAME = 1072                     # pozicije 0 .. 1071 (okvir iz rada za Gemma 4 E2B)
 F8, B16, F32, U32 = fp.FP8E4M3, fp.BF16, fp.FP32, fp.U32
-VARIANTS = ("V0", "V1", "V2", "V2Z", "V3")
+VARIANTS = ("V0", "V1", "V2", "V2Z", "V2R", "V3")
 SRAM_TOP = 0x280000
 NTAB = 2048
 NSEG = 8                         # RoPE petlja u delovima, između njih nalozi nizova
@@ -45,11 +47,12 @@ NBUF = 3                         # baferi po komadu (K, rotirani K, V, cos, sin)
 
 class Layout:
     """Raspored SRAM-a polja i LPDDR5X-a za dati D, dt polja i broj komada."""
-    def __init__(self, D, dt, nch, per_tile):
+    def __init__(self, D, dt, nch, per_tile, cst=False):
         self.D, self.dt, self.eb, self.n = D, dt, int(fp.elem_bytes(dt)), nch * CH
         self.top = 0
         a = self.alloc
         self.COS, self.SIN = a(FRAME * 128), a(FRAME * 128)
+        self.CST = a(FRAME * 256) if cst else None      # V2R: red p = [cos (64) | sin (64)] u BF16, za DMA.ROPE
         self.KRAW = [a(CH * D * self.eb) for _ in range(NBUF)]
         self.KR = [a(CH * ROT_FIX * self.eb) for _ in range(NBUF)]
         self.V = [a(CH * D * self.eb) for _ in range(NBUF)]
@@ -62,7 +65,7 @@ class Layout:
             self.ag.append(dict(Q=a(G * D * 4), QR=a(G * D * eb), QCS=a(256), QSN=a(256), KN=a(D * 4), VN=a(D * 4),
                                 KNR=a(D * eb), KNROT=a(D * 4), STAT=a(G * 16), CHMAX=a(256), MTAB=a(16),
                                 MRK=a(D * eb), MRV=a(D * eb), SIM=a(n * 4), POS=a(n * 4), MASS=a(n * 4),
-                                LOGM=a(n * 4), OUT=a(G * D * 2)))
+                                LOGM=a(n * 4), OUT=a(G * D * 2), POSI=a(n * 4) if cst else None))
         self.DESC = a(0)
         self.dram_agent = 1 << max(20, (2 * n * D * eb - 1).bit_length())
         self.vofs = self.dram_agent // 2
@@ -96,8 +99,8 @@ def gen_tile(variant, agents, nch, L):
     """agents: globalni indeksi agenata koje ovo polje obrađuje, redom."""
     v, D, dt, eb = variant, L.D, L.dt, L.eb
     nb, rb = D // 64, ROT_FIX // 64
-    rotbuf = v in ("V2", "V2Z", "V3")
-    sim_mx = v in ("V1", "V2", "V2Z")
+    rotbuf = v in ("V2", "V2Z", "V2R", "V3")
+    sim_mx = v in ("V1", "V2", "V2Z", "V2R")
     P = Prog(L.DESC)
     P(*[f"SEM.SIGNAL sem{s}" for s in (5, 6, 12) for _ in range(NBUF)], "SEM.SIGNAL sem8", f"fli f1, {1.0 / math.sqrt(D)!r}", "fli f8, 1.0", "li t1, 64")
     for k, ga in enumerate(agents):
@@ -121,7 +124,7 @@ def gen_tile(variant, agents, nch, L):
                 P(f"VST v3, td{dd}, t2", f"VST v7, td{dd}, t3")
             for j in range(rb, nb):
                 P(f"li t2, {off + 64 * j}", f"VLD v1, td{src}, t2", *[f"VST v1, td{dd}, t2" for dd in dsts])
-        if v in ("V2", "V2Z"):                 # sirovi novi ključ u dt polja za sličnost na MX0
+        if v in ("V2", "V2Z", "V2R"):          # sirovi novi ključ u dt polja za sličnost na MX0
             P.td(2, A["KN"], 1, D, 4 * D, F32); P.td(3, A["KNR"], 1, D, D * eb, dt)
             for j in range(nb):
                 P(f"li t2, {64 * j}", "VLD v1, td2, t2", "VST v1, td3, t2")
@@ -137,6 +140,11 @@ def gen_tile(variant, agents, nch, L):
                 P("DMA.2D td0, td1, w=12")
                 P.td(0, L.KRAW[b], CH, ROT_FIX, D * eb, dt); P.td(1, L.KR[b], CH, ROT_FIX, ROT_FIX * eb, dt)
                 P("DMA.2D td1, td0, s=1, w=6")
+            elif v == "V2R":                   # 0.4.4: sirovi ključ, pa DMA.ROPE prvih ROT_FIX kolona u KR
+                P("DMA.2D td0, td1, w=12")
+                P.td(0, L.KRAW[b], CH, ROT_FIX, D * eb, dt); P.td(1, A["POSI"] + c * 256, 1, 64, 256, U32)
+                P.td(2, L.CST, FRAME, 128, 256, B16); P.td(3, L.KR[b], CH, ROT_FIX, ROT_FIX * eb, dt)
+                P("DMA.ROPE td3, td0, s=1, w=6")
             else:
                 P("DMA.2D td0, td1, s=1, w=12")
             if v in ("V2", "V3"):              # cos / sin pre V: jezgro ih čeka, V čeka tek niz
@@ -205,7 +213,7 @@ def gen_tile(variant, agents, nch, L):
                 P(f"MX0.{'MMZ' if first_sim[0] else 'MM'} acc1, td2"); first_sim[0] = False
 
             raw_lds = [j for j in range(nb) if not (rotbuf and j < rb)]
-            if v in ("V2", "V2Z"):
+            if v in ("V2", "V2Z", "V2R"):
                 raw_lds += list(range(rb))
             last_raw = len(raw_lds)
             nraw = 0
@@ -219,10 +227,10 @@ def gen_tile(variant, agents, nch, L):
                     s = " s=12" if nraw == last_raw else ""
                 P(f"MX0.LDW td0,{s}" if s else "MX0.LDW td0", "MX0.SWAP")
                 P.td(1, A["QR"] + 64 * j * eb, G, 64, D * eb, dt); P(f"MX0.{'MMZ' if j == 0 else 'MM'} acc0, td1")
-                if v == "V1" or (v in ("V2", "V2Z") and j >= rb):
+                if v == "V1" or (v in ("V2", "V2Z", "V2R") and j >= rb):
                     sim_mm(j)
                 cut()
-            if v in ("V2", "V2Z"):
+            if v in ("V2", "V2Z", "V2R"):
                 for j in range(rb):
                     P.td(0, L.KRAW[b] + 64 * j * eb, CH, 64, D * eb, dt, 1)
                     nraw += 1
@@ -336,7 +344,7 @@ def reference(variant, a, COS, SIN, qc, qs, nch, dt=F8):
     D = a["Q"].shape[1]
     QR = fp.round_to(_rope(a["Q"], qc, qs), dt)
     Kf = a["K"]
-    if variant in ("V2", "V3"):
+    if variant in ("V2", "V2R", "V3"):
         KR = np.concatenate([fp.round_to(_rope(Kf, COS[a["pos"]], SIN[a["pos"]])[:, :ROT_FIX], dt), Kf[:, ROT_FIX:]], 1)
     else:
         KR = Kf
@@ -355,7 +363,7 @@ def reference(variant, a, COS, SIN, qc, qs, nch, dt=F8):
         if variant == "V1":
             knew = _rope(a["kn"][None], qc, qs)[0]
             sim = KR @ fp.round_to(knew, dt)
-        elif variant in ("V2", "V2Z"):
+        elif variant in ("V2", "V2Z", "V2R"):
             sim = Kf @ fp.round_to(a["kn"], dt); knew = a["kn"]
         else:
             sim = Kf @ a["kn"]; knew = a["kn"]
@@ -366,9 +374,9 @@ def reference(variant, a, COS, SIN, qc, qs, nch, dt=F8):
     return out, merged
 
 
-def run(variant, per_tile, ntiles=1, nch=16, noc="ideal", check=True, seed=27, D=128, dt=F8):
+def run(variant, per_tile, ntiles=1, nch=16, noc="ideal", check=True, seed=27, D=128, dt=F8, timing=None):
     rng = np.random.default_rng(seed)
-    L = Layout(D, dt, nch, per_tile)
+    L = Layout(D, dt, nch, per_tile, cst=variant == "V2R")
     inv = 10000.0 ** (-np.arange(64) / 64)
     ang = np.arange(FRAME)[:, None] * inv[None, :]
     COS, SIN = fp.round_to(np.cos(ang), B16), fp.round_to(np.sin(ang), B16)
@@ -380,11 +388,13 @@ def run(variant, per_tile, ntiles=1, nch=16, noc="ideal", check=True, seed=27, D
         progs.append((X.assemble(src), dmem))
     nag = ntiles * per_tile
     chip = X.Chip([p for p, _ in progs], dram_bytes=max(32 << 20, (nag + 1) * L.dram_agent),
-                  timing=dict(noc_model=noc))
+                  timing=dict(noc_model=noc, **(timing or {})), rev="E" if variant == "V2R" else "D")
     agents = [make_agent(rng, nch, D, dt) for _ in range(nag)]
     for t, ags in enumerate(lists):
         chip.mem.put(L.DESC, progs[t][1], t)
         _put(chip, L.COS, COS, B16, t); _put(chip, L.SIN, SIN, B16, t)
+        if L.CST is not None:
+            _put(chip, L.CST, np.concatenate([COS, SIN], 1), B16, t)
         _put(chip, L.MF, np.arange(NTAB), F32, t)
         _put(chip, L.LT, np.log(np.maximum(np.arange(NTAB), 1)), F32, t)
         for k, ga in enumerate(ags):
@@ -394,6 +404,8 @@ def run(variant, per_tile, ntiles=1, nch=16, noc="ideal", check=True, seed=27, D
             st = np.zeros((G, 4), np.float32); st[:, 0] = -np.inf
             _put(chip, A["STAT"], st, F32, t)
             _put(chip, A["POS"], a["pos"] * 128, U32, t)
+            if A["POSI"] is not None:
+                _put(chip, A["POSI"], a["pos"], U32, t)
             chip.mem.put(A["MASS"], a["mass"].astype("<i4").tobytes(), t)
             _put(chip, A["LOGM"], np.log(a["mass"]), F32, t)
             _put(chip, X.DRAM_BASE + ga * L.dram_agent, a["K"], dt, t)

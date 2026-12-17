@@ -54,3 +54,11 @@ def test_partial_rope_keeps_the_step_near_memory_bound():
     a RoPE u DMA (V2Z, gornja granica) najviše 1,2 puta."""
     v1, v2, v2z = (F.run(v, 1, D=512, check=False)["cycles"] for v in ("V1", "V2", "V2Z"))
     assert v2 < 1.5 * v1 and v2z < 1.2 * v1
+
+
+def test_dma_rope_beats_vpu_rope():
+    """0.4.4 (Xcry_Zkvrot): pravi DMA.ROPE (V2R, revizija E) je brži od RoPE-a na VPU-u (V2) i za običan RoPE (D = 128)
+    i za p-RoPE 0,25 (D = 512); sa 16 traka za rotaciju (procena) sporiji je od kopije bez rotacije (V2Z)."""
+    for D in (128, 512):
+        v2, v2z, v2r = (F.run(v, 1, D=D, check=False)["cycles"] for v in ("V2", "V2Z", "V2R"))
+        assert v2z <= v2r < v2

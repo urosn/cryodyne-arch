@@ -79,9 +79,9 @@ na čipu) ili nov profil polja (T2) uđu u isti čip, slovo ostaje E; menja se s
 | K1-16 | K1 u procesu 16/12 nm | ranija varijanta (P-002) |
 | K1-22 | K1 u procesu 22 nm | tekuća varijanta (P-006) |
 | K1-14 | K1 u procesu 14 nm | verovatan proizvodni čvor (dopuna uz Q-008), nije odluka |
-| rev B, rev C, rev D, rev E | revizije arhitekture K1 | rev D: 24 polja, 6 × 4, bez proširenja; rev E: 14 nm, polje T1 sa proširenjima Zsparse i Zdelta |
+| rev B, rev C, rev D, rev E | revizije arhitekture K1 | rev D: 24 polja, 6 × 4, bez proširenja; rev E: 14 nm, polje T1 sa proširenjima Zsparse, Zdelta i Zkvrot |
 | **K1-22rD-48** | puno ime tekućeg čipa | 22 nm, rev D, 48 nizova 64 × 64 |
-| **K1-14rE-96** | ime novog čipa (potvrđeno 17. dec 2026) | 14 nm, rev E, 96 nizova 64 × 64 (48 polja), profil T1, proširenja Zsparse, Zdgate, Zdelta |
+| **K1-14rE-96** | ime novog čipa (potvrđeno 17. dec 2026) | 14 nm, rev E, 96 nizova 64 × 64 (48 polja), profil T1, proširenja Zsparse, Zdgate, Zdelta, Zkvrot (0.4.4) |
 | E-96 | kratko ime čipa K1-14rE-96 | |
 | D-48 | kratko ime istog čipa | koristi se u dosijeu i u tekstu gde je kraće |
 | Duo | PCIe kartica sa 2 čipa K1-22rD-48 | 128 GB LPDDR5X, oko 465 W |

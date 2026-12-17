@@ -1,8 +1,8 @@
-# Xcry 0.4.3 — referenca instrukcija
+# Xcry 0.4.4 — referenca instrukcija
 
 Generisano iz `isa/xcry.yaml` (2026-12-17). Ne menjati rucno.
 
-Ukupno: **63 instrukcija** (16 asinhronih, 47 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
+Ukupno: **64 instrukcija** (17 asinhronih, 47 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
 
 ## Formati
 
@@ -40,6 +40,7 @@ Ukupno: **63 instrukcija** (16 asinhronih, 47 sinhronih). Sistolicki nalozi post
 | `DMA.GATHER` | A | 1 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs1+1] (U32); for i<n: blok(td_src.base + off_i) -> dst redovi [i*R .. i*R+R); V(s)   # R = td_src.rows; off_i = tab[i] (byte offset), or 0.4.3 (Xcry_Zsparse) with tab.layout bit1 = 1: off_i = tab[i] * td_src.stride (row index, as written by VCMPRS); without Xcry_Zsparse tab.layout bit1 = 1 traps ILLEGAL` |
 | `DMA.SCATTER` | A | 2 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + off_i); V(s)   # R = td_dst.rows; off_i as in DMA.GATHER (0.4.3: tab.layout bit1 = row indices, Xcry_Zsparse)` |
 | `DMA.NET` | A | 3 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `0.3.9 (D-018, K1LINK.md): P(w); copy src (local) -> td_dst.base in tile xcry_netdst[20:16] of node xcry_netdst[15:0] over K1-link; same dt and layout on both sides; sem s += 1 on the destination tile after the last byte is written; the order completes when the last frame is acknowledged` |
+| `DMA.ROPE` | A | 4 | td_dst(rs2), td_src(rs1) | asinhrona (DMA), Xcry_Zkvrot | `P(w); pos = td[rs1+1] (U32, n = rows x cols = td_src.rows positions, one per row); cs = td[rs1+2] (BF16 or FP32, row p = [cos_0 .. cos_{h-1}, sin_0 .. sin_{h-1}], R = cs.cols = 2h); for r < td_src.rows: x = cvt_fp32(src[r]); c, s = cs[pos[r]]; for j < h: dst[r][j] = cvt(x[j] c_j - x[j+h] s_j), dst[r][j+h] = cvt(x[j+h] c_j + x[j] s_j); dst[r][R..cols) = cvt(x[R..cols)); V(s)   # 0.4.4: rotate-half within the first R columns, each product and the sum rounded to FP32; src and dst same shape, layout bit0 = 0, else ILLEGAL; R odd or R > cols traps SHAPE; pos[r] >= cs.rows traps RANGE and writes nothing; rs1 <= 5; without Xcry_Zkvrot ILLEGAL` |
 
 ## Sistolicki niz (MX0 / MX1) (custom-0, funct3 = 2 / 3)
 
@@ -161,7 +162,7 @@ Ukupno: **63 instrukcija** (16 asinhronih, 47 sinhronih). Sistolicki nalozi post
 
 ## Verzija i profil polja (P-009)
 
-`xcry_isa` (rev D: 0x00000004, rev E: 0x00070004; glavna.sporedna = 0.4); nedodeljene reci u custom-0..3 izazivaju ILLEGAL, kao i instrukcija prosirenja koje revizija nema. Politika: `isa/XCRY_VERZIJE.md`.
+`xcry_isa` (rev D: 0x00000004, rev E: 0x000F0004; glavna.sporedna = 0.4); nedodeljene reci u custom-0..3 izazivaju ILLEGAL, kao i instrukcija prosirenja koje revizija nema. Politika: `isa/XCRY_VERZIJE.md`.
 
 ### Profil T1 (`xcry_tprof` = 1)
 
@@ -193,13 +194,14 @@ Ukupno: **63 instrukcija** (16 asinhronih, 47 sinhronih). Sistolicki nalozi post
 - `Xcry_Zsparse`: bit 0 u xcry_isa[31:16] — VHIST, VCMPRS; DMA.GATHER / DMA.SCATTER table of row indices (layout bit1)
 - `Xcry_Zdgate`: bit 1 u xcry_isa[31:16] — STU.DSCALE: channel-wise decay of the STU state (P-014 hook name, Q-028)
 - `Xcry_Zdelta`: bit 2 u xcry_isa[31:16] (trazi Xcry_Zdgate) — STU.GDN.V: fused delta step with per-channel gates, level 1 (level 2, STU.ROT and STU.GDN.R, is reserved for the 2nd generation)
+- `Xcry_Zkvrot`: bit 3 u xcry_isa[31:16] — DMA.ROPE: RoPE of the keys in the DMA transfer, position per row, cos / sin table in tile SRAM (P-012, Q-027; added to rev E 2026-12-17)
 
 ### Revizije cipa
 
 | Revizija | Cipovi | Profil polja | Prosirenja | xcry_isa |
 | --- | --- | --- | --- | --- |
 | D | K1-22rD-48, K1-22rD-64 | T1 | nema | 0x00000004 |
-| E | K1-14rE-96 | T1 | Xcry_Zsparse, Xcry_Zdgate, Xcry_Zdelta | 0x00070004 |
+| E | K1-14rE-96 | T1 | Xcry_Zsparse, Xcry_Zdgate, Xcry_Zdelta, Xcry_Zkvrot | 0x000F0004 |
 
 ## Vremenski model simulatora (procena)
 
@@ -226,6 +228,7 @@ Ukupno: **63 instrukcija** (16 asinhronih, 47 sinhronih). Sistolicki nalozi post
 | noc_hop_latency | 4 |
 | dma_setup_cycles | 8 |
 | vpu_cycles | 1 |
+| kvrot_pairs_per_cycle | 16 |
 | vpu_hist_cycles | 2 |
 | vpu_transcendental_cycles | 4 |
 | stu_elems_per_cycle | 64 |

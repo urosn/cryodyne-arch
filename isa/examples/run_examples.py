@@ -156,13 +156,14 @@ def ex_gdn(T=16, D=128, prog_name="gdn.s"):
 
 
 # ---------------------------------------------------------------- 9.4
-def ex_moe(T=16):
+def ex_moe(T=16, prog_name="moe_router.s", rev="D"):
+    """prog_name = moe_router_zsparse.s (0.4.3, Xcry_Zsparse): razvrstavanje VCMPRS-om, na reviziji E."""
     RNG = np.random.default_rng(SEEDS['moe'])   # svaki primer ima svoje seme: rezultat je isti u svakom pokretanju
     c = dict(T=T, X=0x0, WR=0x1000, SC=0x2000, TABX=0x3000, TABY=0x3400, SEND=0x4000, INBOX=0x8000,
              Y=0xA000, WE=0x0, OUTB=0x6000, REPLY=0x8000)
-    router = X.assemble(_src("moe_router.s"), c)
+    router = X.assemble(_src(prog_name), c)
     expert = X.assemble(_src("moe_expert.s"), c)
-    chip = X.Chip([router, expert, expert], trace=True, timing=TIMING)
+    chip = X.Chip([router, expert, expert], trace=True, timing=TIMING, rev=rev)
     Xt = fp.round_to(RNG.standard_normal((T, 64)), fp.FP8E4M3)
     Wr = fp.round_to(RNG.standard_normal((64, 2)) * 0.2, fp.FP8E4M3)
     We = [fp.round_to(RNG.standard_normal((64, 64)) * 0.1, fp.FP8E4M3) for _ in range(2)]
@@ -177,7 +178,9 @@ def ex_moe(T=16):
     pick = (sc[:, 0] < sc[:, 1]).astype(int)
     ref = np.stack([fp.round_to(fp.silu((Xt[t] @ We[pick[t]]).astype(np.float32)), fp.BF16) for t in range(T)])
     err = _rel(Y, ref)
-    return dict(name="9.4 MoE na tri polja (top-1)", shape=f"{T} tokena, 2 eksperta, polja 0-2",
+    zs = prog_name != "moe_router.s"
+    return dict(name="9.4 MoE na tri polja (top-1)" + (", VCMPRS (rev E)" if zs else ""),
+                shape=f"{T} tokena, 2 eksperta, polja 0-2", router_instr=chip.tiles[0].stats["instr"],
                 cycles=cyc, mx_util=None, err=err, tol=1e-6, ok=err <= 1e-6, chip=chip,
                 note=f"ekspert 0: {int((pick == 0).sum())} tokena, ekspert 1: {int((pick == 1).sum())}")
 
@@ -219,7 +222,8 @@ def v02(f):
 
 EXAMPLES = [v02(ex_matmul), v02(ex_attention), v02(ex_gdn), v02(ex_moe),
             lambda: ex_matmul(prog_name="matmul_v03.s"), lambda: ex_attention(prog_name="attn_decode_v03.s"),
-            lambda: ex_gdn(prog_name="gdn_v03.s"), ex_moe]
+            lambda: ex_gdn(prog_name="gdn_v03.s"), ex_moe,
+            lambda: ex_moe(prog_name="moe_router_zsparse.s", rev="E")]   # 0.4.3 / 0.4.4: VCMPRS, revision E
 CHECKS = [ex_bug_v01, ex_deadlock]
 
 
