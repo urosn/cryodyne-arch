@@ -1,4 +1,4 @@
-# TCO po agentu (10. dec 2026)
+# TCO po agentu (10. dec 2026, ažurirano 17. dec)
 
 `CRYODYNE_K1_TCO.pdf`: ukupni trošak po agentu za Duo i Quad na 22 i 14/16 nm prema GPU-u iz 2029
 (granična cena GPU-a, osetljivost, zaključci). Pitanje Q-021 u `DECISIONS.md`.

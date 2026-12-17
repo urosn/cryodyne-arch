@@ -88,7 +88,7 @@ def simulate_agents():
                           for sc in r.SCEN}
     for name, node, arrays, chips, _ in PRODUCTS:
         perf, _, _, _ = product_hw(node, arrays, chips, BASE)
-        vn = "TCO_" + name.replace(" ", "_").replace("/", "_")
+        vn = "K1_TCO_" + name.replace(" ", "_").replace("/", "_")   # prefiks K1: simulator tada primenjuje K1 opcije (FP4 2x, STU, atencija K1)
         s.ALLV[vn] = dict(perf, chips=chips, note=name)
         s.DEVICES[name] = (vn, None, 50.0, 0.001, True)
         ag[name] = {sc: r.run(r.BASE, sc, [name])[name][1] for sc in r.SCEN}
