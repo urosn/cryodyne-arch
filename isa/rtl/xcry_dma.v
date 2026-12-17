@@ -23,7 +23,11 @@
 //     positions and check them against cs.rows (RANGE before anything is written), (A) DMA.2D source -> destination
 //     (DMA.ROPE) or source -> raw (DMA.ROPE2), (A2, DMA.ROPE2 with dst.cols > R) raw columns [R, dst.cols) ->
 //     destination, (B) xcry_rope rotates the first R columns of every row from the destination in place (DMA.ROPE)
-//     or from the raw rows (DMA.ROPE2) into the destination. Prototype limits (trap SHAPE): element type FP32, BF16 or
+//     or from the raw rows (DMA.ROPE2) into the destination. Cycle check against equation (2) (results/rope_cycles.md):
+//     DMA.ROPE with a local source of the destination's shape (same place or no overlap) skips pass A and rotates
+//     from the source; DMA.ROPE2 with its source outside this tile runs passes A and B in groups of RG = 16 rows, pass
+//     A of group g + 1 while the engine rotates group g (ord_pos is indexed from the group's first row). A pass A
+//     write and an engine write leaving in the same cycle both count toward `total`. Prototype limits (trap SHAPE): element type FP32, BF16 or
 //     FP8 E4M3, the same on every side; destination, raw rows, positions and cos / sin in local SRAM; at most 256
 //     rows; R <= 128. Parameters LANES (pairs per cycle) and WB (bytes
 //     per output chunk) of xcry_rope; defaults 16 / 64 decided in D-019.
@@ -85,7 +89,17 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
   reg [8:0] nblk, k; reg [15:0] r; reg [15:0] off; reg [31:0] tab [0:255];
   reg [8:0] tl;                              // table lines read
   // task 85: DMA.ROPE / ROPE2 state: kind (0 none, 1 ROPE, 2 ROPE2), pass (0 A, 1 A2, 2 B), descriptors
-  reg [1:0] rk, rph; reg rbad, rgo; reg [127:0] RX, RY, RW, RC; reg [15:0] rrows;
+  reg [1:0] rk, rph; reg rbad, rgo, rskip; reg [127:0] RX, RY, RW, RC; reg [15:0] rrows;
+  // task 85, DMA.ROPE2 from LPDDR5X or another tile: pass A in groups of RG rows, the engine rotating group g while
+  // group g + 1 arrives (rov); RS full source, EY engine destination, rofs first row of the group, rall all rows
+  localparam RG = 16;
+  reg rov, rbdone; reg [127:0] RS, EY; reg [15:0] rg, rofs, rall;
+  function [127:0] f_grp(input [127:0] d, input [15:0] r0, input [15:0] n);   // rows [r0, r0 + n) of d
+    f_grp = {d[127:56], n, f_base(d) + r0 * f_str(d)};
+  endfunction
+  function [15:0] f_gn(input [15:0] all, input [15:0] r0);                      // rows of the group from r0
+    f_gn = (all - r0 > RG) ? RG : all - r0;
+  endfunction
   wire [8:0] tlines = ({5'd0, TB[5:0]} + nblk * 4 + 63) >> 6;   // 20i: the table may start inside a line
   reg [47:0] total, acked;
   // block shape: src (2D, GATHER, SEND, MCAST) or dst (SCATTER)
@@ -161,15 +175,16 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
   wire take = can_chunk && (push ? (free0 || free1) : (!q_out_v || q_out_r));
 
   reg [1535:0] cat, rd8;
-  reg two, ill, shp; reg [127:0] xs, xd, xr, xp, xc;                // task 85: DMA.ROPE checks at start
+  reg two, ill, shp, skp; reg [127:0] xs, xd, xr, xp, xc;           // task 85: DMA.ROPE checks at start
+  reg [39:0] xse, xde;                                               // end of the source / destination bytes
   // ================= task 85: rotation engine (pass B of DMA.ROPE / DMA.ROPE2)
   wire [2:0] r_req; wire [95:0] r_addr; wire r_ov, r_busy; wire [7:0] r_len, r_row; wire [39:0] r_oa;
   wire [WB*8-1:0] r_data;
-  wire [31:0] r_pos = tab[r_row];
+  wire [31:0] r_pos = tab[rofs + r_row];
   wire pslot_out = pv[pt] && (pd[pt] == pneed[pt]) && (!d_out_v || d_out_r);
   wire r_or = r_ov && !pslot_out && (!d_out_v || d_out_r);
   generate if (REV != 0) begin : g_rope          // rev D has no rotation engine (DMA.ROPE / ROPE2 trap ILLEGAL in the core)
-    xcry_rope #(.LANES(LANES), .WB(WB)) rope (.clk(clk), .rst(rst), .go(rgo), .X(RX), .Y(RY), .CS(RC), .nrows(rrows),
+    xcry_rope #(.LANES(LANES), .WB(WB)) rope (.clk(clk), .rst(rst), .go(rgo), .X(RX), .Y(EY), .CS(RC), .nrows(rrows),
       .row(r_row), .pos(r_pos), .m_req(r_req), .m_addr(r_addr), .m_gnt(m_gnt), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
       .o_v(r_ov), .o_len(r_len), .o_addr(r_oa), .o_data(r_data), .o_r(r_or), .busy(r_busy));
   end else begin : g_norope
@@ -179,7 +194,7 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
   always @(posedge clk) begin
     done_v <= 1'b0; trap_v <= 1'b0;
     if (rst) begin
-      qn <= 0; run <= 0; acked <= 0; total <= 0; rgo <= 0; rk <= 0; rph <= 0; pv[0] <= 0; pv[1] <= 0; pt <= 0; d_out_v <= 0; q_out_v <= 0; bytes_moved <= 0;
+      qn <= 0; run <= 0; acked <= 0; total <= 0; rgo <= 0; rk <= 0; rph <= 0; rskip <= 0; rov <= 0; rbdone <= 0; rofs <= 0; pv[0] <= 0; pv[1] <= 0; pt <= 0; d_out_v <= 0; q_out_v <= 0; bytes_moved <= 0;
     end else begin
       // ---------- queue
       if (start) for (i = 0; i < QD - 1; i = i + 1) begin
@@ -197,7 +212,7 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
         op <= q_op[0]; S <= q_src[0]; D <= q_dst[0]; TB <= q_tab[0]; mcm <= q_mc[0]; os <= q_s[0];
         k <= 0; r <= 0; off <= 0; tl <= 0; acked <= 0; total <= 0;
         nblk <= (q_op[0] == OP_GA || q_op[0] == OP_SC) ? f_rows(q_tab[0]) * f_cols(q_tab[0]) : 9'd1;
-        rk <= 2'd0; rph <= 2'd0; rbad <= 1'b0;
+        rk <= 2'd0; rph <= 2'd0; rbad <= 1'b0; rov <= 1'b0; rbdone <= 1'b0; rofs <= 0;
         if (q_op[0] == OP_RP || q_op[0] == OP_RP2) begin                 // task 85: DMA.ROPE / DMA.ROPE2
           two = q_op[0] == OP_RP2;
           xs = q_src[0]; xd = q_dst[0]; xr = q_tab[0]; xp = q_pos[0]; xc = q_cs[0];
@@ -211,8 +226,20 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
                 (f_dt(xs) != 4'd0 && f_dt(xs) != 4'd1 && f_dt(xs) != 4'd3) || f_cols(xc) > 128 || f_rows(xs) > 256 ||
                 f_base(xd) >= SRAM_SIZE || (two && f_base(xr) >= SRAM_SIZE) || f_base(xp) >= SRAM_SIZE ||
                 f_base(xc) >= SRAM_SIZE;
+          // DMA.ROPE with the source in this tile's SRAM, every column rotated (R = cols) and the source either the
+          // destination itself or apart from it: the engine reads the source directly, no pass A
+          xse = f_base(xs) + (f_rows(xs) - 1) * f_str(xs) + ((f_cols(xs) << ebits(f_dt(xs))) >> 1);
+          xde = f_base(xd) + (f_rows(xd) - 1) * f_str(xd) + ((f_cols(xd) << ebits(f_dt(xd))) >> 1);
+          skp = !two && f_base(xs) < SRAM_SIZE && f_cols(xc) == f_cols(xd) && f_cols(xs) == f_cols(xd) &&
+                f_rows(xs) == f_rows(xd) && f_dt(xs) == f_dt(xd) &&
+                ((f_base(xs) == f_base(xd) && f_str(xs) == f_str(xd)) || xse <= f_base(xd) || xde <= f_base(xs));
           op <= OP_2D; D <= two ? xr : xd; TB <= xp; nblk <= f_rows(xp) * f_cols(xp);
-          rk <= two ? 2'd2 : 2'd1; RX <= two ? xr : xd; RY <= xd; RW <= xr; RC <= xc; rrows <= f_rows(xs);
+          rk <= two ? 2'd2 : 2'd1; RX <= two ? xr : (skp ? xs : xd); RY <= xd; RW <= xr; RC <= xc; rrows <= f_rows(xs);
+          rskip <= skp; EY <= xd; rofs <= 0; rall <= f_rows(xs); RS <= xs; rg <= 0; rbdone <= 1'b0;
+          rov <= two && cls(f_base(xs)) != 0;
+          if (two && cls(f_base(xs)) != 0) begin
+            S <= f_grp(xs, 0, f_gn(f_rows(xs), 0)); D <= f_grp(xr, 0, f_gn(f_rows(xs), 0));
+          end
           if (ill) begin trap_v <= 1'b1; trap_code <= 8'h01; end
           else if (shp) begin trap_v <= 1'b1; trap_code <= 8'h05; end
           else begin run <= 1'b1; ph <= 2'd0; end
@@ -235,7 +262,7 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
             if (rk != 0 && (tl - 1) * 16 + i - TB[5:2] < nblk && m_rdata[i*32 +: 32] >= f_rows(RC)) rbad <= 1'b1;
           end
         if (tl >= tlines && !m_rvalid[0] && !m_gnt[0]) begin
-          ph <= 2'd1;
+          ph <= (rk != 0 && rskip) ? 2'd3 : 2'd1;                        // task 85: no pass A
           if (rk != 0) begin                                             // task 85: positions read
             nblk <= 9'd1;
             if (rbad) begin trap_v <= 1'b1; trap_code <= 8'h02; run <= 1'b0; end   // RANGE: nothing written
@@ -256,8 +283,9 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
           q_out_v <= 1'b1;
           q_out <= {scl == 2, smask, ME[4:0], last_chunk ? 1'b1 : 1'b0, last_chunk ? fs : 5'd0, dl, dedge, dmask, cn, sl};
         end
-        total <= total + cn * ((op == OP_MC) ? $countones(mcm) : 1);
-        bytes_moved <= bytes_moved + cn;
+        // (task 85: a rotated chunk of the engine may leave in the same cycle, see r_or below)
+        total <= total + cn * ((op == OP_MC) ? $countones(mcm) : 1) + ((r_or && !pslot_out) ? r_len : 0);
+        bytes_moved <= bytes_moved + cn + ((r_or && !pslot_out) ? r_len : 0);
         // advance
         if (off + cn < slen) off <= off + cn;
         else begin
@@ -283,7 +311,8 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
         d_out_v <= 1'b1; pv[pt] <= 1'b0; pt <= ~pt;
       end else if (r_or) begin                                           // task 85: a rotated chunk to this tile
         d_out <= {1'b0, me_m, 1'b1, ME[4:0], 1'b0, 5'd0, r_len, r_oa, {(1536 - WB * 8){1'b0}}, r_data};
-        d_out_v <= 1'b1; total <= total + r_len; bytes_moved <= bytes_moved + r_len;
+        d_out_v <= 1'b1;
+        if (!take) begin total <= total + r_len; bytes_moved <= bytes_moved + r_len; end
       end else if (d_out_r) d_out_v <= 1'b0;
 `ifdef DBG
       if (take) $display("%0t DMA%0d take ph%0d k%0d r%0d off%0d cn%0d push%0d scl%0d dcl%0d sl=%h dl=%h mask=%h last%0d", $time, ME, ph, k, r, off, cn, push, scl, dcl, sl, dl, dmask, last_chunk);
@@ -296,12 +325,20 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
       if (!start) acked <= acked + ack_bytes;   // acks of an order never arrive before it starts
       rgo <= 1'b0;
       if (run && ph == 2'd3 && !pv[0] && !pv[1] && !d_out_v && !q_out_v && acked + ack_bytes >= total && !r_busy && !rgo) begin
-        if (rk != 0 && rph == 2'd0 && rk == 2'd2 && f_cols(RY) > f_cols(RC)) begin
+        if (rov) begin
+          // task 85: group rg has arrived and the engine is free: rotate it, and fetch group rg + 1 meanwhile
+          RX <= f_grp(RW, rg * RG, f_gn(rall, rg * RG)); EY <= f_grp(RY, rg * RG, f_gn(rall, rg * RG));
+          rrows <= f_gn(rall, rg * RG); rofs <= rg * RG; rgo <= f_cols(RC) != 0; rg <= rg + 1;
+          if ((rg + 1) * RG < rall) begin
+            ph <= 2'd1; k <= 0; r <= 0; off <= 0;
+            S <= f_grp(RS, (rg + 1) * RG, f_gn(rall, (rg + 1) * RG)); D <= f_grp(RW, (rg + 1) * RG, f_gn(rall, (rg + 1) * RG));
+          end else begin rov <= 1'b0; rbdone <= 1'b1; end                  // last group: then A2 if needed, done
+        end else if (rk != 0 && rph == 2'd0 && rk == 2'd2 && f_cols(RY) > f_cols(RC)) begin
           // task 85, pass A2: raw columns [R, dst.cols) -> destination
           rph <= 2'd1; ph <= 2'd1; k <= 0; r <= 0; off <= 0;
           S <= {RW[127:72], f_cols(RY) - f_cols(RC), RW[55:40], f_base(RW) + ((f_cols(RC) << ebits(f_dt(RW))) >> 1)};
           D <= {RY[127:72], f_cols(RY) - f_cols(RC), RY[55:40], f_base(RY) + ((f_cols(RC) << ebits(f_dt(RY))) >> 1)};
-        end else if (rk != 0 && rph != 2'd2 && f_cols(RC) != 0) begin
+        end else if (rk != 0 && rph != 2'd2 && f_cols(RC) != 0 && !rbdone) begin
           rph <= 2'd2; rgo <= 1'b1;                                      // pass B: rotate
         end else begin
           run <= 1'b0;

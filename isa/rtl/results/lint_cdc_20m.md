@@ -8,11 +8,11 @@ Errors: **0** (exit code 0).
 
 | Kind | Count | Files |
 | --- | ---: | --- |
-| Warning WIDTHEXPAND | 233 | xcry_mxu.v 69, xcry_dma.v 47, xcry_stu.v 28, xcry_tile.v 24 |
-| Warning UNUSEDSIGNAL | 117 | xcry_chip.v 21, xcry_mxu.v 16, xcry_core.v 12, xcry_mc_axi.v 11 |
-| Warning WIDTHTRUNC | 115 | xcry_mxu.v 38, xcry_stu.v 18, xcry_dma.v 15, xcry_core.v 14 |
-| Warning BLKSEQ | 50 | xcry_core.v 16, xcry_dma.v 15, xcry_mxu.v 5, xcry_stu.v 4 |
-| Warning VARHIDDEN | 18 | xcry_drain.v 8, xcry_vpu.v 7, xcry_stu.v 1, xcry_mc_axi.v 1 |
+| Warning WIDTHEXPAND | 240 | xcry_mxu.v 69, xcry_dma.v 54, xcry_stu.v 28, xcry_tile.v 24 |
+| Warning UNUSEDSIGNAL | 118 | xcry_chip.v 21, xcry_mxu.v 16, xcry_core.v 12, xcry_dma.v 12 |
+| Warning WIDTHTRUNC | 116 | xcry_mxu.v 38, xcry_stu.v 18, xcry_dma.v 16, xcry_core.v 14 |
+| Warning BLKSEQ | 53 | xcry_dma.v 18, xcry_core.v 16, xcry_mxu.v 5, xcry_stu.v 4 |
+| Warning VARHIDDEN | 19 | xcry_drain.v 8, xcry_vpu.v 7, xcry_rope.v 1, xcry_stu.v 1 |
 | Warning DECLFILENAME | 6 | xcry_mc_axi.v 1, fp32.v 1, xcry_drain.v 1, xcry_noc.v 1 |
 | Warning UNUSEDPARAM | 5 | xcry_dma.v 2, xcry_mxu.v 1, xcry_nif.v 1, xcry_noc.v 1 |
 | Warning UNDRIVEN | 3 | xcry_mxu.v 3 |
@@ -34,9 +34,9 @@ All clocked blocks use posedge clk with synchronous reset: one clock domain, not
 | Module | Maps, no latch | Cells | Note |
 | --- | --- | ---: | --- |
 | xcry_core | yes | 103126 |  |
-| xcry_dma REV 1 | yes | 230034 |  |
-| xcry_rope LANES 16, WB 64 | yes | 224243 |  |
-| xcry_rope LANES 32, WB 128 | yes | 232979 |  |
+| xcry_dma REV 1 | yes | 249655 |  |
+| xcry_rope LANES 16, WB 64 | yes | 236032 |  |
+| xcry_rope LANES 32, WB 128 | yes | 244284 |  |
 | xcry_nif | yes | 37117 |  |
 | xcry_noc_router | yes | 21902 |  |
 | xcry_mc_axi | yes | 69131 |  |
