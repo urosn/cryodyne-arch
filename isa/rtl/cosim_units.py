@@ -7,6 +7,7 @@ over the regions the program writes. Cycle counts are reported next to xcrysim's
 
     python3 cosim_units.py mxu        # 20b MX unit tests
 """
+import math
 import os
 import subprocess
 import sys
@@ -462,7 +463,7 @@ def run_dma(srams, dram, per, ntiles=24, NORD=16, lat=0, want=None, rope=None):
         elif p and p[0] == "END":
             info["ends"][int(p[1])] = int(p[2])
         elif p and p[0] == "ROPE0":            # task 85: tile 0 pass A, engine, and the engine's read / lanes / write cycles
-            info["rope0"] = dict(zip(("passA", "engine", "read", "lanes", "write"), map(int, p[1:6])))
+            info["rope0"] = dict(zip(("passA", "engine", "read", "lanes", "write", "start"), map(int, p[1:7])))
         elif p and p[0] == "TRAP":
             info.setdefault("traps", []).append(ln)
     lines = open(os.path.join(d, "out.hex")).read().split()
@@ -736,6 +737,33 @@ def rope_model_all(specs=ROPE_MODEL_SPECS):
         print(r2, flush=True)
         out.append(r2)
     return out
+
+ROPE_START_SPECS = ["rope:64:128:16:64:128:3", "rope2:16:128:16:64:128:3", "rope2:64:128:16:64:128:3",
+                    "rope2:128:128:16:64:128:3", "rope2:16:512:16:64:128:3", "rope2:64:512:16:64:128:3"]
+
+
+def rope_start_all(specs=ROPE_START_SPECS, lat=44, bw=128, slack=8):
+    """Task 85 (results/rope_start.md): only the start delay of the rotation engine, the cycle tile 0's engine
+    first runs, counted from the order. DMA.ROPE from SRAM starts after the setup and the positions; DMA.ROPE2 from
+    LPDDR5X after the first group of 16 rows is in the raw destination, so its start must not grow with n beyond
+    the positions (4 B a row): bound 8 + ceil(4 n / 64) + [lat + ceil(16 D e / bw)] + slack. A change that makes the
+    engine wait for more than the first group (or for every row) fails here."""
+    out, ok = [], True
+    for spec in specs:
+        kind, n, D, L, W, R, xdt = spec.split(":")
+        n, D, xdt = int(n), int(D), int(xdt)
+        eb = {3: 1, 1: 2, 0: 4}[xdt]
+        p, setup, tim, rope = rope_model_case(spec)
+        r = dma_case(spec, {0: p}, setup, timing=tim, rev="E", rope=rope)
+        st = r["rope0"]["start"]
+        bound = 8 + math.ceil(4 * n / 64) + (lat + math.ceil(16 * D * eb / bw) if kind == "rope2" else 0) + slack
+        r2 = dict(spec=spec, diff_bytes=r["sram_diff_bytes"] + r["dram_diff_bytes"], start=st, bound=bound,
+                  total=r["rtl_end"].get(0), ok=0 <= st <= bound)
+        ok &= r2["ok"] and r2["diff_bytes"] == 0
+        print(r2, flush=True)
+        out.append(r2)
+    print("PASS" if ok else "FAIL")
+    return out, ok
 
 # ============================================================ 20g: vector unit
 VPU_SRC = ["tb_vpu.v", "xcry_vpu.v", "xcry_drain.v", "xcry_sram.v"]
@@ -1548,4 +1576,4 @@ def chip_all(which=None):
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "mxu"
-    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "unit_e": unit_e_all, "rope_cyc": rope_cycles_all, "rope_model": rope_model_all, "chip": chip_all, "chip_e": chip_e_all, "fpga": fpga_all}[what]()
+    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "unit_e": unit_e_all, "rope_cyc": rope_cycles_all, "rope_model": rope_model_all, "rope_start": rope_start_all, "chip": chip_all, "chip_e": chip_e_all, "fpga": fpga_all}[what]()
