@@ -80,7 +80,7 @@ What this says, in order of certainty:
 - **Measured, and a caveat:** on the whole chip at D = 128 with 32 lanes, `DMA.ROPE` (1.27×) is slightly ahead
   of `DMA.ROPE2` with a 64 B port (1.29×). The two destinations double the bytes written, so the write port
   becomes the limit; `DMA.ROPE2` only pays off fully when the port is 128 B wide.
-- **Estimate, not measured:** the 64 and 128 B/cycle ports are model parameters. Whether the tile SRAM can take
+- **Estimate, not measured:** the 64 and 128 B/cycle ports are model parameters (see §6 for the bank check). Whether the tile SRAM can take
   two 64 B writes per cycle (it has 32 banks of 64 B, so two writes to different banks are possible in
   principle) and what a second write path costs in area are open; no RTL or synthesis was done for it.
 
@@ -98,3 +98,27 @@ a `td_dst` wider than R, from SRAM and with a converting raw destination; traps 
 destination, SHAPE, four ILLEGAL shapes, descriptor room); timing (write port limit, equal to `DMA.2D` with
 enough lanes and port, no extra cycles for p-RoPE); V2D passes the field check and beats V2R for D = 128 and 512.
 `test_v040.py`, `test_v043.py` and `test_v044.py` take the new version, the new instruction and 383 free codes.
+
+## 6. Addendum (task 85): the two write streams on the SRAM banks
+
+The tile SRAM (`rtl/xcry_sram.v`) has 32 banks of 64 B lines, bank = line address mod 32, and each bank takes one
+line per cycle. A 128 B write port therefore writes two lines per cycle only when they fall in different banks.
+New timing parameter `kvrot_write_banks: true` (`machine.py`, `_rope2_write_cycles`): the rotated stream
+(`td_dst`) and the raw stream (`td_raw`) each write their lines in order; the port takes
+`kvrot_write_bytes_per_cycle / 64` lines a cycle, the two streams take turns for the first line, and a stream
+whose next line hits a bank already written in that cycle waits. The cycles counted this way replace
+\(\lceil \text{bytes} / \text{port} \rceil\) in the write term of §3, and the tile statistic
+`rope2_write_conflict` counts the cycles in which a clash cost a line.
+
+**Measured (xcrysim, field decode, one agent, 16 chunks):** with the field layout (KR and KRAW contiguous, both
+starting on bank 0) there are no clashes for D = 128 or 512, 16 or 32 lanes, 64, 128 or 256 B ports: the streams
+slip one line apart after the first cycle and then never meet. Every number in §3 stays as it was (V2D 1.33× at
+16 lanes, 1.24× at 32 lanes and a 128 B port for D = 128; 1.011× for D = 512).
+
+**Measured (tests):** a deliberately bad layout, every row of both destinations on bank 0 (row stride 2048 B),
+loses the second line of a 128 B port completely (512 lines take 512 cycles instead of 256). A 64 B port never
+clashes. The model assumes the two streams may drift a line or more apart, i.e. a small buffer per stream; a write
+unit that pairs line k of one stream with line k of the other in the same cycle would clash on every cycle of the
+field layout. The RTL of the write path is what settles this (task 85).
+
+Tests: three new cases in `tests/test_v045.py` (21 in all).
