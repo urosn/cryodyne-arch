@@ -274,3 +274,19 @@ Tests: `tests/test_rope_model.py` (8 tests: default model, the RTL cycles of FP8
 equal to 16, BF16 cost, model names); `test_v044.py` and `test_v045.py` check the terms of equation (2) with
 `kvrot_model: eq2`, and the field test at D = 512 now allows V2D up to 1.10× of V1.
 
+
+## 9. Addendum (task 85): several groups of `DMA.ROPE2` in flight
+
+Pass A of `DMA.ROPE2` now runs up to two groups of 16 rows ahead of the engine, and the engine takes every complete
+group in one handover (`rtl/results/rope_groups.md`). A group is known to be in from the writes the network
+interface makes into the tile SRAM (new `sink_w` output of `xcry_nif.v`, counted per group in `xcry_dma.v`), so the
+acknowledgements stay as they were. The ISA, the lanes and the write port (D-019) do not change.
+
+Measured, one tile, FP8, R = 128, 16 lanes / 64 B, n = 64: 382 → 356 cycles at D = 128 (−7 %), 532 → 484 at D = 512
+(−9 %); n = 128 at D = 128: 696 → 638. Whole chip, slowest tile: 512 → 504 at D = 128 and 1 392 → 1 374 at D = 512
+(−1 to −2 %), because there the eight shared controllers limit the read. A first group of 4 rows and a window of 4
+groups were tried: better on one tile, worse on the chip (up to 1 430 at D = 512), so they were not kept.
+
+xcrysim: `DMA.ROPE2` of equation (3) now simulates the groups (window `kvrot_groups_in_flight: 2`, first group
+`kvrot_first_group_rows: 16`); field step V2D 1.45× / 1.07× on one tile and 1.30× / 1.06× on the chip
+(estimate; before 1.47 / 1.07 and 1.31 / 1.06).

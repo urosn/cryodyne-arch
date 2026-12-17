@@ -237,6 +237,8 @@ Ukupno: **65 instrukcija** (18 asinhronih, 47 sinhronih). Sistolicki nalozi post
 | kvrot_fill_cycles | 10 |
 | kvrot_group_rows | 16 |
 | kvrot_group_bubble | 7 |
+| kvrot_first_group_rows | 16 |
+| kvrot_groups_in_flight | 2 |
 | kvrot_pairs_per_cycle | 16 |
 | vpu_hist_cycles | 2 |
 | vpu_transcendental_cycles | 4 |

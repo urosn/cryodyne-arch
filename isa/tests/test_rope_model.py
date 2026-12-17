@@ -57,3 +57,29 @@ def test_models_by_name():
     assert _rope(64, model="eq3") == _rope(64)
     with pytest.raises(ValueError, match="kvrot_model"):
         _rope(16, model="eq9")
+
+
+def _groups(n, K, rd, e=4, posc=4, fill=10):
+    from test_v044 import chip
+    ch = chip(["wfi"], timing=dict(kvrot_groups_in_flight=K))
+    return ch._rope2_groups(n, e, rd, posc, fill)
+
+
+def test_rope2_one_group_does_not_depend_on_the_window():
+    # 16 rows are one group: nothing to fetch ahead (RTL 140 -> 138 cycles)
+    assert _groups(16, 1, 200) == _groups(16, 2, 200) == _groups(16, 4, 200)
+
+
+def test_rope2_read_bound_without_latency():
+    # xcrysim's LPDDR5X has no latency, so a group arrives 16 a cycles after it is asked for whatever the window: the
+    # window only shortens the RTL, where each group of pass A waits about 44 cycles (rtl/results/rope_groups.md §5)
+    assert _groups(64, 1, 384) == _groups(64, 2, 384) == _groups(64, 4, 384)
+    # never faster than reading every row, nor than rotating every row
+    t = _groups(64, 2, 384)
+    assert t >= 4 + 384 and t >= 4 + 16 + 64 * 4
+
+
+def test_rope2_engine_bound_when_the_read_is_fast():
+    # instant read: the engine takes the groups up to K at once, so the bubbles between groups drop
+    assert _groups(64, 2, 0) == 4 + 64 * 4 + 7 + 10
+    assert _groups(64, 1, 0) == 4 + 64 * 4 + 3 * 7 + 10

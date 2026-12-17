@@ -124,13 +124,13 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   end endgenerate
   // ---------------- DMA + network interface
   localparam FD = 1596 + NT + 1, FR = 124 + NT + 1;
-  wire [FD-1:0] dd; wire ddv_, ddr; wire [FR-1:0] dq; wire dqv, dqr; wire dbusy, dtv; wire [7:0] dtc; wire [8:0] ackb;
+  wire [FD-1:0] dd; wire ddv_, ddr; wire [FR-1:0] dq; wire dqv, dqr; wire dbusy, dtv; wire [7:0] dtc; wire [8:0] ackb; wire [53:0] sinkw;
   wire [2:0] dreq; wire [95:0] daddr;
   xcry_dma #(.NT(NT), .ME(TILE), .REV(REV)) dma (.clk(clk), .rst(c_rst), .ord_valid(o_valid && o_unit == 2), .ord_ready(o_ready[2]),
     .ord_op(o_op), .ord_src(o_td[127:0]), .ord_dst(o_td[255:128]), .ord_tab(o_td[383:256]), .ord_mc(o_mc), .ord_pos(o_td[511:384]), .ord_cs(o_td[639:512]),
     .ord_w(o_w), .ord_s(o_s), .sw_want(dw), .sw_sem(ds), .sw_grant(dg), .done_v(ddv), .done_s(dds), .trap_v(dtv),
     .trap_code(dtc), .d_out(dd), .d_out_v(ddv_), .d_out_r(ddr), .q_out(dq), .q_out_v(dqv), .q_out_r(dqr),
-    .ack_bytes(ackb), .m_req(dreq), .m_addr(daddr), .m_gnt(gnt[8:6]), .m_rvalid(rv[8:6]), .m_rdata(rdata[6*LW +: 3*LW]),
+    .ack_bytes(ackb), .sink_w(sinkw), .m_req(dreq), .m_addr(daddr), .m_gnt(gnt[8:6]), .m_rvalid(rv[8:6]), .m_rdata(rdata[6*LW +: 3*LW]),
     .busy(dbusy), .bytes_moved(dmab));
   assign req[8:6] = dreq; assign we[8:6] = 3'b0; assign addr[6*32 +: 96] = daddr; assign wdata[6*LW +: 3*LW] = 0;
   assign wbe[6*64 +: 192] = 0;
@@ -138,7 +138,7 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   xcry_nif #(.NT(NT)) nif (.clk(clk), .rst(rst), .d_out(d_out), .d_out_v(d_out_v), .d_out_r(d_out_r), .d_in(d_in),
     .d_in_v(d_in_v), .d_in_r(d_in_r), .q_out(q_out), .q_out_v(q_out_v), .q_out_r(q_out_r), .q_in(q_in), .q_in_v(q_in_v),
     .q_in_r(q_in_r), .k_out(k_out), .k_out_v(k_out_v), .k_out_r(k_out_r), .k_in(k_in), .k_in_v(k_in_v), .k_in_r(k_in_r),
-    .dma_d(dd), .dma_d_v(ddv_), .dma_d_r(ddr), .dma_q(dq), .dma_q_v(dqv), .dma_q_r(dqr), .ack_bytes(ackb),
+    .dma_d(dd), .dma_d_v(ddv_), .dma_d_r(ddr), .dma_q(dq), .dma_q_v(dqv), .dma_q_r(dqr), .ack_bytes(ackb), .sink_w(sinkw),
     .sem_v(nsv), .sem_s(nss), .m_req(nreq), .m_we(nwe), .m_addr(naddr), .m_wdata(nwdata), .m_wbe(nwbe),
     .m_gnt(gnt[15:9]), .m_rvalid(rv[15:9]), .m_rdata(rdata[9*LW +: 7*LW]));
   assign req[15:9] = nreq; assign we[15:9] = nwe; assign addr[9*32 +: 224] = naddr; assign wdata[9*LW +: 7*LW] = nwdata;

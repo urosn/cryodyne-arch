@@ -28,6 +28,11 @@ r_g = ⌈rd/ng⌉ and e_g = G e_row + 7 (a bubble between groups):
 
 $$t_{ROPE2} = 8 + r_g + \left\lceil \tfrac{4n}{64} \right\rceil + (ng-1)\max(e_g, r_g) + n_{last}\,e_{row} + f \tag{3c}$$
 
+**Replaced (`rope_groups.md` §5):** since several groups are in flight in the RTL, xcrysim no longer uses the closed
+form (3c) but times the groups one by one: arrival at the rate of the read, a window of `kvrot_groups_in_flight` = 2
+groups, and the engine taking every group that has arrived in one handover. The numbers below marked *eq. (3)* are
+from that version.
+
 plus the copy of the second destination when it is wider than R, and never less than the write term of
 equation (2).
 
@@ -69,15 +74,15 @@ starts reading the first rows while the copy drains; that case does not occur in
 
 | n rows | D | RTL | eq. (3) | eq. (2) |
 | ---: | ---: | ---: | ---: | ---: |
-| 16 | 128 | 140 | 124 | 72 |
-| 32 | 128 | 220 | 196 | 136 |
-| 64 | 128 | 382 | 340 | 264 |
-| 128 | 128 | 696 | 628 | 520 |
-| 16 | 512 | 190 | 247 | 172 |
-| 32 | 512 | 304 | 412 | 336 |
-| 64 | 512 | 532 | 742 | 664 |
-| 64, 32 / 128 B | 128 | 374 | 340 | 172 |
-| 64, 32 / 128 B | 512 | 526 | 742 | 664 |
+| 16 | 128 | 138 | 124 | 72 |
+| 32 | 128 | 214 | 196 | 136 |
+| 64 | 128 | 356 | 333 | 264 |
+| 128 | 128 | 638 | 607 | 520 |
+| 16 | 512 | 188 | 247 | 172 |
+| 32 | 512 | 276 | 412 | 336 |
+| 64 | 512 | 484 | 742 | 664 |
+| 64, 32 / 128 B | 128 | 352 | 333 | 172 |
+| 64, 32 / 128 B | 512 | 484 | 742 | 664 |
 
 The totals of `DMA.ROPE2` do not compare directly: the RTL test bench has LPDDR5X stubs with about 44 cycles of
 latency and 128 B/cycle, while xcrysim models 50 B/cycle and no latency. So at D = 512, where the read dominates,
@@ -86,8 +91,8 @@ in each world:
 
 | D | RTL | eq. (3) | eq. (2) |
 | ---: | ---: | ---: | ---: |
-| 128 (n = 64) | +274 | +168 | +92 |
-| 512 (n = 64) | +232 | +78 | 0 |
+| 128 (n = 64) | +248 | +161 | +92 |
+| 512 (n = 64) | +184 | +78 | 0 |
 
 Equation (3) closes about half of the gap left by equation (2). **Corrected (`rope_start.md`):** the first version of
 this note blamed the rest on a late start of the engine, as if pass A requested every row first. A direct probe of
@@ -97,14 +102,19 @@ of the gap comes from the two LPDDR5X models (the test bench has 44 cycles of la
 waits that long) and from pass A keeping only one group in flight, while equation (3) assumes the groups stream in
 back to back.
 
+**Update (`rope_groups.md`):** the RTL rows of `DMA.ROPE2` above are after several groups in flight (before: 140 /
+220 / 382 / 696 at D = 128 and 190 / 304 / 532 at D = 512; added cost +274 / +232). Pass A now runs two groups ahead,
+so the 44 cycles of latency of each group are mostly hidden; what remains of the gap is the latency of the first
+group and the test bench model of LPDDR5X.
+
 ## 3. Whole chip (24 tiles, mesh, 8 controllers), D-chunk of the field step
 
 Largest tile, cycles of `DMA.ROPE2` against the plain read of the same chunk (RTL measured, models estimate):
 
 | D | RTL | eq. (3) | eq. (2) | passes |
 | ---: | --- | --- | --- | --- |
-| 128 | 512 vs 342 (+170) | 349 vs 207 (+142) | 264 (+57) | 463 |
-| 512 | 1 392 vs 1 288 (+104) | 774 vs 693 (+81) | 693 (0) | 949 |
+| 128 | 504 vs 342 (+162) | 349 vs 207 (+142) | 264 (+57) | 463 |
+| 512 | 1 374 vs 1 288 (+86) | 771 vs 693 (+78) | 693 (0) | 949 |
 
 On the whole chip the read is shared by 24 tiles, so the rotation hides better; equation (3) is now within a few
 tens of cycles of the RTL's added cost, while equation (2) said the rotation was free at D = 512.
@@ -138,12 +148,13 @@ baseline is the same. What changes in the published claims:
 4. `DMA.ROPE2` still beats `DMA.ROPE` everywhere, by 1.75 → 1.47 on one tile at D = 128 and by a hair on the chip at
    D = 512.
 
+After several groups in flight (`rope_groups.md` §6, 16 lanes / 64 B) the V2D column of equation (3) becomes 1.45
+(one tile, D = 128), 1.07 (one tile, D = 512), 1.30 (chip, D = 128) and 1.06 (chip, D = 512); V2R does not change.
+
 ## 5. Open
 
-- **One group in flight in `DMA.ROPE2`** (corrected, `rope_start.md`): the engine starts after the first group, as
-  equation (3) assumes, but pass A fetches the next group only when the engine takes the previous one, so each group
-  waits a full LPDDR5X latency. Several groups in flight would match equation (3); it needs the acknowledgements
-  of the raw rows told apart from those of the rotated rows. Not done.
+- **One group in flight in `DMA.ROPE2`:** done (`rope_groups.md`): pass A two groups ahead, groups counted from the
+  SRAM writes of the network interface, so the acknowledgements were not changed.
 - **Write term of equation (2)** used as the floor of `DMA.ROPE2` is pessimistic at D = 512 on one tile (648
   against the RTL's 532 for the whole instruction); it does not change the field step, where the read dominates.
 - **Copy not skipped** is 9 % long (above).

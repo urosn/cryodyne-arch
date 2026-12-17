@@ -18,6 +18,9 @@ module xcry_nif #(parameter NT = 24) (
   // DMA side
   input [1596+NT:0] dma_d, input dma_d_v, output dma_d_r, input [124+NT:0] dma_q, input dma_q_v, output dma_q_r,
   output [8:0] ack_bytes, output reg sem_v, output reg [4:0] sem_s,
+  // task 85: every data flit written into this tile's SRAM that asks for an acknowledgement:
+  // {valid, ackto[4:0], addr[39:0], nbytes[7:0]} (the DMA counts the raw rows of DMA.ROPE2 groups with it)
+  output [53:0] sink_w,
   // SRAM: ports 0..3 write (sink), 4..6 read (server)
   output reg [6:0] m_req, output reg [6:0] m_we, output reg [223:0] m_addr, output reg [3583:0] m_wdata,
   output reg [447:0] m_wbe, input [6:0] m_gnt, input [6:0] m_rvalid, input [3583:0] m_rdata
@@ -44,6 +47,7 @@ module xcry_nif #(parameter NT = 24) (
   wire [3:0] s_need = (4'd1 << s_nl) - 4'd1;
   wire s_all = d_in_v && ((s_g & s_need) == s_need);
   assign d_in_r = s_all && ack_ok;
+  assign sink_w = {d_in_r && s_ack, s_to, s_a, s_n};
 
   // ---------------- server
   reg sv_busy; reg [WR-1:0] sv_q; reg [2:0] sv_g, sv_d; reg [511:0] sv_l [0:2];

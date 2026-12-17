@@ -26,7 +26,9 @@
 //     or from the raw rows (DMA.ROPE2) into the destination. Cycle check against equation (2) (results/rope_cycles.md):
 //     DMA.ROPE with a local source of the destination's shape (same place or no overlap) skips pass A and rotates
 //     from the source; DMA.ROPE2 with its source outside this tile runs passes A and B in groups of RG = 16 rows, pass
-//     A of group g + 1 while the engine rotates group g (ord_pos is indexed from the group's first row). A pass A
+//     A up to RK = 2 groups ahead of the engine, which takes every group whose raw rows are all written (counted
+//     from the sink_w writes the network interface reports, not from the acknowledgements; ord_pos is indexed from
+//     the first row handed; the raw rows must not overlap the destination rows of a later group). A pass A
 //     write and an engine write leaving in the same cycle both count toward `total`. Prototype limits (trap SHAPE): element type FP32, BF16 or
 //     FP8 E4M3, the same on every side; destination, raw rows, positions and cos / sin in local SRAM; at most 256
 //     rows; R <= 128. Parameters LANES (pairs per cycle) and WB (bytes
@@ -41,7 +43,7 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
   output reg done_v, output reg [4:0] done_s, output reg trap_v, output reg [7:0] trap_code,
   output reg [1596+NT:0] d_out, output reg d_out_v, input d_out_r,
   output reg [124+NT:0] q_out, output reg q_out_v, input q_out_r,
-  input [8:0] ack_bytes,
+  input [8:0] ack_bytes, input [53:0] sink_w,
   output reg [2:0] m_req, output reg [95:0] m_addr, input [2:0] m_gnt, input [2:0] m_rvalid, input [1535:0] m_rdata,
   output busy, output reg [63:0] bytes_moved
 );
@@ -90,10 +92,30 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
   reg [8:0] tl;                              // table lines read
   // task 85: DMA.ROPE / ROPE2 state: kind (0 none, 1 ROPE, 2 ROPE2), pass (0 A, 1 A2, 2 B), descriptors
   reg [1:0] rk, rph; reg rbad, rgo, rskip; reg [127:0] RX, RY, RW, RC; reg [15:0] rrows;
-  // task 85, DMA.ROPE2 from LPDDR5X or another tile: pass A in groups of RG rows, the engine rotating group g while
-  // group g + 1 arrives (rov); RS full source, EY engine destination, rofs first row of the group, rall all rows
+  // task 85, DMA.ROPE2 from LPDDR5X or another tile: pass A in groups of RG rows, the engine rotating the groups that
+  // have arrived while the next ones arrive (rov); RS full source, EY engine destination, rofs first row handed to
+  // the engine, rall all rows
   localparam RG = 16;
   reg rov, rbdone; reg [127:0] RS, EY; reg [15:0] rg, rofs, rall;
+  // Several groups in flight: pass A runs up to RK groups ahead of the engine (fg: group whose pass A is issued;
+  // RK = 2 measured best: 4 lets some tiles crowd the shared controllers and slows the slowest tile of the chip).
+  // The network interface reports every data flit it writes into this SRAM with an acknowledgement to this tile
+  // (sink_w); the writes into the raw rows of groups rg .. rg + RK - 1 are counted per group (gcnt, gb = first raw
+  // byte of group rg), and group rg goes to the engine as soon as all its raw bytes are written. The acknowledgement
+  // count alone cannot tell this: the controllers answer out of order across groups and the rotated rows are
+  // acknowledged on the same mesh.
+  localparam RK = 2;
+  reg [15:0] fg; reg [39:0] gb; reg [23:0] gcnt [0:RK-1];
+  wire sw_v = sink_w[53] && sink_w[52:48] == ME[4:0];
+  wire [39:0] sw_a = sink_w[47:8]; wire [7:0] sw_n = sink_w[7:0];
+  wire [39:0] gstep = {16'd0, f_str(RW)} << 4;                 // raw bytes between groups (RG = 16 rows)
+  wire [39:0] goff = sw_a - gb;
+  reg [2:0] gslot; integer gj;                                  // group of the write: rg + gslot, 7 none
+  always @* begin
+    gslot = 3'd7;
+    if (sw_a >= gb) for (gj = RK - 1; gj >= 0; gj = gj - 1) if (goff < gstep * (gj + 1)) gslot = gj[2:0];
+  end
+  wire [23:0] growb = ({8'd0, f_cols(RS)} << ebits(f_dt(RS))) >> 1;
   function [127:0] f_grp(input [127:0] d, input [15:0] r0, input [15:0] n);   // rows [r0, r0 + n) of d
     f_grp = {d[127:56], n, f_base(d) + r0 * f_str(d)};
   endfunction
@@ -191,6 +213,16 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
     assign r_req = 3'd0; assign r_addr = 96'd0; assign r_ov = 1'b0; assign r_busy = 1'b0; assign r_len = 8'd0;
     assign r_row = 8'd0; assign r_oa = 40'd0; assign r_data = {WB*8{1'b0}};
   end endgenerate
+  // task 85: the engine is free and group rg of DMA.ROPE2 is complete in SRAM: it takes every complete group from rg
+  // on in one go (gnh groups, ghr rows), so it pays its start and its drain once for them
+  reg [2:0] gnh; reg [15:0] ghr; integer gi;
+  always @* begin
+    gnh = 3'd0;
+    for (gi = 0; gi < RK; gi = gi + 1)
+      if (gnh == gi && (rg + gi) * RG < rall && gcnt[gi] >= {8'd0, f_gn(rall, (rg + gi) * RG)} * growb) gnh = gi + 1;
+    ghr = (rall - rg * RG > gnh * RG) ? gnh * RG : rall - rg * RG;
+  end
+  wire ghand = run && rov && !r_busy && !rgo && gnh != 0;
   always @(posedge clk) begin
     done_v <= 1'b0; trap_v <= 1'b0;
     if (rst) begin
@@ -236,6 +268,7 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
           op <= OP_2D; D <= two ? xr : xd; TB <= xp; nblk <= f_rows(xp) * f_cols(xp);
           rk <= two ? 2'd2 : 2'd1; RX <= two ? xr : (skp ? xs : xd); RY <= xd; RW <= xr; RC <= xc; rrows <= f_rows(xs);
           rskip <= skp; EY <= xd; rofs <= 0; rall <= f_rows(xs); RS <= xs; rg <= 0; rbdone <= 1'b0;
+          fg <= 0; gb <= f_base(xr);
           rov <= two && cls(f_base(xs)) != 0;
           if (two && cls(f_base(xs)) != 0) begin
             S <= f_grp(xs, 0, f_gn(f_rows(xs), 0)); D <= f_grp(xr, 0, f_gn(f_rows(xs), 0));
@@ -294,7 +327,11 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
           else if (ph == 2'd1 && fp4) ph <= 2'd2;
           else begin
             r <= 0; ph <= 2'd1;
-            if (k + 1 < nblk) k <= k + 1; else ph <= 2'd3;
+            if (k + 1 < nblk) k <= k + 1;
+            else if (rov && (fg + 1) * RG < rall && fg + 1 < rg + RK) begin       // task 85: next group of pass A
+              fg <= fg + 1;
+              S <= f_grp(RS, (fg + 1) * RG, f_gn(rall, (fg + 1) * RG)); D <= f_grp(RW, (fg + 1) * RG, f_gn(rall, (fg + 1) * RG));
+            end else ph <= 2'd3;
           end
         end
       end else if (q_out_v && q_out_r) q_out_v <= 1'b0;
@@ -324,15 +361,23 @@ module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, paramet
       // ---------- acknowledgements and completion
       if (!start) acked <= acked + ack_bytes;   // acks of an order never arrive before it starts
       rgo <= 1'b0;
+      // task 85, DMA.ROPE2 groups (rov): raw bytes written per group; group rg to the engine when complete and free
+      for (i = 0; i < RK; i = i + 1)
+        gcnt[i] <= start ? 24'd0 : (ghand ? ((i + gnh < RK) ? gcnt[(i + gnh) % RK] : 24'd0) : gcnt[i]) +
+                   ((sw_v && rov && {1'b0, gslot} == i + (ghand ? gnh : 0)) ? {16'd0, sw_n} : 24'd0);
+      if (ghand) begin
+        RX <= f_grp(RW, rg * RG, ghr); EY <= f_grp(RY, rg * RG, ghr);
+        rrows <= ghr; rofs <= rg * RG; rgo <= f_cols(RC) != 0; rg <= rg + gnh; gb <= gb + gstep * gnh;
+        if ((rg + gnh) * RG >= rall) begin rov <= 1'b0; rbdone <= 1'b1; end   // last group: then A2 if needed, done
+      end
+      // pass A of the next group when the window has room again
+      if (run && rov && ph == 2'd3 && (fg + 1) * RG < rall && fg + 1 < rg + (ghand ? gnh : 0) + RK) begin
+        ph <= 2'd1; k <= 0; r <= 0; off <= 0; fg <= fg + 1;
+        S <= f_grp(RS, (fg + 1) * RG, f_gn(rall, (fg + 1) * RG)); D <= f_grp(RW, (fg + 1) * RG, f_gn(rall, (fg + 1) * RG));
+      end
       if (run && ph == 2'd3 && !pv[0] && !pv[1] && !d_out_v && !q_out_v && acked + ack_bytes >= total && !r_busy && !rgo) begin
         if (rov) begin
-          // task 85: group rg has arrived and the engine is free: rotate it, and fetch group rg + 1 meanwhile
-          RX <= f_grp(RW, rg * RG, f_gn(rall, rg * RG)); EY <= f_grp(RY, rg * RG, f_gn(rall, rg * RG));
-          rrows <= f_gn(rall, rg * RG); rofs <= rg * RG; rgo <= f_cols(RC) != 0; rg <= rg + 1;
-          if ((rg + 1) * RG < rall) begin
-            ph <= 2'd1; k <= 0; r <= 0; off <= 0;
-            S <= f_grp(RS, (rg + 1) * RG, f_gn(rall, (rg + 1) * RG)); D <= f_grp(RW, (rg + 1) * RG, f_gn(rall, (rg + 1) * RG));
-          end else begin rov <= 1'b0; rbdone <= 1'b1; end                  // last group: then A2 if needed, done
+          // task 85: groups are still to rotate (handed to the engine below, pass A reopened by the window)
         end else if (rk != 0 && rph == 2'd0 && rk == 2'd2 && f_cols(RY) > f_cols(RC)) begin
           // task 85, pass A2: raw columns [R, dst.cols) -> destination
           rph <= 2'd1; ph <= 2'd1; k <= 0; r <= 0; off <= 0;

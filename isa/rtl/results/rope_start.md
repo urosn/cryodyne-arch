@@ -12,16 +12,16 @@ checks the start against a bound that does not grow with n except for the positi
 $$t_{start} \le 8 + \left\lceil \tfrac{4n}{64} \right\rceil + \left[\,44 + \left\lceil \tfrac{16\,D\,e}{128} \right\rceil\,\right]_{ROPE2} + 8 \tag{1}$$
 
 (44 cycles of latency and 128 B/cycle are the LPDDR5X stubs of the test bench.) All six have 0 bytes of difference
-from xcrysim and PASS:
+from xcrysim and PASS (rerun after several groups in flight, §3; before: starts 64 / 68 / 72 / 112 / 116, totals 140 / 382 / 696 / 190 / 532):
 
 | Case | n | D | start | bound (1) | whole instruction |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `DMA.ROPE`, SRAM → SRAM | 64 | 128 | 12 | 20 | 282 |
-| `DMA.ROPE2`, LPDDR5X | 16 | 128 | 64 | 77 | 140 |
-| `DMA.ROPE2`, LPDDR5X | 64 | 128 | 68 | 80 | 382 |
-| `DMA.ROPE2`, LPDDR5X | 128 | 128 | 72 | 84 | 696 |
-| `DMA.ROPE2`, LPDDR5X | 16 | 512 | 112 | 125 | 190 |
-| `DMA.ROPE2`, LPDDR5X | 64 | 512 | 116 | 128 | 532 |
+| `DMA.ROPE2`, LPDDR5X | 16 | 128 | 62 | 77 | 138 |
+| `DMA.ROPE2`, LPDDR5X | 64 | 128 | 68 | 80 | 356 |
+| `DMA.ROPE2`, LPDDR5X | 128 | 128 | 72 | 84 | 638 |
+| `DMA.ROPE2`, LPDDR5X | 16 | 512 | 110 | 125 | 188 |
+| `DMA.ROPE2`, LPDDR5X | 64 | 512 | 120 | 128 | 484 |
 
 So the engine already starts once the first group is in; the earlier note was wrong. The check fails as it should
 when the engine is made to wait for every row (group of 256 rows, tried and reverted): start 116 against 80 at
@@ -43,14 +43,12 @@ D = 512, but the instruction does not get shorter:
 Pass A fetches the next group only when the engine takes the previous one. The small group is rotated in about
 20 cycles, then the engine waits a whole LPDDR5X latency for the next group, so the early start is lost again.
 
-## 3. What would help (estimate, not built)
+## 3. Several groups in flight (built, `rope_groups.md`)
 
-Equation (3) assumes the groups stream in back to back. The RTL keeps one group in flight because it knows a group
-has arrived only when every byte it wrote has been acknowledged, and the acknowledgements (`ack_bytes` of
-`xcry_nif.v`) carry only a byte count, the same for raw rows of pass A and rotated rows of the engine. With the two
-told apart (for example one bit in the acknowledgement), pass A could keep fetching while the engine rotates, and
-only then does a small first group pay off. By the cycles above (estimate, test bench LPDDR5X, n = 64): at D = 128
-the engine is already busy all the time after its start (288 cycles, as equation (3)), so only the earlier start
-counts, about 382 → 340; at D = 512 the read limits, about 532 → 400. On the whole chip, where the tiles share the
-controllers, at most about 100 of 1 392 cycles at D = 512 (−7 %).
-This touches `xcry_nif.v` and `xcry_dma.v`, not the ISA, the lanes or the port (D-019).
+The estimate that stood here (several groups in flight; about 382 → 340 at D = 128 and 532 → 400 at D = 512 on one
+tile, at most −7 % on the chip) has been built and measured. Pass A now runs two groups ahead of the engine; a group
+is known to be in from the SRAM writes of the network interface, so no bit was added to the acknowledgements. One
+tile, n = 64: 382 → 356 at D = 128 and 532 → 484 at D = 512; whole chip: 512 → 504 and 1 392 → 1 374. The start of
+the engine stays within bound (1) (62 / 68 / 72 / 110 / 120 cycles for the five `DMA.ROPE2` cases). With the window
+in place a first group of 4 rows does shorten the instruction on one tile (382 → 346 at D = 128), but it costs up to
+4 % on the chip at D = 512, so the first group stays at 16 rows.

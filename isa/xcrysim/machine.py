@@ -896,9 +896,8 @@ class Chip:
     def _rope_eq3(self, tl, o, src, dst, two, R, h, cyc, pos_d, cs_d, wcyc):
         """Task 85, equation (3) of rtl/results/rope_model.md: DMA.ROPE / DMA.ROPE2 as the RTL of PR 51 does it.
         DMA.ROPE: start (setup + the positions, 4 B a row) + n e + fill; without the copy skip (see _rope_serial)
-        the copy comes first. DMA.ROPE2: the rows come from the source in groups of G = kvrot_group_rows; the engine
-        starts when the first group is in the raw destination and each group boundary costs kvrot_group_bubble
-        cycles; a group that arrives slower than the engine rotates it holds the engine (max per group). The
+        the copy comes first. DMA.ROPE2: the rows come from the source in groups, several in flight, and the engine takes every
+        group that has arrived when it is free (_rope2_groups). The
         columns [R, dst.cols) are then copied raw -> destination, and both destinations still share the write port
         of equation (2) (wcyc)."""
         T, i, n = self.T, tl.idx, src.rows
@@ -914,18 +913,46 @@ class Chip:
             skip = local and R == dst.cols and src.dt == dst.dt and apart
             t = (setup if skip else cyc) + posc + n * e + fill
         else:
-            G = T.get("kvrot_group_rows", 16)
-            ng = math.ceil(n / G)
-            rd = cyc - setup                               # the read of the whole source, as DMA.2D times it
-            rg = math.ceil(rd / ng)                        # one group
-            eg = G * e + T.get("kvrot_group_bubble", 7)
-            last = (n - (ng - 1) * G) * e
-            t = setup + rg + posc + (ng - 1) * max(eg, rg) + last + fill
+            t = setup + self._rope2_groups(n, e, cyc - setup, posc, fill)
             if dst.cols > R:
                 t += math.ceil(n * (dst.cols - R) * fp.elem_bytes(dst.dt) / T["sram_bytes_per_cycle"])
             t = max(t, setup + wcyc)
         tl.stats["dma_busy"] += t - cyc
         return t
+
+    def _rope2_groups(self, n, e, rd, posc, fill):
+        """Task 85, DMA.ROPE2 of equation (3) as rtl/xcry_dma.v (several groups in flight) does it: the rows arrive
+        in groups (the first of G0 = kvrot_first_group_rows rows, then G = kvrot_group_rows), at the rate of the whole
+        read rd / n cycles a row, after the positions; pass A runs at most K = kvrot_groups_in_flight groups ahead of
+        the engine (group j is issued once group j - K went to the engine). When the engine is free it takes every
+        group that has arrived in one go: m rows cost m e + kvrot_group_bubble cycles, the last handover m e + fill.
+        The read has no latency here, so the window K changes nothing; in the RTL it hides the LPDDR5X latency each
+        group would otherwise wait (rtl/results/rope_groups.md). Returns the cycles after the setup."""
+        T = self.T
+        G0, G = T.get("kvrot_first_group_rows", 16), T.get("kvrot_group_rows", 16)
+        K, bub = T.get("kvrot_groups_in_flight", 2), T.get("kvrot_group_bubble", 7)
+        sz = [min(G0, n)]
+        while sum(sz) < n:
+            sz.append(min(G, n - sum(sz)))
+        a = rd / n                                        # cycles a row of pass A
+        arr, hand = [], []                                # arrival of group j, its handover to the engine
+        def arrival(j):
+            while len(arr) <= j:
+                k = len(arr)
+                go = max(arr[-1] if arr else posc, hand[k - K] if k >= K else 0)
+                arr.append(go + a * sz[k])
+            return arr[j]
+        t, j = 0.0, 0
+        while j < len(sz):
+            t = max(t, arrival(j))
+            m = 1
+            while j + m < len(sz) and m < K and arrival(j + m) <= t:
+                m += 1
+            rows = sum(sz[j:j + m])
+            hand += [t] * m
+            j += m
+            t += rows * e + (bub if j < len(sz) else fill)
+        return math.ceil(t)
 
     def _rope_serial(self, tl, o, src, dst, two, R, h, cyc):
         """Task 85: DMA.ROPE / DMA.ROPE2 time in passes, as the rev E RTL prototype of PR 49 did (xcry_dma + xcry_rope,
