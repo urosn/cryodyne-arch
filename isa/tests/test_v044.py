@@ -25,9 +25,9 @@ rng = np.random.default_rng(44)
 SRC, POS, CS, DST = 0x10000, 0x8000, 0x40000, 0x20000
 
 
-def chip(lines, rev="E", traps=True):
+def chip(lines, rev="E", traps=True, timing=None):
     src = "\n".join("    " + x for x in lines) + "\n"
-    return X.Chip([X.assemble(src)], traps=traps, rev=rev)
+    return X.Chip([X.assemble(src)], traps=traps, rev=rev, timing=timing)
 
 
 def table(npos, R, theta=10000.0):
@@ -47,9 +47,9 @@ def rope_ref(x, cs, pos, R):
     return y
 
 
-def rope_chip(n, D, R, dt_src, dt_dst, dt_cs=fp.BF16, npos=1072, src_base=None, pos=None):
+def rope_chip(n, D, R, dt_src, dt_dst, dt_cs=fp.BF16, npos=1072, src_base=None, pos=None, timing=None):
     src_base = X.DRAM_BASE if src_base is None else src_base
-    ch = chip(["DMA.ROPE td4, td0, s=1", "SEM.WAIT sem1", "wfi"])
+    ch = chip(["DMA.ROPE td4, td0, s=1", "SEM.WAIT sem1", "wfi"], timing=timing)
     t = ch.tiles[0]
     eb_s, eb_d, eb_c = (fp.elem_bytes(d) for d in (dt_src, dt_dst, dt_cs))
     K = fp.round_to(rng.standard_normal((n, D)), dt_src)
@@ -172,10 +172,13 @@ def test_td_src_must_leave_room_for_two_more_descriptors():
 
 
 # ---------------------------------------------------------------- 5. timing
-def _cycles(op, n, D, R, dt, base):
-    ch, *_ = rope_chip(n, D, R, dt, dt, src_base=base)
+EQ2 = dict(kvrot_model="eq2")      # task 85: these tests check the terms of equation (2); eq3 (the default) in test_rope_model.py
+
+
+def _cycles(op, n, D, R, dt, base, timing=EQ2):
+    ch, *_ = rope_chip(n, D, R, dt, dt, src_base=base, timing=timing)
     if op == "DMA.2D":
-        ch = chip(["DMA.2D td4, td0, s=1", "SEM.WAIT sem1", "wfi"])
+        ch = chip(["DMA.2D td4, td0, s=1", "SEM.WAIT sem1", "wfi"], timing=timing)
         ch.tiles[0].td[0] = Desc(base, n, D, int(D * fp.elem_bytes(dt)), dt)
         ch.tiles[0].td[4] = Desc(DST, n, D, int(D * fp.elem_bytes(dt)), dt)
     return ch.run()

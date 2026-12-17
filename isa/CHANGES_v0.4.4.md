@@ -67,6 +67,11 @@ within 1 %). One agent, 1 024 field entries in FP8, cycles relative to V1 (no Ro
 | D = 128, full RoPE | 3.03× | 1.36× | 1.71× | 1.41× |
 | D = 512, p-RoPE 0.25 | 1.26× | 1.11× | 1.20× | 1.12× |
 
+> **Note (task 85, 0.4.5 §8):** the table uses equation (2) of the timing model. The RTL engine (PR 51) also spends
+> about 4 cycles a row reading x, cos and sin from the SRAM, whatever the lanes; with that term (equation (3), now the
+> xcrysim default) V2R is 1.75× at D = 128 and 1.21× at D = 512 for both 16 and 32 lanes, so the "within 4 % of V2Z"
+> below no longer holds. See `rtl/results/rope_model.md`.
+
 What this says, in order of certainty:
 
 - **Measured in the simulator:** with the real instruction RoPE in the DMA is 1.8× faster than on the VPU for

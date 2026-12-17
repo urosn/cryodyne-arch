@@ -679,6 +679,64 @@ def rope_cycles_all(variants=((16, 64), (32, 128))):
             out.append(r2)
     return out
 
+ROPE_MODEL_SPECS = (["rope:%d:128:%s:128:3" % (n, lw) for n in (16, 32, 64, 128) for lw in ("16:64", "32:128")] +
+                    ["rope:64:128:16:64:64:3", "rope:64:128:32:128:64:3", "rope:64:128:16:64:128:1", "rope:64:128:32:128:128:1"] +
+                    ["rope2:%d:128:16:64:128:3" % n for n in (16, 32, 64, 128)] +
+                    ["rope2:%d:512:16:64:128:3" % n for n in (16, 32, 64)] +
+                    ["rope2:64:128:32:128:128:3", "rope2:64:512:32:128:128:3"])
+
+
+def rope_model_case(spec):
+    """Task 85, equation (3) (results/rope_model.md): one DMA.ROPE / DMA.ROPE2 on tile 0, spec
+    "kind:n:D:LANES:WB:R:dt" (kind rope = source in the tile SRAM, copy skipped when R = 128 = destination
+    columns; rope2 = from LPDDR5X; n rows, D source columns, R rotated columns, dt 3 = FP8 E4M3, 1 = BF16)."""
+    kind, n, D, L, W, R, xdt = spec.split(":")
+    n, D, L, W, R, xdt = map(int, (n, D, L, W, R, xdt))
+    eb = {3: 1, 1: 2, 0: 4}[xdt]
+    DR = machine.DRAM_BASE
+    CST, POS, KR, KRAW = 0x0000, 0x10000, 0x10400, 0x14400
+    D_ = _desc
+    pos = D_(1 if kind == "rope" else 4, base=POS, rows=1, cols=n, stride=4 * n, dt=8)
+    cs = D_(2 if kind == "rope" else 5, base=CST, rows=256, cols=R, stride=256, dt=1)
+    if kind == "rope":
+        p = (D_(0, base=KRAW, rows=n, cols=128, stride=D * eb, dt=xdt) + pos + cs +
+             D_(3, base=KR, rows=n, cols=128, stride=128 * eb, dt=xdt) + "    DMA.ROPE td3, td0, s=1\n    SEM.WAIT sem1\n    wfi\n")
+    else:
+        p = (D_(3, base=DR, rows=n, cols=D, stride=D * eb, dt=xdt) + pos + cs +
+             D_(0, base=KR, rows=n, cols=128, stride=128 * eb, dt=xdt) + D_(1, base=KRAW, rows=n, cols=D, stride=D * eb, dt=xdt) +
+             "    DMA.ROPE2 td0, td3, s=1\n    SEM.WAIT sem1\n    wfi\n")
+
+    def setup(ch):
+        rng = np.random.default_rng(n + D)
+        ang = rng.uniform(0, 6.3, (256, 64))
+        m = ch.mem.sram[0]
+        m[CST:CST + 256 * 256] = fp.to_bytes(np.concatenate([np.cos(ang), np.sin(ang)], 1).reshape(-1), 1)
+        m[POS:POS + 4 * n] = rng.integers(0, 256, n).astype(np.uint32).tobytes()
+        b = _rnd(rng, n * D * eb, xdt)
+        m[KRAW:KRAW + len(b)] = b
+        if kind == "rope2":
+            ch.mem.dram[0:len(b)] = b
+    return p, setup, dict(kvrot_pairs_per_cycle=L, kvrot_write_bytes_per_cycle=W), (L, W)
+
+
+def rope_model_all(specs=ROPE_MODEL_SPECS):
+    """RTL against xcrysim with equation (3) (default kvrot_model) and equation (2), one case per spec."""
+    out = []
+    for spec in specs:
+        p, setup, tim, rope = rope_model_case(spec)
+        r = dma_case(spec, {0: p}, setup, timing=tim, rev="E", rope=rope)
+        ch = X.Chip([X.assemble(p)] + [None] * 23, ntiles=24, dram_bytes=8 * MC_SIZE, trace=True, rev="E",
+                    timing=dict(tim, kvrot_model="eq2"))
+        setup(ch)
+        ch.run()
+        eq2 = [e - s for s, e, t, u, op in ch.log if t == 0 and op.startswith("DMA.ROPE")][0]
+        ops = r["sim_ops"][0]
+        r2 = dict(spec=spec, diff_bytes=r["sram_diff_bytes"] + r["dram_diff_bytes"], rtl=r["rtl_end"].get(0),
+                  eq3=ops[0][1] if ops else None, eq2=eq2, rtl_parts=r["rope0"], traps=r["traps"])
+        print(r2, flush=True)
+        out.append(r2)
+    return out
+
 # ============================================================ 20g: vector unit
 VPU_SRC = ["tb_vpu.v", "xcry_vpu.v", "xcry_drain.v", "xcry_sram.v"]
 
@@ -1490,4 +1548,4 @@ def chip_all(which=None):
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "mxu"
-    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "unit_e": unit_e_all, "rope_cyc": rope_cycles_all, "chip": chip_all, "chip_e": chip_e_all, "fpga": fpga_all}[what]()
+    {"mxu": mxu_all, "noc": noc_all, "dma": dma_all, "vpu": lambda: print(vpu_case()), "stu": stu_all, "unit_e": unit_e_all, "rope_cyc": rope_cycles_all, "rope_model": rope_model_all, "chip": chip_all, "chip_e": chip_e_all, "fpga": fpga_all}[what]()

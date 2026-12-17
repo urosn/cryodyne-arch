@@ -36,6 +36,7 @@
     python3 cosim_units.py unit_e                   # task 85: VHIST / VCMPRS and STU.GDN.V against xcrysim rev E, ~3 min
     python3 cosim_units.py chip_e                   # task 85: rev E chip (ROPE, ROPE2, row indices, DSCALE) and traps, long
     python3 cosim_units.py rope_cyc                 # task 85: rotation engine cycles against equation (2), one tile (results/rope_cycles.md)
+    python3 cosim_units.py rope_model               # task 85: RTL against equation (3), 21 cases (results/rope_model.md)
     python3 synth_rope.py                           # task 85: area of the rotation engine, results/area_rope.csv
     python3 cosim_units.py fpga                     # Icarus, 4-tile FPGA top with AXI memory, slow (~1 h)
     python3 lint_cdc.py                             # Verilator lint + clocks + Yosys, a few minutes

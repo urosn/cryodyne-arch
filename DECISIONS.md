@@ -211,6 +211,10 @@ koji nije napravljen; na D = 512 oba izbora daju 1,01×.
 §7.3; ne radi se bez nove odluke), poređenje taktova sa jednačinom (2) i podrška u `xcc`. Vratiti se na 32 trake ako
 modeli za koje se čip prodaje većinom koriste pun RoPE na glavama D = 128.
 Odlučio Uroš 17. dec 2026 na predlog (stavka 85, §7.4).
+*Dopuna (17. dec 2026, stavka 85, Uroš: „Dopuni model“):* brojevi 1,33× → 1,24× u „Zašto“ dolaze iz jednačine (2), koja
+ne računa čitanje redova iz SRAM-a. RTL (21 merenje, `isa/rtl/results/rope_model.md`) troši oko 4 takta po redu na čitanje x,
+cos i sin, sa 16 i sa 32 trake podjednako. Sa jednačinom (3), sada podrazumevanom u xcrysim-u, 32 trake ne donose ništa ni na
+D = 128 (V2D 1,47× u oba slučaja, jedno polje), pa odluka ostaje i jača; razlog da se na 32 trake vrati pada.
 
 **P-008 · 12. dec 2026 · Domaćin na čipu za serversku generaciju (predlog, nije zamrznuto)**
 Serverska varijanta K1 (14/16 nm) dobija grupu od 8 aplikacionih RISC-V jezgara (RVA23, IOMMU, L3 4–8 MB) koja
@@ -294,6 +298,11 @@ a sa 32 trake joj se približava (1,41× i 1,12×). Otvoreno: broj traka (16 ili
 ključevi u jedan bafer, sirovi u drugi (`isa/CHANGES_v0.4.5.md`). Izmereno (varijanta V2D, jedan agent, 16 traka, port za upis
 64 B po taktu): 1,33× i 1,01× prema V1, umesto 1,71× i 1,20× sa `DMA.ROPE`; ceo čip (24 polja): 1,29× i 1,03× umesto 1,36× i
 1,07×. Za pun RoPE oba upisa dele DMA port za upis, pa tek 32 trake i port od 128 B daju 1,24× (procena parametara, bez RTL-a).
+
+*Dopuna (17. dec 2026, stavka 85):* posle RTL-a (PR 51) i jednačine (3) vremenskog modela (`isa/rtl/results/rope_model.md`,
+procena u xcrysim-u): V2D 1,47× i 1,07× prema V1 na jednom polju, 1,31× i 1,06× na celom čipu; V2R 1,75× i 1,21×, odnosno
+1,38× i 1,06×. RoPE ključeva za Gemma 4 E2B više nije skoro besplatan (1,01× → 1,07×), a 32 trake i port od 128 B ne daju
+1,24× nego isto što i 16 traka. `DMA.ROPE2` i dalje je brži od `DMA.ROPE`, na čipu pri D = 512 samo neznatno.
 
 **P-013 · 14. dec 2026 · Rezervisane vrednosti polja izazivaju izuzetak (predlog, nije zamrznuto)**
 Dopuna pravila P6 (P-009): ne samo nepoznata instrukcija nego i svaka rezervisana **vrednost polja** izaziva izuzetak —

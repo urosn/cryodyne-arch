@@ -109,6 +109,10 @@ whole chip at D = 128 nearer to the model in passes. So the advantage of `DMA.RO
 `CHANGES_v0.4.5.md` reports holds clearly at D = 512, and at D = 128 on the whole chip it is small (estimate:
 V2D about 1.3× against V2R 1.36×).
 
+**Superseded (later in task 85):** `rope_model.md` adds equation (3), with the cost of reading each row from the
+SRAM, calibrated on 21 RTL runs; it is now the xcrysim default. With it V2D is 1.47 / 1.07 on one tile and
+1.31 / 1.06 on the chip, and 32 lanes no longer help. The columns above stay as the record of equation (2).
+
 ## 7. Other findings
 
 - **Sign of zero.** When both inputs of a pair are exactly zero, the RTL writes +0 and xcrysim −0 (E4M3 byte
