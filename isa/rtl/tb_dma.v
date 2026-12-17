@@ -63,19 +63,19 @@ module tb_dma;
       .wdata(wdata), .wbe(wbe), .gnt(gnt), .rvalid(rv), .rdata(rdata), .hpm7());
     // DMA
     reg ov; reg [2:0] oop; reg [127:0] osrc, odst, otab, opos, ocs; reg [NT-1:0] omc; reg [3:0] ow; reg [4:0] os;
-    wire ordy, want, grant, dv, tv; wire [3:0] wsem; wire [4:0] ds; wire [7:0] tc; wire [8:0] ackb;
+    wire ordy, want, grant, dv, tv; wire [3:0] wsem; wire [4:0] ds; wire [7:0] tc; wire [8:0] ackb; wire [53:0] sinkw;
     wire [FD-1:0] dd; wire ddv, ddr; wire [FR-1:0] dq; wire dqv, dqr; wire dbusy; wire [63:0] moved;
     xcry_dma #(.NT(NT), .ME(g), .REV(REV), .LANES(LANES), .WB(WB)) dma (.clk(clk), .rst(rst), .ord_valid(ov), .ord_ready(ordy), .ord_op(oop),
       .ord_src(osrc), .ord_dst(odst), .ord_tab(otab), .ord_mc(omc), .ord_w(ow), .ord_s(os), .ord_pos(opos), .ord_cs(ocs), .sw_want(want),
       .sw_sem(wsem), .sw_grant(grant), .done_v(dv), .done_s(ds), .trap_v(tv), .trap_code(tc), .d_out(dd),
-      .d_out_v(ddv), .d_out_r(ddr), .q_out(dq), .q_out_v(dqv), .q_out_r(dqr), .ack_bytes(ackb), .m_req(dreq),
+      .d_out_v(ddv), .d_out_r(ddr), .q_out(dq), .q_out_v(dqv), .q_out_r(dqr), .ack_bytes(ackb), .sink_w(sinkw), .m_req(dreq),
       .m_addr(daddr), .m_gnt(gnt[2:0]), .m_rvalid(rv[2:0]), .m_rdata(rdata[1535:0]), .busy(dbusy), .bytes_moved(moved));
     wire nsv; wire [4:0] nss;
     xcry_nif #(.NT(NT)) nif (.clk(clk), .rst(rst), .d_out(dti[g*FD +: FD]), .d_out_v(dtiv[g]), .d_out_r(dtir[g]),
       .d_in(dto[g*FD +: FD]), .d_in_v(dtov[g]), .d_in_r(dtor[g]), .q_out(qti[g*FR +: FR]), .q_out_v(qtiv[g]),
       .q_out_r(qtir[g]), .q_in(qto[g*FR +: FR]), .q_in_v(qtov[g]), .q_in_r(qtor[g]), .k_out(kti[g*FA +: FA]),
       .k_out_v(ktiv[g]), .k_out_r(ktir[g]), .k_in(kto[g*FA +: FA]), .k_in_v(ktov[g]), .k_in_r(ktor[g]),
-      .dma_d(dd), .dma_d_v(ddv), .dma_d_r(ddr), .dma_q(dq), .dma_q_v(dqv), .dma_q_r(dqr), .ack_bytes(ackb),
+      .dma_d(dd), .dma_d_v(ddv), .dma_d_r(ddr), .dma_q(dq), .dma_q_v(dqv), .dma_q_r(dqr), .ack_bytes(ackb), .sink_w(sinkw),
       .sem_v(nsv), .sem_s(nss), .m_req(nreq), .m_we(nwe), .m_addr(naddr), .m_wdata(nwdata), .m_wbe(nwbe),
       .m_gnt(gnt[9:3]), .m_rvalid(rv[9:3]), .m_rdata(rdata[10*LW-1:3*LW]));
     // semaphores and in-order issue
