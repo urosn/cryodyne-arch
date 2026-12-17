@@ -77,7 +77,8 @@ What this says, in order of certainty:
   bytes). With 32 lanes it is limited by the SRAM port and V2R comes within 4 % of V2Z.
 - **Estimate, not measured:** 32 lanes are about twice the area of 16 (A' ~1 mm² → ~2 mm² for the whole chip,
   22 nm figures from Q-027; 14 nm smaller). A form that writes raw and rotated keys in the same pass from
-  LPDDR5X (two destinations) would remove the second pass altogether; it is not specified here.
+  LPDDR5X (two destinations) would remove the second pass altogether; it is not specified here (done in 0.4.5:
+  `DMA.ROPE2`, `CHANGES_v0.4.5.md`).
 
 ## 4. Not done
 

@@ -276,6 +276,11 @@ Konačna odluka pri zamrzavanju RTL-a. Detalji: `step2/Q027_POLJE_DEKODIRANJE.md
 VPU-u za pun RoPE i 5 % za Gemma 4 E2B; sa 16 traka korak je i dalje sporiji od gornje granice V2Z (1,71× i 1,20× prema V1),
 a sa 32 trake joj se približava (1,41× i 1,12×). Otvoreno: broj traka (16 ili 32), površina na 14 nm, RTL u `xcry_dma.v`.
 
+*Dopuna (17. dec 2026, Uroš: „uradi ideju“):* Xcry 0.4.5 dodaje `DMA.ROPE2` u isto proširenje: jedno čitanje iz LPDDR5X, rotirani
+ključevi u jedan bafer, sirovi u drugi (`isa/CHANGES_v0.4.5.md`). Izmereno (varijanta V2D, jedan agent, 16 traka, port za upis
+64 B po taktu): 1,33× i 1,01× prema V1, umesto 1,71× i 1,20× sa `DMA.ROPE`; ceo čip (24 polja): 1,29× i 1,03× umesto 1,36× i
+1,07×. Za pun RoPE oba upisa dele DMA port za upis, pa tek 32 trake i port od 128 B daju 1,24× (procena parametara, bez RTL-a).
+
 **P-013 · 14. dec 2026 · Rezervisane vrednosti polja izazivaju izuzetak (predlog, nije zamrznuto)**
 Dopuna pravila P6 (P-009): ne samo nepoznata instrukcija nego i svaka rezervisana **vrednost polja** izaziva izuzetak —
 `dt` 0x9–0xF, `mask = 3` u `MXn.CFG`, bitovi 1–3 polja `layout`, bitovi 19–31 konfiguracione reči `MXn.CFG` i svako

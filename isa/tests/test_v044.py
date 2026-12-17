@@ -67,7 +67,7 @@ def rope_chip(n, D, R, dt_src, dt_dst, dt_cs=fp.BF16, npos=1072, src_base=None, 
 
 # ---------------------------------------------------------------- 1. revisions and xcry_isa
 def test_version_and_rev_e_has_zkvrot():
-    assert Y["version"] == "0.4.4"
+    assert Y["version"] in ("0.4.4", "0.4.5")   # 0.4.5: DMA.ROPE2 (test_v045.py)
     assert Y["extensions"]["Xcry_Zkvrot"]["bit"] == 3
     assert "Xcry_Zkvrot" in isa_def.revision_extensions(Y, "E")
     assert "Xcry_Zkvrot" not in isa_def.revision_extensions(Y, "D")
