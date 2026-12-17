@@ -198,6 +198,20 @@ priključuje na običan 100G NIC. RoCEv2 ~+12 mm² više, 1–3 M USD ili ~40 ne
 *Posledice:* task 37a dobija K1-link (78) i V80 prototip preko Ethernet MAC-a (80); upit za IP (79). Zamenjuje P-007.
 Odlučio Uroš 12. dec 2026 na predlog (stavka 77).
 
+**D-019 · 17. dec 2026 · Rev E: jedinica za rotaciju sa 16 traka i port za upis DMA od 64 B**
+Jedinica za rotaciju ključeva (`xcry_rope.v`, instrukcije DMA.ROPE / DMA.ROPE2 iz `Xcry_Zkvrot`) u polju čipa
+K1-14rE-96 ima **16 traka** (parova po taktu, `LANES` = 16), a izlaz ide kroz postojeći port za upis DMA u SRAM polja
+od **64 B** po taktu (`WB` = 64). `LANES` i `WB` ostaju parametri RTL-a; xcrysim: `kvrot_pairs_per_cycle: 16`,
+`kvrot_write_bytes_per_cycle: 64`.
+*Zašto:* `isa/CHANGES_v0.4.5.md` §7 — sinteza (Yosys + ASAP7, izmereno) daje 55,5 k µm² po polju za 16 traka i
+81,0 k µm² za 32; uz skaliranje iz repozitorijuma (procena) ~11,4 i ~16,6 mm² po čipu na 14 nm (48 polja). 32 trake
+pomažu samo punom RoPE-u na glavi D = 128 (1,33× → 1,24× u koraku polja) i to tek uz put za upis od 128 B u SRAM,
+koji nije napravljen; na D = 512 oba izbora daju 1,01×.
+*Posledice:* stavka 85 zatvorena za trake i port. Otvoreno ostaje: manja jedinica (BF16 trake, baferi po koraku,
+§7.3; ne radi se bez nove odluke), poređenje taktova sa jednačinom (2) i podrška u `xcc`. Vratiti se na 32 trake ako
+modeli za koje se čip prodaje većinom koriste pun RoPE na glavama D = 128.
+Odlučio Uroš 17. dec 2026 na predlog (stavka 85, §7.4).
+
 **P-008 · 12. dec 2026 · Domaćin na čipu za serversku generaciju (predlog, nije zamrznuto)**
 Serverska varijanta K1 (14/16 nm) dobija grupu od 8 aplikacionih RISC-V jezgara (RVA23, IOMMU, L3 4–8 MB) koja
 pokreće Linux i preuzima ulogu domaćina; memorija domaćina je 8–16 GB iz LPDDR5X čipa, mreža kroz Ethernet okvir
