@@ -120,3 +120,21 @@ xcrysim, pre nego što dobije oznaku „Xcry 1.x, T1“.
    budu ILLEGAL ili se zanemaruju; dekoder ih danas zanemaruje. Odlučiti pre 1.0, zajedno sa RTL dekoderom.
 4. U format paketa (31g, Q-025) upisati glavnu verziju, profil i tražena proširenja.
 5. Odluku o P-009 doneti zajedno sa Q-025.
+6. **Urađeno u 0.4.3:** prva tri imenovana proširenja dobila su bitove i ušla u reviziju E
+   (K1-14rE-96): `Xcry_Zsparse` (bit 0), `Xcry_Zdgate` (bit 1), `Xcry_Zdelta` (bit 2, traži `Xcry_Zdgate`).
+   Odeljak `extensions` u `xcry.yaml` je od sada registar imena i bitova, a novi odeljak `revisions` kaže
+   koja proširenja ima koji čip; `xcry_isa` čipa nosi samo bitove svoje revizije (rev D: 0x00000004,
+   rev E: 0x00070004). Instrukcija proširenja koje revizija nema izaziva ILLEGAL (P6), što xcrysim
+   proverava (`Chip(rev="D")` je podrazumevan; `isa/tests/test_v043.py`). Detalji: `CHANGES_v0.4.3.md`.
+
+## 7. Proširenja koja nisu u reviziji E
+
+- **`Xcry_Zsnap` nije hardversko proširenje i ne dobija bit.** Snimak i vraćanje stanja agenta (stanje
+  STU i KV keš) već rade postojeće instrukcije: `STU.ST` i `DMA.2D` upisuju stanje u DRAM, a `STU.LD`
+  ili `DMA.2D` ga vraćaju. Zsnap je zato konvencija izvršnog okruženja (runtime): format zapisa snimka,
+  redosled (`FENCE.ACC` pre snimka) i provera verzije (`xcry_isa`, `xcry_tprof`) pri vraćanju. Bit bi
+  dobio tek kad bi hardver dodao nešto što softver ne može, na primer kopiju stanja bez zaustavljanja.
+- **`Xcry_Zlook`** (DMA.GATHER direktno iz memorije domaćina) i **`Xcry_Zmask`** (`mask = 3` u MXn.CFG,
+  maska po blokovima) ostaju rezervisana imena za drugu generaciju; isto važi za **nivo 2 `Xcry_Zdelta`**
+  (STU.ROT, STU.GDN.R). Ni jedno od njih nema dodeljen kod ni bit, pa je svaka takva reč i dalje ILLEGAL.
+- **`Xcry_Zkvrot`** (P-012) je predložen za 14 nm čip, ali u ovu reviziju nije uvršten bez posebne odluke.

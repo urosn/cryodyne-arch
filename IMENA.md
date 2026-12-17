@@ -1,7 +1,7 @@
 # Rečnik imena — CRYODYNE™
 
 Jedno mesto gde piše šta koje ime znači. Kad se ime promeni, menja se prvo ovde, pa u
-dosijeu, BOM-u, ISA dokumentu i kodu. Stanje: 12. decembar 2026.
+dosijeu, BOM-u, ISA dokumentu i kodu. Stanje: 17. decembar 2026.
 
 ## Kako se gradi ime čipa
 
@@ -42,6 +42,7 @@ Ime čipa, profil polja i verzija ISA su tri odvojene stvari i menjaju se iz raz
 | broj polja, odnosno nizova, uz isto polje | broj na kraju | K1-14rD-48 → K1-14rD-64 |
 | profil polja (P-009: npr. veći SRAM, drugačiji niz) | slovo revizije, i nov profil (T2) | rD → rE |
 | raspored čipa (npr. domaćin na čipu iz P-008, drugačiji memorijski interfejs) | slovo revizije | rD → rE |
+| nov hardver u polju za imenovana proširenja (`Xcry_Z*`, P-009 P5, P-014), uz iste parametre profila | slovo revizije; profil polja ostaje (T1) | rD → rE |
 | nova arhitektura od osnove | porodica | K1 → K2 |
 | verzija ISA (Xcry 0.4, 1.0, 1.1 …) | **ništa**: verzija se čita iz `xcry_isa`, ne iz imena čipa | — |
 
@@ -50,6 +51,24 @@ a verzija ISA (`xcry_isa`) kaže koje instrukcije postoje (P-009, `isa/XCRY_VERZ
 
 Primena sada: ako proizvodni čip pređe na 14 nm bez promene polja i rasporeda, ime je **K1-14rD-48**
 (dopuna uz Q-008). Ako se uz 14 nm usvoji i P-008 ili nov profil polja, ime je **K1-14rE-xx**.
+
+### K1-14rE-96: ime novog čipa (potvrdio Uroš 17. dec 2026)
+
+Novi čip na 14 nm sa 96 nizova (48 polja × 2 niza) zove se **K1-14rE-96**, kratko **E-96**. Uroš je naziv potvrdio
+17. decembra 2026; veličina čipa (stavka 11 u `isa/TASKS.md`) time nije zatvorena.
+
+Zašto revizija E, a ne K1-14rD-96. Sam prelaz na 14 nm i 48 polja sa istim poljem dao bi K1-14rD-96 (prvi i drugi
+red tabele gore). Revizija se menja jer se menja silicijum polja: u polje ulaze dva imenovana proširenja koja traže
+nov hardver, `Xcry_Zsparse` (histogram i zbijanje traka u VPU) i `Xcry_Zdgate` / `Xcry_Zdelta` (kapije po kanalu u STU)
+(`isa/xcry.yaml`, odeljak `revisions`; `isa/CHANGES_v0.4.3.md`). Kartica sa rev D ih nema i na njihove kodove javlja
+ILLEGAL (P6), pa je to drugi fizički čip i mora imati drugo slovo. Uz to se menja i raspored čipa: 48 polja umesto 24
+(u xcrysim-u mreža 8 × 6).
+
+Šta ostaje isto: profil polja **T1** (2 niza 64 × 64, 2,5 MB SRAM-a po polju, isti registri). Telo jezgra prevedeno za
+T1 radi i na E-96; drajver proširenja otkriva preko bitova u `xcry_isa` (P7), a ne iz imena.
+
+Šta još nije provereno (procena, ne odluka): LPDDR5X PHY za 14 nm (Q-001, Q-008) i cena maski na 14 nm. Ako P-008 (domaćin
+na čipu) ili nov profil polja (T2) uđu u isti čip, slovo ostaje E; menja se samo profil, odnosno opis rasporeda.
 
 ## Čipovi, revizije i proizvodi
 
@@ -60,8 +79,10 @@ Primena sada: ako proizvodni čip pređe na 14 nm bez promene polja i rasporeda,
 | K1-16 | K1 u procesu 16/12 nm | ranija varijanta (P-002) |
 | K1-22 | K1 u procesu 22 nm | tekuća varijanta (P-006) |
 | K1-14 | K1 u procesu 14 nm | verovatan proizvodni čvor (dopuna uz Q-008), nije odluka |
-| rev B, rev C, rev D | revizije arhitekture K1 | rev D je ciljna (24 polja, 6 × 4) |
+| rev B, rev C, rev D, rev E | revizije arhitekture K1 | rev D: 24 polja, 6 × 4, bez proširenja; rev E: 14 nm, polje T1 sa proširenjima Zsparse i Zdelta |
 | **K1-22rD-48** | puno ime tekućeg čipa | 22 nm, rev D, 48 nizova 64 × 64 |
+| **K1-14rE-96** | ime novog čipa (potvrđeno 17. dec 2026) | 14 nm, rev E, 96 nizova 64 × 64 (48 polja), profil T1, proširenja Zsparse, Zdgate, Zdelta |
+| E-96 | kratko ime čipa K1-14rE-96 | |
 | D-48 | kratko ime istog čipa | koristi se u dosijeu i u tekstu gde je kraće |
 | Duo | PCIe kartica sa 2 čipa K1-22rD-48 | 128 GB LPDDR5X, oko 465 W |
 | Quad | uređaj sa 4 čipa i ARM domaćinom | 256 GB, oko 0,9 kW |

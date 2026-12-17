@@ -1,8 +1,8 @@
-# Xcry 0.4.2 — referenca instrukcija
+# Xcry 0.4.3 — referenca instrukcija
 
 Generisano iz `isa/xcry.yaml` (2026-12-17). Ne menjati rucno.
 
-Ukupno: **59 instrukcija** (15 asinhronih, 44 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
+Ukupno: **63 instrukcija** (16 asinhronih, 47 sinhronih). Sistolicki nalozi postoje u dva primerka, MX0.* i MX1.*, po jedan za svaki niz u polju.
 
 ## Formati
 
@@ -37,8 +37,8 @@ Ukupno: **59 instrukcija** (15 asinhronih, 44 sinhronih). Sistolicki nalozi post
 | Instrukcija | Format | Kod | Operandi | Vrsta | Semantika |
 | --- | --- | --- | --- | --- | --- |
 | `DMA.2D` | A | 0 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); for r,c: dst[r][c] = cvt(src[r][c]); V(s)   # oblik iz dst; src i dst istog oblika; task 62: V(s) comes when the destination has acknowledged every byte (acknowledgement mesh), so the data is visible to any reader when sem s is raised; this is a few cycles after the last byte is sent (the simulator signals at the last byte); the same holds for GATHER, SCATTER, NOC.SEND and NOC.MCAST` |
-| `DMA.GATHER` | A | 1 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs1+1] (U32); for i<n: blok(td_src.base + tab[i]) -> dst redovi [i*R .. i*R+R); V(s)   # R = td_src.rows` |
-| `DMA.SCATTER` | A | 2 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + tab[i]); V(s)   # R = td_dst.rows` |
+| `DMA.GATHER` | A | 1 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs1+1] (U32); for i<n: blok(td_src.base + off_i) -> dst redovi [i*R .. i*R+R); V(s)   # R = td_src.rows; off_i = tab[i] (byte offset), or 0.4.3 (Xcry_Zsparse) with tab.layout bit1 = 1: off_i = tab[i] * td_src.stride (row index, as written by VCMPRS); without Xcry_Zsparse tab.layout bit1 = 1 traps ILLEGAL` |
+| `DMA.SCATTER` | A | 2 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + off_i); V(s)   # R = td_dst.rows; off_i as in DMA.GATHER (0.4.3: tab.layout bit1 = row indices, Xcry_Zsparse)` |
 | `DMA.NET` | A | 3 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `0.3.9 (D-018, K1LINK.md): P(w); copy src (local) -> td_dst.base in tile xcry_netdst[20:16] of node xcry_netdst[15:0] over K1-link; same dt and layout on both sides; sem s += 1 on the destination tile after the last byte is written; the order completes when the last frame is acknowledged` |
 
 ## Sistolicki niz (MX0 / MX1) (custom-0, funct3 = 2 / 3)
@@ -93,6 +93,8 @@ Ukupno: **59 instrukcija** (15 asinhronih, 44 sinhronih). Sistolicki nalozi post
 | `VSETVL` | R | 6 | x(rd), x(rs1) | sinhrona | `vl = min(x[rs1], 64); x[rd] = vl   # 0.3` |
 | `VREDARGMAX` | R | 7 | x(rd), v(rs1) | sinhrona | `x[rd] = first i < vl with v[rs1][i] = max   # 0.3` |
 | `VTOPK` | R | 8 | v(rd), v(rs1), x(rs2) | sinhrona | `merge (v[rs1][i], x[rs2]+i), i < vl, into the sorted top-16 list (values v[rd], indices v[rd+1] as exact FP32 integers); 4 cycles   # 0.3` |
+| `VHIST` | R | 10 | v(rd), v(rs1), f(rs2) | sinhrona, Xcry_Zsparse | `for i < vl: x = v[rs1][i]; if x is not NaN: b = clamp(floor((x - f[rs2]) * f[rs2+1]), 0, 63); v[rd][b] += 1.0   # 0.4.3: 64 bins, counts accumulate (clear v[rd] first), exact FP32 integers below 2^24; -inf -> bin 0, +inf -> bin 63; rs2 <= 30; the product (x - f[rs2]) * f[rs2+1] is rounded to FP32 before floor` |
+| `VCMPRS` | R | 11 | x(rd), td(rs1), x(rs2) | sinhrona, Xcry_Zsparse | `for i < vl, in order: if v[0][i] != 0: elem(td[rs1], x[rd]) = x[rs2] + i (U32); x[rd] += 1   # 0.4.3: stream compaction of the lane indices where the mask v0 is set (top-k after a threshold, MoE token lists, top-p); td[rs1] is U32 in local SRAM; an index past rows x cols traps RANGE and writes nothing` |
 
 ## Jedinica stanja (STU) (custom-2, funct3 = 0)
 
@@ -104,6 +106,14 @@ Ukupno: **59 instrukcija** (15 asinhronih, 44 sinhronih). Sistolicki nalozi post
 | `STU.RANK1` | R | 3 | f(rd), td_a(rs1), td_b(rs2) | sinhrona | `S = S + f[rd] * a b^T   (a: dv, b: dk)` |
 | `STU.DELTA` | R | 4 | f(rd), td_k(rs1), td_v(rs2) | sinhrona | `u = S k; S = S + f[rd] * (v - u) k^T   # posle STU.SCALE(alpha) daje korak Gated DeltaNet` |
 | `STU.QRY` | R | 5 | td_o(rd), td_q(rs1) | sinhrona | `o = S q -> td[rd]` |
+| `STU.DSCALE` | R | 6 | td_a(rs1) | sinhrona, Xcry_Zdgate | `S = S Diag(a), a = td[rs1] (dk values, FP32 compute): column j of S times a[j]   # 0.4.3 (rev E): channel-wise decay of the state (Kimi Delta Attention, GLA, Mamba-2 per channel); any finite a, negative allowed; rd and rs2 must be 0 (reserved), else ILLEGAL` |
+
+## Jedinica stanja: asinhroni koraci (STU.GDN) (custom-2, funct3 = 3)
+
+| Instrukcija | Format | Kod | Operandi | Vrsta | Semantika |
+| --- | --- | --- | --- | --- | --- |
+| `STU.GDN` | A | 0 | td_n(rs1), td_g(rs2) | asinhrona (STU) | `P(w); S=td[n], K=td[n+1], V=td[n+2], Q=td[n+3], O=td[n+4], g=td[rs2] (T x 2 FP32: alpha, beta); for t < T: S = a_t S; u = S k_t; S += b_t (v_t - u) k_t^T; o_t = S q_t; one pass over the rows of S, S read and written once; V(s)   # 0.3, asynchronous; task 64: S in FP16 keeps subnormals (values below 6.1e-5 round to nearest even as IEEE FP16, no flush to zero)` |
+| `STU.GDN.V` | A | 1 | td_n(rs1), td_g(rs2) | asinhrona (STU), Xcry_Zdelta | `P(w); S, K, V, Q, O as STU.GDN; g = td[rs2] (T x (2 dk + dv), any FP type, computed in FP32): row t = [a_t (dk), b_t (dk), c_t (dv)]; for t < T: S = S Diag(a_t); u = S (b_t * k_t); S += (c_t * v_t - u) k_t^T; o_t = S q_t; V(s)   # 0.4.3 (rev E): gates per channel, no clamping (a, b, c may be negative or above 1); a_t = a 1, b_t = c_t = b 1 gives STU.GDN (same math; FP32 rounding order differs, bit-exact when b = 1); td_g.cols != 2 dk + dv traps SHAPE` |
 
 ## Sinhronizacija (custom-2, funct3 = 1)
 
@@ -151,13 +161,13 @@ Ukupno: **59 instrukcija** (15 asinhronih, 44 sinhronih). Sistolicki nalozi post
 
 ## Verzija i profil polja (P-009)
 
-`xcry_isa` = 0x00000004 (glavna.sporedna = 0.4); nedodeljene reci u custom-0..3 izazivaju ILLEGAL. Politika: `isa/XCRY_VERZIJE.md`.
+`xcry_isa` (rev D: 0x00000004, rev E: 0x00070004; glavna.sporedna = 0.4); nedodeljene reci u custom-0..3 izazivaju ILLEGAL, kao i instrukcija prosirenja koje revizija nema. Politika: `isa/XCRY_VERZIJE.md`.
 
 ### Profil T1 (`xcry_tprof` = 1)
 
 | Parametar | Vrednost |
 | --- | --- |
-| chips | K1-22rD (D-48, D-64) |
+| chips | K1-22rD (D-48, D-64), K1-14rE-96 (E-96; rev E adds the extensions of section revisions) |
 | core | RV32IMF |
 | mx_arrays | 2 |
 | mx_rows | 64 |
@@ -180,7 +190,16 @@ Ukupno: **59 instrukcija** (15 asinhronih, 44 sinhronih). Sistolicki nalozi post
 
 ### Opciona prosirenja
 
-Nema (do Xcry 1.0).
+- `Xcry_Zsparse`: bit 0 u xcry_isa[31:16] — VHIST, VCMPRS; DMA.GATHER / DMA.SCATTER table of row indices (layout bit1)
+- `Xcry_Zdgate`: bit 1 u xcry_isa[31:16] — STU.DSCALE: channel-wise decay of the STU state (P-014 hook name, Q-028)
+- `Xcry_Zdelta`: bit 2 u xcry_isa[31:16] (trazi Xcry_Zdgate) — STU.GDN.V: fused delta step with per-channel gates, level 1 (level 2, STU.ROT and STU.GDN.R, is reserved for the 2nd generation)
+
+### Revizije cipa
+
+| Revizija | Cipovi | Profil polja | Prosirenja | xcry_isa |
+| --- | --- | --- | --- | --- |
+| D | K1-22rD-48, K1-22rD-64 | T1 | nema | 0x00000004 |
+| E | K1-14rE-96 | T1 | Xcry_Zsparse, Xcry_Zdgate, Xcry_Zdelta | 0x00070004 |
 
 ## Vremenski model simulatora (procena)
 
@@ -207,6 +226,7 @@ Nema (do Xcry 1.0).
 | noc_hop_latency | 4 |
 | dma_setup_cycles | 8 |
 | vpu_cycles | 1 |
+| vpu_hist_cycles | 2 |
 | vpu_transcendental_cycles | 4 |
 | stu_elems_per_cycle | 64 |
 | stu_macs_per_cycle | 128 |
