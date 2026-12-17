@@ -7,7 +7,7 @@ from xcrysim import isa_def  # noqa: E402
 
 GROUPS = [("custom-0", 0, "Deskriptori tenzora"), ("custom-0", 1, "DMA"), ("custom-0", 2, "Sistolicki niz (MX0 / MX1)"),
           ("custom-1", 0, "Vektorska jedinica: aritmetika i funkcije"), ("custom-1", 1, "Vektorska jedinica: memorija i redukcije"),
-          ("custom-2", 0, "Jedinica stanja (STU)"), ("custom-2", 1, "Sinhronizacija"), ("custom-2", 2, "Mreza na cipu (NoC)")]
+          ("custom-2", 0, "Jedinica stanja (STU)"), ("custom-2", 3, "Jedinica stanja: asinhroni koraci (STU.GDN)"), ("custom-2", 1, "Sinhronizacija"), ("custom-2", 2, "Mreza na cipu (NoC)")]
 
 
 def main():
@@ -32,21 +32,31 @@ def main():
         for i in rows:
             code = i.get("op", i.get("funct7", i.get("sub")))
             kind = "sinhrona" if i.get("sync") else f"asinhrona ({i.get('unit')})"
+            if i.get("ext"):                       # 0.4.3: postoji samo na reviziji sa tim prosirenjem
+                kind += f", {i['ext']}"
             name = i["name"].replace("MX.", "MXn.")
             pseudo = i["pseudo"].replace("|", "\\|")
             out.append(f"| `{name}` | {i['format']} | {code} | {i.get('operands', '')} | {kind} | `{pseudo}` |")
     out += ["", "## Kontrolni registri (CSR)", "", "| CSR | Adresa | Opis |", "| --- | --- | --- |"]
     for k, c in sorted(y["csr"].items(), key=lambda kv: kv[1]["addr"]):
         out.append(f"| `{k}` | 0x{c['addr']:03X} | {c['desc']} |")
+    revs = y.get("revisions") or {}
+    vals = ", ".join(f"rev {r}: 0x{isa_def.isa_csr_value(y, r):08X}" for r in revs)
     out += ["", "## Verzija i profil polja (P-009)", "",
-            f"`xcry_isa` = 0x{isa_def.isa_csr_value(y):08X} (glavna.sporedna = {y['version'].rsplit('.', 1)[0]}); "
-            "nedodeljene reci u custom-0..3 izazivaju ILLEGAL. Politika: `isa/XCRY_VERZIJE.md`.", ""]
+            f"`xcry_isa` ({vals}; glavna.sporedna = {y['version'].rsplit('.', 1)[0]}); "
+            "nedodeljene reci u custom-0..3 izazivaju ILLEGAL, kao i instrukcija prosirenja koje revizija nema. "
+            "Politika: `isa/XCRY_VERZIJE.md`.", ""]
     for name, tp in y["tile_profile"].items():
         out += [f"### Profil {name} (`xcry_tprof` = {tp['id']})", "", "| Parametar | Vrednost |", "| --- | --- |"]
         out += [f"| {k} | {v} |" for k, v in tp.items() if k != "id"]
     ext = y.get("extensions") or {}
     out += ["", "### Opciona prosirenja", ""]
-    out += [f"- `{n}`: bit {e['bit']} u xcry_isa[31:16]" for n, e in ext.items()] or ["Nema (do Xcry 1.0)."]
+    out += [f"- `{n}`: bit {e['bit']} u xcry_isa[31:16]" + (f" (trazi {', '.join(e['requires'])})" if e.get("requires") else "")
+            + (f" — {e['desc']}" if e.get("desc") else "") for n, e in ext.items()] or ["Nema (do Xcry 1.0)."]
+    if revs:
+        out += ["", "### Revizije cipa", "", "| Revizija | Cipovi | Profil polja | Prosirenja | xcry_isa |", "| --- | --- | --- | --- | --- |"]
+        out += [f"| {r} | {rv['chips']} | {rv['tile_profile']} | {', '.join(rv.get('extensions') or []) or 'nema'} | "
+                f"0x{isa_def.isa_csr_value(y, r):08X} |" for r, rv in revs.items()]
     out += ["", "## Vremenski model simulatora (procena)", "", "| Parametar | Vrednost |", "| --- | --- |"]
     for k, v in y["timing"].items():
         out.append(f"| {k} | {v} |")

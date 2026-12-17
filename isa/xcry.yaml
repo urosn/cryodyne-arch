@@ -1,7 +1,7 @@
-# Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48)
+# Xcry — prosirenje RISC-V za CRYODYNE K1-22rD-48 (cip D-48) i K1-14rE-96 (cip E-96, 0.4.3: odeljak revisions)
 # Jedini izvor istine za ISA: iz ovog fajla se generisu asembler/dekoder simulatora
 # (isa/xcrysim) i referenca XCRY_REFERENCA.md. Ne menjati tabele rucno na drugim mestima.
-version: "0.4.2"
+version: "0.4.3"
 date: "2026-12-17"
 
 opcodes:            # RISC-V prostori za nestandardna prosirenja
@@ -40,7 +40,7 @@ td_fields:   # polja deskriptora za TD.SET (arg = broj polja)
   3: {name: cols, bits: 16}
   4: {name: stride, bits: 24, desc: "korak izmedju redova u bajtovima"}
   5: {name: dt, bits: 4}
-  6: {name: layout, bits: 4, desc: "bit0 = T (element (r,c) je na base + c*stride + r*vel)"}
+  6: {name: layout, bits: 4, desc: "bit0 = T (element (r,c) je na base + c*stride + r*vel); bit1 = 0.4.3 (Xcry_Zsparse): only in the table descriptor of DMA.GATHER / DMA.SCATTER, entries are row indices instead of byte offsets; bits 2-3 reserved"}
   7: {name: scaleoff, bits: 24, desc: "0.3: signed byte offset of the block-scale table from base (MXFP4/NVFP4); was 16 bits"}
 
 instructions:
@@ -55,9 +55,9 @@ instructions:
   - {name: DMA.2D, opcode: custom-0, funct3: 1, format: A, op: 0, operands: "td_dst(rs2), td_src(rs1)", unit: DMA,
      pseudo: "P(w); for r,c: dst[r][c] = cvt(src[r][c]); V(s)   # oblik iz dst; src i dst istog oblika; task 62: V(s) comes when the destination has acknowledged every byte (acknowledgement mesh), so the data is visible to any reader when sem s is raised; this is a few cycles after the last byte is sent (the simulator signals at the last byte); the same holds for GATHER, SCATTER, NOC.SEND and NOC.MCAST"}
   - {name: DMA.GATHER, opcode: custom-0, funct3: 1, format: A, op: 1, operands: "td_dst(rs2), td_src(rs1)", unit: DMA,
-     pseudo: "P(w); tab = td[rs1+1] (U32); for i<n: blok(td_src.base + tab[i]) -> dst redovi [i*R .. i*R+R); V(s)   # R = td_src.rows"}
+     pseudo: "P(w); tab = td[rs1+1] (U32); for i<n: blok(td_src.base + off_i) -> dst redovi [i*R .. i*R+R); V(s)   # R = td_src.rows; off_i = tab[i] (byte offset), or 0.4.3 (Xcry_Zsparse) with tab.layout bit1 = 1: off_i = tab[i] * td_src.stride (row index, as written by VCMPRS); without Xcry_Zsparse tab.layout bit1 = 1 traps ILLEGAL"}
   - {name: DMA.SCATTER, opcode: custom-0, funct3: 1, format: A, op: 2, operands: "td_dst(rs2), td_src(rs1)", unit: DMA,
-     pseudo: "P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + tab[i]); V(s)   # R = td_dst.rows"}
+     pseudo: "P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + off_i); V(s)   # R = td_dst.rows; off_i as in DMA.GATHER (0.4.3: tab.layout bit1 = row indices, Xcry_Zsparse)"}
 
   - {name: DMA.NET, opcode: custom-0, funct3: 1, format: A, op: 3, operands: "td_dst(rs2), td_src(rs1)", unit: DMA,
      pseudo: "0.3.9 (D-018, K1LINK.md): P(w); copy src (local) -> td_dst.base in tile xcry_netdst[20:16] of node xcry_netdst[15:0] over K1-link; same dt and layout on both sides; sem s += 1 on the destination tile after the last byte is written; the order completes when the last frame is acknowledged"}
@@ -113,6 +113,11 @@ instructions:
   - {name: VSETVL, opcode: custom-1, funct3: 1, format: R, funct7: 6, operands: "x(rd), x(rs1)", sync: true, pseudo: "vl = min(x[rs1], 64); x[rd] = vl   # 0.3"}
   - {name: VREDARGMAX, opcode: custom-1, funct3: 1, format: R, funct7: 7, operands: "x(rd), v(rs1)", sync: true, pseudo: "x[rd] = first i < vl with v[rs1][i] = max   # 0.3"}
   - {name: VTOPK, opcode: custom-1, funct3: 1, format: R, funct7: 8, operands: "v(rd), v(rs1), x(rs2)", sync: true, pseudo: "merge (v[rs1][i], x[rs2]+i), i < vl, into the sorted top-16 list (values v[rd], indices v[rd+1] as exact FP32 integers); 4 cycles   # 0.3"}
+  # 0.4.3 (rev E, Xcry_Zsparse): threshold top-k for sparse attention and MoE routing, row-index gather (CHANGES_v0.4.3.md)
+  - {name: VHIST, opcode: custom-1, funct3: 1, format: R, funct7: 10, operands: "v(rd), v(rs1), f(rs2)", sync: true, ext: Xcry_Zsparse,
+     pseudo: "for i < vl: x = v[rs1][i]; if x is not NaN: b = clamp(floor((x - f[rs2]) * f[rs2+1]), 0, 63); v[rd][b] += 1.0   # 0.4.3: 64 bins, counts accumulate (clear v[rd] first), exact FP32 integers below 2^24; -inf -> bin 0, +inf -> bin 63; rs2 <= 30; the product (x - f[rs2]) * f[rs2+1] is rounded to FP32 before floor"}
+  - {name: VCMPRS, opcode: custom-1, funct3: 1, format: R, funct7: 11, operands: "x(rd), td(rs1), x(rs2)", sync: true, ext: Xcry_Zsparse,
+     pseudo: "for i < vl, in order: if v[0][i] != 0: elem(td[rs1], x[rd]) = x[rs2] + i (U32); x[rd] += 1   # 0.4.3: stream compaction of the lane indices where the mask v0 is set (top-k after a threshold, MoE token lists, top-p); td[rs1] is U32 in local SRAM; an index past rows x cols traps RANGE and writes nothing"}
 
   # ---------------- custom-2: STU, sinhronizacija, NoC ----------------
   - {name: STU.LD, opcode: custom-2, funct3: 0, format: R, funct7: 0, operands: "td(rs1)", sync: true,
@@ -124,9 +129,13 @@ instructions:
   - {name: STU.DELTA, opcode: custom-2, funct3: 0, format: R, funct7: 4, operands: "f(rd), td_k(rs1), td_v(rs2)", sync: true,
      pseudo: "u = S k; S = S + f[rd] * (v - u) k^T   # posle STU.SCALE(alpha) daje korak Gated DeltaNet"}
   - {name: STU.QRY, opcode: custom-2, funct3: 0, format: R, funct7: 5, operands: "td_o(rd), td_q(rs1)", sync: true, pseudo: "o = S q -> td[rd]"}
+  - {name: STU.DSCALE, opcode: custom-2, funct3: 0, format: R, funct7: 6, operands: "td_a(rs1)", sync: true, ext: Xcry_Zdgate,
+     pseudo: "S = S Diag(a), a = td[rs1] (dk values, FP32 compute): column j of S times a[j]   # 0.4.3 (rev E): channel-wise decay of the state (Kimi Delta Attention, GLA, Mamba-2 per channel); any finite a, negative allowed; rd and rs2 must be 0 (reserved), else ILLEGAL"}
 
   - {name: STU.GDN, opcode: custom-2, funct3: 3, format: A, op: 0, operands: "td_n(rs1), td_g(rs2)", unit: STU,
      pseudo: "P(w); S=td[n], K=td[n+1], V=td[n+2], Q=td[n+3], O=td[n+4], g=td[rs2] (T x 2 FP32: alpha, beta); for t < T: S = a_t S; u = S k_t; S += b_t (v_t - u) k_t^T; o_t = S q_t; one pass over the rows of S, S read and written once; V(s)   # 0.3, asynchronous; task 64: S in FP16 keeps subnormals (values below 6.1e-5 round to nearest even as IEEE FP16, no flush to zero)"}
+  - {name: STU.GDN.V, opcode: custom-2, funct3: 3, format: A, op: 1, operands: "td_n(rs1), td_g(rs2)", unit: STU, ext: Xcry_Zdelta,
+     pseudo: "P(w); S, K, V, Q, O as STU.GDN; g = td[rs2] (T x (2 dk + dv), any FP type, computed in FP32): row t = [a_t (dk), b_t (dk), c_t (dv)]; for t < T: S = S Diag(a_t); u = S (b_t * k_t); S += (c_t * v_t - u) k_t^T; o_t = S q_t; V(s)   # 0.4.3 (rev E): gates per channel, no clamping (a, b, c may be negative or above 1); a_t = a 1, b_t = c_t = b 1 gives STU.GDN (same math; FP32 rounding order differs, bit-exact when b = 1); td_g.cols != 2 dk + dv traps SHAPE"}
   - {name: SEM.WAIT, opcode: custom-2, funct3: 1, format: I, sub: 0, operands: "sem(arg)", sync: true,
      pseudo: "P(sem): jezgro ceka dok sem > 0, pa sem -= 1"}
   - {name: SEM.SIGNAL, opcode: custom-2, funct3: 1, format: I, sub: 1, operands: "sem(arg)", sync: true, pseudo: "V(sem): sem += 1 (lokalno)"}
@@ -171,7 +180,7 @@ csr:
 tile_profile:
   T1:
     id: 1
-    chips: "K1-22rD (D-48, D-64)"
+    chips: "K1-22rD (D-48, D-64), K1-14rE-96 (E-96; rev E adds the extensions of section revisions)"
     core: RV32IMF
     mx_arrays: 2                 # MX0, MX1
     mx_rows: 64
@@ -192,8 +201,22 @@ tile_profile:
     semaphores: 32               # sem0 nulti; polje w doseze sem0-15
     semaphores_w: 16
 
-# 0.4 (P-009, P5): imenovana opciona prosirenja; bit u xcry_isa[31:16]. Prazno do Xcry 1.0.
-extensions: {}
+# 0.4 (P-009, P5): imenovana opciona prosirenja; bit u xcry_isa[31:16].
+# 0.4.3: prva tri prosirenja dobila bitove (rev E, K1-14rE-96). Ovo je registar imena i bitova; koje prosirenje
+# cip zaista ima kaze odeljak revisions, a xcry_isa cipa nosi samo bitove njegove revizije.
+# Instrukcija sa poljem ext postoji samo na cipu cija revizija ima to prosirenje; inace je ILLEGAL (P6).
+extensions:
+  Xcry_Zsparse: {bit: 0, desc: "VHIST, VCMPRS; DMA.GATHER / DMA.SCATTER table of row indices (layout bit1)"}
+  Xcry_Zdgate: {bit: 1, desc: "STU.DSCALE: channel-wise decay of the STU state (P-014 hook name, Q-028)"}
+  Xcry_Zdelta: {bit: 2, requires: [Xcry_Zdgate], desc: "STU.GDN.V: fused delta step with per-channel gates, level 1 (level 2, STU.ROT and STU.GDN.R, is reserved for the 2nd generation)"}
+# Rezervisana imena bez bitova (kandidati, ne smeju se koristiti dok ne dobiju bit): Xcry_Zlexi, Xcry_Zkvrot (P-012),
+# Xcry_Zmask (P-014, mask = 3), Xcry_Zmx6 (P-014), Xcry_Zlnstat (P-017), Xcry_Zlook (DMA.GATHER iz memorije domacina).
+# Xcry_Zsnap nije hardversko prosirenje: snimak stanja je konvencija izvrsnog okruzenja (STU.ST + DMA.2D), XCRY_VERZIJE.md.
+
+# 0.4.3: revizije cipa i prosirenja koja imaju; xcrysim: Chip(rev="D") je podrazumevana (bez prosirenja)
+revisions:
+  D: {chips: "K1-22rD-48, K1-22rD-64", tile_profile: T1, extensions: []}
+  E: {chips: "K1-14rE-96", tile_profile: T1, extensions: [Xcry_Zsparse, Xcry_Zdgate, Xcry_Zdelta]}
 
 # Vremenski model simulatora (procena, ne izmereno; menja se kad stignu podaci iz RTL-a i PDK-a)
 timing:
@@ -218,6 +241,7 @@ timing:
   noc_hop_latency: 4
   dma_setup_cycles: 8
   vpu_cycles: 1
+  vpu_hist_cycles: 2            # 0.4.3 (Xcry_Zsparse): VHIST, estimate (64 lane bin compute + 64-way count update)
   vpu_transcendental_cycles: 4   # task 60: product VPU = issue 1 op per cycle, simple ops 1-cycle result, exp / rsqrt / rcp / SiLU / GELU a 4-stage pipeline; VLD / VST of 64 FP32 in 2 cycles (vpu_sram_bytes_per_cycle); register file 2 read + 1 write port per lane, a load and an op result in the same cycle take a second write port (RTL prototype: 2 cycles per op, 4-5 per VLD / VST, task 60)
   stu_elems_per_cycle: 64     # v0.2 synchronous STU instructions
   stu_macs_per_cycle: 128      # 0.3.1 STU.GDN width W = 128 MAC lanes per tile (decided 2026-12-11)

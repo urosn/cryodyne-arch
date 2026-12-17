@@ -26,7 +26,7 @@ CHIP_TILE_STRIDE = 0x2000_0000
 CHIP_DRAM_BASE = 0x90_0000_0000      # 0.3: LPDDR5X of chip c at CHIP_DRAM_BASE + c * 64 GB
 CHIP_DRAM_STRIDE = 0x10_0000_0000
 T = YAML["timing"]
-ISA_CSR = isa_def.isa_csr_value(YAML)     # 0.4 (P-009): xcry_isa
+ISA_CSR = isa_def.isa_csr_value(YAML, "D")     # 0.4 (P-009): xcry_isa of rev D (0.4.3: Chip(rev=...) has its own)
 TPROF_CSR = isa_def.tprof_value(YAML)     # 0.4 (P-009): xcry_tprof (T1)
 TRAPS = {"ILLEGAL": 0x01, "RANGE": 0x02, "PROT": 0x03, "ALIGN": 0x04, "SHAPE": 0x05, "ECC_UE": 0x06,
          "SEM_OVF": 0x07, "WDOG": 0x08, "NOC_ERR": 0x09, "LINK_ERR": 0x0A,   # spec section 8
@@ -307,12 +307,17 @@ class Tile:
 # ------------------------------------------------------------ cip
 class Chip:
     def __init__(self, programs, dram_bytes=32 << 20, ntiles=None, trace=False, timing=None, mesh_cols=None,
-                 chips=1, traps=False):
+                 chips=1, traps=False, rev="D"):
         """programs: lista (instrukcije, labele) po polju; None = polje ne radi.
         timing: zamene za YAML timing (npr. dict(mx_pipelined=False) daje vremenski model 0.2).
         0.3.2: chips > 1 = several chips joined by chip links (programs are listed chip after chip);
-        traps=True = exceptions of section 8 stop the tile (record in tile.trap) instead of SimError."""
+        traps=True = exceptions of section 8 stop the tile (record in tile.trap) instead of SimError.
+        0.4.3: rev = chip revision from xcry.yaml revisions ("D" = K1-22rD, no extensions; "E" = K1-14rE-96 with
+        Xcry_Zsparse, Xcry_Zdgate, Xcry_Zdelta); an instruction of an extension the revision lacks traps ILLEGAL."""
         self.T = dict(T, **(timing or {}))
+        self.rev = rev
+        self.exts = isa_def.revision_extensions(YAML, rev)
+        self.isa_csr = isa_def.isa_csr_value(YAML, rev)
         n = ntiles or len(programs)
         tpc = n // chips
         self.mesh_cols = mesh_cols or (self.T["mesh_cols"] if tpc <= 24 else 8)
@@ -631,7 +636,7 @@ class Chip:
             return self._net_time(tl, node, nbytes)
         if n == "DMA.GATHER":
             src, tab, dst = S["rs1"], S["rs1+1"], S["rs2"]
-            offs = mem.read(tab, i).astype(np.uint64).reshape(-1)
+            offs = self._table_offsets(tab, src, i)
             o.reads = mem.regions(tab, i)
             blocks = []
             for k, off in enumerate(offs):
@@ -645,7 +650,7 @@ class Chip:
             return self._dma_time(tl, o, int(data.size * fp.elem_bytes(src.dt)))
         if n == "DMA.SCATTER":
             src, dst, tab = S["rs1"], S["rs2"], S["rs2+1"]
-            offs = mem.read(tab, i).astype(np.uint64).reshape(-1)
+            offs = self._table_offsets(tab, dst, i)
             o.reads = mem.regions(tab, i) + mem.regions(src, i)
             data = mem.read(src, i)
             R = dst.rows
@@ -657,8 +662,8 @@ class Chip:
                 outs.append((b, data[k * R:(k + 1) * R])); o.writes += mem.regions(b, i)
             o.apply = lambda: [mem.write(b, i, a) for b, a in outs]
             return self._dma_time(tl, o, int(data.size * fp.elem_bytes(dst.dt)))
-        if n == "STU.GDN":
-            return self._stu_gdn(tl, o)
+        if n in ("STU.GDN", "STU.GDN.V"):
+            return self._stu_gdn(tl, o, vec=n == "STU.GDN.V")
         # ---- sistolicki niz
         arr = int(o.unit[2])
         mx = tl.mx[arr]
@@ -804,6 +809,16 @@ class Chip:
             st["mx_busy"][arr] += 0 if self.T["mx_pipelined"] else d.rows * per
             return max(1, d.rows * per) + (self.T["mx_drain_latency"] if (self.T["mx_pipelined"] and rowop) else 0)
         raise SimError(f"nepodrzan nalog {n}")
+
+    def _table_offsets(self, tab, blk, i):
+        """DMA.GATHER / DMA.SCATTER table: U32 byte offsets, or 0.4.3 (Xcry_Zsparse) row indices when
+        tab.layout bit1 is set (offset = index x stride of the block descriptor)."""
+        offs = self.mem.read(tab, i).astype(np.uint64).reshape(-1)
+        if tab.layout & 2:
+            if "Xcry_Zsparse" not in self.exts:
+                raise Trap("ILLEGAL", f"table layout bit1 (row indices) needs Xcry_Zsparse, rev {self.rev} lacks it")
+            offs = offs * np.uint64(blk.stride)
+        return offs
 
     def _tile_of(self, d, tile):
         key, _, _ = self.mem.resolve(d.base, tile)
@@ -1021,6 +1036,8 @@ class Chip:
         if ins.xcry:
             f = a["_f"]
             d = ins.idef
+            if d.ext and d.ext not in self.exts:          # 0.4.3 (P-009, P6): extension missing in this revision
+                raise Trap("ILLEGAL", f"{d.name} needs {d.ext}, which rev {self.rev} does not have")
             if not d.sync:
                 unit = d.unit if d.unit in ("DMA", "STU") else f"MX{d.array}"
                 qkey = unit
@@ -1039,9 +1056,9 @@ class Chip:
                     o.acc_rows = o.snap["rs1"].rows       # 0.3.1: rows of the accumulator tile it touches
                 if op in ("DMA.GATHER",):
                     o.snap["rs1+1"] = tl.td[f["rs1"] + 1].copy()
-                if op == "STU.GDN":
+                if op in ("STU.GDN", "STU.GDN.V"):
                     if f["rs1"] > 3:
-                        raise SimError("STU.GDN: td_n mora biti td0..td3 (koristi td_n..td_n+4)")
+                        raise SimError(f"{op}: td_n mora biti td0..td3 (koristi td_n..td_n+4)")
                     o.snap["gdn"] = [tl.td[f["rs1"] + k].copy() for k in range(5)]
                 if op in ("DMA.SCATTER",):
                     o.snap["rs2+1"] = tl.td[f["rs2"] + 1].copy()
@@ -1167,7 +1184,7 @@ class Chip:
             v = {"xcry_tileid": tl.idx % self.tpc | (tl.idx // self.tpc) << 5 | (self.tpc & 0xFF) << 8,   # task 69: [15:8] NTILES as the spec and the RTL
                  "xcry_cyc": self.t, "xcry_hpm7": tl.stats["bank_conflict"],
                  "xcry_node": tl.idx // self.tpc,
-                 "xcry_isa": ISA_CSR, "xcry_tprof": TPROF_CSR}.get(a["csr"], tl.csr.get(a["csr"], 0))
+                 "xcry_isa": self.isa_csr, "xcry_tprof": TPROF_CSR}.get(a["csr"], tl.csr.get(a["csr"], 0))
             tl.setx(a["rd"], v)
         else:
             raise SimError(f"nepodrzana instrukcija {op}")
@@ -1361,6 +1378,42 @@ class Chip:
         if op == "VBCAST":
             V[f["rd"]] = np.float32(tl.f[f["rs1"]])
             return 1
+        if op == "VHIST":      # 0.4.3 (Xcry_Zsparse): 64-bin histogram, counts accumulate in v[rd]
+            if f["rs2"] > 30:
+                raise Trap("ILLEGAL", "VHIST uses f[rs2] and f[rs2+1]")
+            x = V[f["rs1"]][:tl.vl].astype(np.float32)
+            off, sc = np.float32(tl.f[f["rs2"]]), np.float32(tl.f[f["rs2"] + 1])
+            with np.errstate(all="ignore"):
+                t = ((x - off).astype(np.float32) * sc).astype(np.float32)
+            t = t[~np.isnan(t)]
+            b = np.clip(np.floor(t), 0, 63).astype(np.int64)
+            h = V[f["rd"]].astype(np.float32)
+            np.add.at(h, b, np.float32(1))
+            V[f["rd"]] = h
+            tl.stats["vpu"] += 1
+            return self.T.get("vpu_hist_cycles", 2)
+        if op == "VCMPRS":     # 0.4.3 (Xcry_Zsparse): indices of the lanes where v0 != 0 -> U32 table
+            d = tl.td[f["rs1"]]
+            if d.dt != fp.U32:
+                raise Trap("SHAPE", "VCMPRS writes a U32 table")
+            pos, base = tl.xr(f["rd"]), tl.xr(f["rs2"])
+            lanes = np.nonzero(V[0][:tl.vl] != 0)[0]
+            n = len(lanes)
+            if pos + n > d.rows * d.cols:
+                raise Trap("RANGE", f"VCMPRS: {n} indices from element {pos} do not fit {d.rows} x {d.cols}")
+            regs = []
+            for k in range(n):
+                key, buf, o2 = mem.resolve(mem.elem_addr(d, pos + k), i)
+                if key != ("sram", i):
+                    raise SimError("VCMPRS writes only to local SRAM")
+                regs.append((key, o2, o2 + 4))
+            self._core_access(tl, writes=regs, what=ins.text)
+            buf = mem.sram[i]
+            for k, (_, o2, _) in enumerate(regs):
+                buf[o2:o2 + 4] = int((base + int(lanes[k])) & 0xFFFFFFFF).to_bytes(4, "little")
+            tl.setx(f["rd"], pos + n)
+            tl.stats["vpu"] += 1
+            return 1 + math.ceil(n * 4 / self.T["vpu_sram_bytes_per_cycle"])
         # ---- jedinica stanja
         if op.startswith("STU."):
             return self._stu(tl, ins, f)
@@ -1394,6 +1447,14 @@ class Chip:
         if op == "STU.SCALE":
             tl.stu = (S * np.float32(tl.f[f["rs1"]])).astype(np.float32)
             return math.ceil(S.size / per)
+        if op == "STU.DSCALE":     # 0.4.3 (Xcry_Zdgate): S = S Diag(a), a per key channel (column of S)
+            if ins.word is not None and (ins.word >> 7 & 31 or ins.word >> 20 & 31):   # P-013 for new codes
+                raise Trap("ILLEGAL", "STU.DSCALE: rd and rs2 are reserved (0)")
+            a = self._vec(tl, f["rs1"], ins.text).astype(np.float32)
+            if a.size != S.shape[1]:
+                raise Trap("SHAPE", f"STU.DSCALE: a has {a.size} values, the state has {S.shape[1]} columns")
+            tl.stu = (S * a[None, :]).astype(np.float32)
+            return math.ceil(S.size / per)
         if op == "STU.RANK1":
             a = self._vec(tl, f["rs1"], ins.text)
             b = self._vec(tl, f["rs2"], ins.text)
@@ -1416,9 +1477,10 @@ class Chip:
             return math.ceil(S.size / per)
         raise SimError(f"nepodrzana instrukcija {op}")
 
-    def _stu_gdn(self, tl, o):
+    def _stu_gdn(self, tl, o, vec=False):
         """0.3 STU.GDN: T tokena jedne glave u jednom prolazu kroz redove stanja.
-        Racuna se u FP32; stanje se cita i pise u tipu iz deskriptora (FP16)."""
+        Racuna se u FP32; stanje se cita i pise u tipu iz deskriptora (FP16).
+        0.4.3 vec=True (STU.GDN.V, Xcry_Zdelta): g red t = [a (dk), b (dk), c (dv)], kapije po kanalu."""
         mem, i = self.mem, tl.idx
         Sd, Kd, Vd, Qd, Od = o.snap["gdn"]
         Gd = o.snap["rs2"]
@@ -1430,7 +1492,15 @@ class Chip:
         if K.shape != (Tn, dk) or Q.shape != (Tn, dk) or Vv.shape != (Tn, dv) or G.shape[0] < Tn:
             raise SimError(f"{o}: oblici S {S.shape}, K {K.shape}, V {Vv.shape}, Q {Q.shape}, g {G.shape}")
         out = np.zeros((Tn, dv), np.float32)
-        for t in range(Tn):
+        if vec and G.shape[1] != 2 * dk + dv:
+            raise Trap("SHAPE", f"STU.GDN.V: g has {G.shape[1]} columns, needs 2 dk + dv = {2 * dk + dv}")
+        for t in range(Tn if vec else 0):
+            a, b, c = G[t, :dk], G[t, dk:2 * dk], G[t, 2 * dk:]
+            S = (S * a[None, :]).astype(np.float32)
+            u = (S @ (b * K[t]).astype(np.float32)).astype(np.float32)
+            S = (S + np.outer((c * Vv[t]).astype(np.float32) - u, K[t])).astype(np.float32)
+            out[t] = (S @ Q[t]).astype(np.float32)
+        for t in range(0 if vec else Tn):
             a, b = np.float32(G[t, 0]), np.float32(G[t, 1])
             S = (a * S).astype(np.float32)
             u = (S @ K[t]).astype(np.float32)
@@ -1444,7 +1514,8 @@ class Chip:
             mem.write(Od, i, out.reshape(Od.rows, Od.cols))
         o.apply = ap
         W = self.T["stu_macs_per_cycle"]
-        cyc = Tn * math.ceil(3 * dv * dk / W) + self.T["stu_latency"]
+        # 0.4.3: STU.GDN.V also multiplies b * k and c * v per token (dk + dv more lanes); a is in the S pass
+        cyc = Tn * math.ceil((3 * dv * dk + ((dk + dv) if vec else 0)) / W) + self.T["stu_latency"]
         tl.stats["stu"] += 1
         tl.stats["stu_busy"] += cyc
         return cyc

@@ -171,5 +171,5 @@ Tenstorrent-style chip link (Ethernet PHY + MAC on the chip, light own header, n
 
 ## Documents and business plan
 10. Business plan v12 says the Duo card has 128 GB and serves about 136 agents at 8k; the model now gives 144 for a Duo with 256 GB. Check which memory size the Duo has and update the plan (EN, SR, RU).
-11. D-48 Duo reaches 0.41× / 0.43× / 0.38× of the 2029 GPU (8k / 64k / tools); D-64 Duo 0.52×, D-96 Duo 0.77×, D-64 Quad 1.09×. Product decision: which chip size to aim for.
+11. D-48 Duo reaches 0.41× / 0.43× / 0.38× of the 2029 GPU (8k / 64k / tools); D-64 Duo 0.52×, D-96 Duo 0.77×, D-64 Quad 1.09×. Product decision: which chip size to aim for. **Name confirmed 17 Dec 2026 (Uroš):** the 14 nm chip with 96 arrays is **K1-14rE-96** (E-96): rev E because the tile gets new hardware for Xcry_Zsparse and Xcry_Zdgate / Xcry_Zdelta (IMENA.md, CHANGES_v0.4.3.md); tile profile stays T1. Still open, so the item is not closed: the size decision itself, LPDDR5X PHY for 14 nm (not confirmed, Q-001 / Q-008) and the 14 nm mask cost (estimate only).
 12. **Done 0.3.5:** Serbian translation of the ISA spec (CRYODYNE_K1-22rD-48_Xcry_ISA_v0.3.5_SR.pdf, isa/pdf/build_v035_sr.py).

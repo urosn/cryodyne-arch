@@ -19,6 +19,7 @@ class InstrDef:
     pseudo: str = ""
     array: int = -1      # za MX: 0 ili 1
     base: str = ""       # ime iz YAML-a (MX.MM za MX0.MM)
+    ext: str = ""        # 0.4.3: imenovano prosirenje (Xcry_Z*) bez kog je instrukcija ILLEGAL; "" = osnovni skup
 
 
 def _parse_operands(s):
@@ -45,7 +46,19 @@ def load(path=YAML_PATH):
             table[name] = InstrDef(name=name, opcode=ops[d["opcode"]], funct3=f3, fmt=fmt, code=code,
                                    operands=_parse_operands(d.get("operands", "")),
                                    sync=bool(d.get("sync", False)), unit=d.get("unit", ""),
-                                   pseudo=d.get("pseudo", ""), array=i if len(f3s) > 1 else -1, base=d["name"])
+                                   pseudo=d.get("pseudo", ""), array=i if len(f3s) > 1 else -1, base=d["name"],
+                                   ext=d.get("ext", ""))
+    exts = y.get("extensions") or {}
+    for d in table.values():
+        if d.ext and d.ext not in exts:
+            raise ValueError(f"{d.name}: prosirenje {d.ext} nije u odeljku extensions")
+    for r, rv in (y.get("revisions") or {}).items():
+        for e in rv.get("extensions") or []:
+            if e not in exts:
+                raise ValueError(f"revizija {r}: nepoznato prosirenje {e}")
+            for q in exts[e].get("requires") or []:
+                if q not in rv["extensions"]:
+                    raise ValueError(f"revizija {r}: {e} trazi {q}")
     return y, table
 
 
@@ -117,11 +130,23 @@ def check_unique(table):
 
 
 # ---------------------------------------------------------------- 0.4 (P-009)
-def isa_csr_value(y):
-    """xcry_isa: [7:0] sporedna verzija, [15:8] glavna, [31:16] bitovi prosirenja iz odeljka extensions."""
+def revision_extensions(y, rev):
+    """0.4.3: skup imena prosirenja koja ima revizija cipa rev (odeljak revisions); nepoznata revizija je greska."""
+    revs = y.get("revisions") or {}
+    if rev not in revs:
+        raise ValueError(f"nepoznata revizija {rev!r}; postoje {sorted(revs)}")
+    return frozenset(revs[rev].get("extensions") or [])
+
+
+def isa_csr_value(y, rev=None):
+    """xcry_isa: [7:0] sporedna verzija, [15:8] glavna, [31:16] bitovi prosirenja.
+    rev = None: svi bitovi odeljka extensions (stari oblik, 0.4.0); 0.4.3: rev = "D" / "E" daje vrednost tog cipa."""
     major, minor = (int(v) for v in str(y["version"]).split(".")[:2])
     ext = 0
+    names = None if rev is None else revision_extensions(y, rev)
     for name, e in (y.get("extensions") or {}).items():
+        if names is not None and name not in names:
+            continue
         ext |= 1 << int(e["bit"])
     if ext >> 16:
         raise ValueError("bit prosirenja izvan [15:0]")
