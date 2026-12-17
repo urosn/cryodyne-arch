@@ -130,6 +130,7 @@ def test_td_dst_must_leave_room_for_the_raw_descriptor():
 
 # ---------------------------------------------------------------- 4. timing (estimate)
 def _cycles(n, D, R, base, timing=None, op="DMA.ROPE2"):
+    timing = dict(timing or {}, kvrot_model="eq2")     # task 85: equation (2) terms; eq3 (the default) in test_rope_model.py
     if op == "DMA.2D":
         ch = chip(["DMA.2D td5, td0, s=1", "SEM.WAIT sem1", "wfi"], timing=timing)
         ch.tiles[0].td[0] = Desc(base, n, D, D, fp.FP8E4M3)
@@ -171,12 +172,16 @@ def test_field_decode_v2d_checks_and_beats_v2r(D):
     v1, v2r = (F.run(v, 1, D=D, check=False)["cycles"] for v in ("V1", "V2R"))
     assert v2d["cycles"] < v2r
     if D == 512:
-        assert v2d["cycles"] < 1.02 * v1                              # Gemma 4 E2B: RoPE of the keys almost free
+        # Gemma 4 E2B: equation (2) of 0.4.5 makes RoPE of the keys almost free (< 2 %); the engine as built
+        # (eq3, task 85, rtl/results/rope_model.md) costs about 7 % on one tile
+        assert v2d["cycles"] < 1.10 * v1
+        v1e, v2de = (F.run(v, 1, D=D, check=False, timing=dict(kvrot_model="eq2"))["cycles"] for v in ("V1", "V2D"))
+        assert v2de < 1.02 * v1e
 
 
 # ---------------------------------------------------------------- 6. write streams on the SRAM banks (task 85)
 def _run_banks(n, D, dst_stride, raw_stride, dst_base, raw_base, wpc, banks):
-    t_ = dict(kvrot_pairs_per_cycle=64, kvrot_write_bytes_per_cycle=wpc, kvrot_write_banks=banks)
+    t_ = dict(kvrot_pairs_per_cycle=64, kvrot_write_bytes_per_cycle=wpc, kvrot_write_banks=banks, kvrot_model="eq2")
     ch, K, cs, pos = rope2_chip(n, D, D, D, fp.FP8E4M3, fp.FP8E4M3, timing=t_)
     t = ch.tiles[0]
     t.td[4] = Desc(dst_base, n, D, dst_stride, fp.FP8E4M3)

@@ -868,11 +868,64 @@ class Chip:
                                                       o.writes[len(mem.regions(dst, i)):], wpc)
                 tl.stats["rope2_write_conflict"] = tl.stats.get("rope2_write_conflict", 0) + conf
             need = max(need, wcyc)
-        if not self.T.get("kvrot_overlap", True):
+        model = "passes" if self.T.get("kvrot_overlap") is False else self.T.get("kvrot_model", "eq3")
+        if model == "passes":
             return self._rope_serial(tl, o, src, dst, two, R, h, cyc)
+        if model == "eq3":
+            return self._rope_eq3(tl, o, src, dst, two, R, h, cyc, pos_d, cs_d, wcyc if two else 0)
+        if model != "eq2":
+            raise ValueError(f"kvrot_model = {model!r}: eq3, eq2 or passes")
         extra = max(0, need - base)
         tl.stats["dma_busy"] += extra
         return cyc + extra
+
+    def _rope_row_cycles(self, src, dst, h, pos_d, cs_d):
+        """Equation (3) (task 85, model of the rotation engine as built in rtl/xcry_rope.v, PR 51): cycles per row
+        e = max(c_r, ceil(h / L), w_r). c_r = ceil(l / P) + c_x reads the four streams of a row (x lo, x hi, cos,
+        sin; l lines of 64 B through P = kvrot_read_ports SRAM read ports) plus c_x = kvrot_row_extra_cycles (SRAM
+        latency and the hand-over to the lanes); ceil(h / L) are the lanes; w_r = 2 ceil(h e_dst / W) the two
+        output chunks of a row through the W-byte port. Calibrated on 21 RTL runs (rtl/results/rope_model.md)."""
+        line = 64
+        ex, ec, ed = fp.elem_bytes(src.dt), fp.elem_bytes(cs_d.dt), fp.elem_bytes(dst.dt)
+        lines = 2 * math.ceil(h * ex / line) + 2 * math.ceil(h * ec / line)
+        c_r = math.ceil(lines / self.T.get("kvrot_read_ports", 3)) + self.T.get("kvrot_row_extra_cycles", 2)
+        lanes = math.ceil(h / self.T.get("kvrot_pairs_per_cycle", 16))
+        w_r = 2 * math.ceil(h * ed / self.T.get("kvrot_write_bytes_per_cycle", 64))
+        return max(c_r, lanes, w_r)
+
+    def _rope_eq3(self, tl, o, src, dst, two, R, h, cyc, pos_d, cs_d, wcyc):
+        """Task 85, equation (3) of rtl/results/rope_model.md: DMA.ROPE / DMA.ROPE2 as the RTL of PR 51 does it.
+        DMA.ROPE: start (setup + the positions, 4 B a row) + n e + fill; without the copy skip (see _rope_serial)
+        the copy comes first. DMA.ROPE2: the rows come from the source in groups of G = kvrot_group_rows; the engine
+        starts when the first group is in the raw destination and each group boundary costs kvrot_group_bubble
+        cycles; a group that arrives slower than the engine rotates it holds the engine (max per group). The
+        columns [R, dst.cols) are then copied raw -> destination, and both destinations still share the write port
+        of equation (2) (wcyc)."""
+        T, i, n = self.T, tl.idx, src.rows
+        setup = T["dma_setup_cycles"]
+        e = self._rope_row_cycles(src, dst, h, pos_d, cs_d)
+        fill = T.get("kvrot_fill_cycles", 10)
+        posc = math.ceil(4 * n / T["sram_bytes_per_cycle"])
+        if not two:
+            local = all(k[0] == "sram" and k[1] == i for k, _, _ in self.mem.regions(src, i))
+            span = lambda d: (d.base, d.base + (d.rows - 1) * d.stride + math.ceil(d.cols * fp.elem_bytes(d.dt)))
+            (s0, s1), (d0, d1) = span(src), span(dst)
+            apart = (src.base == dst.base and src.stride == dst.stride) or s1 <= d0 or d1 <= s0
+            skip = local and R == dst.cols and src.dt == dst.dt and apart
+            t = (setup if skip else cyc) + posc + n * e + fill
+        else:
+            G = T.get("kvrot_group_rows", 16)
+            ng = math.ceil(n / G)
+            rd = cyc - setup                               # the read of the whole source, as DMA.2D times it
+            rg = math.ceil(rd / ng)                        # one group
+            eg = G * e + T.get("kvrot_group_bubble", 7)
+            last = (n - (ng - 1) * G) * e
+            t = setup + rg + posc + (ng - 1) * max(eg, rg) + last + fill
+            if dst.cols > R:
+                t += math.ceil(n * (dst.cols - R) * fp.elem_bytes(dst.dt) / T["sram_bytes_per_cycle"])
+            t = max(t, setup + wcyc)
+        tl.stats["dma_busy"] += t - cyc
+        return t
 
     def _rope_serial(self, tl, o, src, dst, two, R, h, cyc):
         """Task 85: DMA.ROPE / DMA.ROPE2 time in passes, as the rev E RTL prototype of PR 49 did (xcry_dma + xcry_rope,

@@ -71,6 +71,11 @@ merge bit-exact). Cycles relative to V1 (no RoPE of the keys), measured in xcrys
 | D = 128 | 1.36× | 1.27× | 1.29× | 1.29× | 1.22× |
 | D = 512 | 1.07× | | 1.03× | | |
 
+> **Note (task 85, later):** these numbers use equation (2) of the timing model, which misses the cost of reading
+> each row from the SRAM. With equation (3) (§8, `rtl/results/rope_model.md`, now the default) V2D is 1.47× / 1.07×
+> on one tile and 1.31× / 1.06× on the chip, V2R 1.75× / 1.21× and 1.38× / 1.06×, and 32 lanes or a 128 B port gain
+> nothing. The bullets below describe equation (2).
+
 What this says, in order of certainty:
 
 - **Measured (simulator):** with today's estimates (16 lanes, 64 B port) `DMA.ROPE2` is faster than `DMA.ROPE`
@@ -241,3 +246,29 @@ read of the same chunk at D = 512 (equation (2): 0 %) and 50 % more at D = 128 (
 inputs of a pair are exactly zero the RTL writes +0 and xcrysim −0; random test data never meets it.
 
 Not done: the 128 B SRAM write path; FPGA build with rev E; `xcc` still emits none of the rev E instructions.
+
+## 8. Addendum (task 85): equation (3) of the timing model
+
+The RTL engine of PR 51 reads the four streams of a row (x lo, x hi, cos, sin) through three SRAM read ports and
+spends two more cycles on the latency and the hand-over, so a row costs c_r = ⌈ℓ/3⌉ + 2 cycles (ℓ lines of 64 B),
+4 for FP8 keys with R = 128. Equation (2) had no such term. xcrysim now times `DMA.ROPE` / `DMA.ROPE2` with
+equation (3) (`kvrot_model: eq3`, new default; `eq2` and `passes` stay as options):
+
+- a row costs max(c_r, ⌈h/L⌉, w_r); `DMA.ROPE` takes setup + positions + n rows + 10 cycles of fill;
+- `DMA.ROPE2` rotates in groups of 16 rows as they arrive, with a bubble of 7 cycles between groups.
+
+Measured against the RTL on 21 cases (`rtl/results/rope_model.md`, all 0 bytes of difference): `DMA.ROPE` from
+SRAM within ±1 % (equation (2): 4–52 % short); the cycles `DMA.ROPE2` adds over a plain read are 168 / 78 in the
+model against 274 / 232 in the RTL at D = 128 / 512 on one tile (equation (2): 92 / 0); on the chip 142 / 81 against
+170 / 104. The remaining gap is the start of the engine in the RTL, which waits for every row to be requested.
+
+What changes in this file (estimate, xcrysim): the field-step numbers of §3 become, for V2D, 1.47× (D = 128) and
+1.07× (D = 512) on one tile and 1.31× / 1.06× on the chip; for V2R 1.75× / 1.21× and 1.38× / 1.06×. The RoPE of the
+keys for Gemma 4 E2B is no longer almost free (1.01× → 1.07×), and 32 lanes with a 128 B port no longer give 1.24×:
+the engine reads at about 4 cycles a row with either number of lanes. This supports D-019 (16 lanes, 64 B port).
+`DMA.ROPE2` still beats `DMA.ROPE` everywhere, on the chip at D = 512 only barely.
+
+Tests: `tests/test_rope_model.py` (8 tests: default model, the RTL cycles of FP8 `DMA.ROPE` within 3 % + 6, 32 lanes
+equal to 16, BF16 cost, model names); `test_v044.py` and `test_v045.py` check the terms of equation (2) with
+`kvrot_model: eq2`, and the field test at D = 512 now allows V2D up to 1.10× of V1.
+
