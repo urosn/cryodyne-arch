@@ -857,7 +857,7 @@ class Chip:
         nbytes = int(src.rows * src.cols * fp.elem_bytes(src.dt))
         cyc = self._dma_time(tl, o, nbytes)
         base = cyc - self.T["dma_setup_cycles"]
-        # rotation lanes: a stream that is faster than kvrot_pairs_per_cycle pairs per cycle waits for them (estimate)
+        # rotation lanes (16 in rev E, D-019): a stream that is faster than kvrot_pairs_per_cycle pairs per cycle waits for them
         need = math.ceil(src.rows * h / self.T.get("kvrot_pairs_per_cycle", 16))
         if two:     # 0.4.5: both destinations go through the tile's DMA write port (estimate)
             wb = int(dst.rows * dst.cols * fp.elem_bytes(dst.dt) + raw.rows * raw.cols * fp.elem_bytes(raw.dt))

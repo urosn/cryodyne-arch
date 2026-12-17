@@ -14,6 +14,7 @@
 // The rows are worked one after another (no overlap of reading row r + 1 with writing row r): the RTL cycle count is
 // what this prototype does, not a bound. Subnormal inputs and products flush to zero (xcry_fmul_rn / fadd_rn).
 // Parameters: LANES = pairs per cycle (16 or 32), WB = bytes per output chunk (64 or 128, the DMA write width).
+// Defaults LANES = 16 and WB = 64 are the rev E choice (D-019, Uroš 17 Dec 2026); 32 / 128 stay for comparison.
 module xcry_rope #(parameter LANES = 16, parameter WB = 64) (
   input clk, input rst,
   input go, input [127:0] X, input [127:0] Y, input [127:0] CS, input [15:0] nrows,

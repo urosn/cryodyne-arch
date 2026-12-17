@@ -41,7 +41,7 @@ Ukupno: **65 instrukcija** (18 asinhronih, 47 sinhronih). Sistolicki nalozi post
 | `DMA.SCATTER` | A | 2 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `P(w); tab = td[rs2+1] (U32); for i<n: src redovi [i*R .. i*R+R) -> blok(td_dst.base + off_i); V(s)   # R = td_dst.rows; off_i as in DMA.GATHER (0.4.3: tab.layout bit1 = row indices, Xcry_Zsparse)` |
 | `DMA.NET` | A | 3 | td_dst(rs2), td_src(rs1) | asinhrona (DMA) | `0.3.9 (D-018, K1LINK.md): P(w); copy src (local) -> td_dst.base in tile xcry_netdst[20:16] of node xcry_netdst[15:0] over K1-link; same dt and layout on both sides; sem s += 1 on the destination tile after the last byte is written; the order completes when the last frame is acknowledged` |
 | `DMA.ROPE` | A | 4 | td_dst(rs2), td_src(rs1) | asinhrona (DMA), Xcry_Zkvrot | `P(w); pos = td[rs1+1] (U32, n = rows x cols = td_src.rows positions, one per row); cs = td[rs1+2] (BF16 or FP32, row p = [cos_0 .. cos_{h-1}, sin_0 .. sin_{h-1}], R = cs.cols = 2h); for r < td_src.rows: x = cvt_fp32(src[r]); c, s = cs[pos[r]]; for j < h: dst[r][j] = cvt(x[j] c_j - x[j+h] s_j), dst[r][j+h] = cvt(x[j+h] c_j + x[j] s_j); dst[r][R..cols) = cvt(x[R..cols)); V(s)   # 0.4.4: rotate-half within the first R columns, each product and the sum rounded to FP32; src and dst same shape, layout bit0 = 0, else ILLEGAL; R odd or R > cols traps SHAPE; pos[r] >= cs.rows traps RANGE and writes nothing; rs1 <= 5; without Xcry_Zkvrot ILLEGAL` |
-| `DMA.ROPE2` | A | 5 | td_dst(rs2), td_src(rs1) | asinhrona (DMA), Xcry_Zkvrot | `P(w); as DMA.ROPE, reading td_src once; td_dst gets the first td_dst.cols columns of the DMA.ROPE result (R <= td_dst.cols <= td_src.cols, td_dst.rows = td_src.rows); td_raw = td[rs2+1] gets cvt(src) unrotated (td_raw.rows x td_raw.cols = td_src.rows x td_src.cols); V(s)   # 0.4.5: positions td[rs1+1], cos / sin td[rs1+2] as in DMA.ROPE; R > td_dst.cols traps SHAPE; other shape mismatches or layout bit0 set trap ILLEGAL; RANGE writes nothing to either destination; rs1 <= 5, rs2 <= 6; without Xcry_Zkvrot ILLEGAL; timing: both destinations share the tile DMA write port (kvrot_write_bytes_per_cycle, estimate)` |
+| `DMA.ROPE2` | A | 5 | td_dst(rs2), td_src(rs1) | asinhrona (DMA), Xcry_Zkvrot | `P(w); as DMA.ROPE, reading td_src once; td_dst gets the first td_dst.cols columns of the DMA.ROPE result (R <= td_dst.cols <= td_src.cols, td_dst.rows = td_src.rows); td_raw = td[rs2+1] gets cvt(src) unrotated (td_raw.rows x td_raw.cols = td_src.rows x td_src.cols); V(s)   # 0.4.5: positions td[rs1+1], cos / sin td[rs1+2] as in DMA.ROPE; R > td_dst.cols traps SHAPE; other shape mismatches or layout bit0 set trap ILLEGAL; RANGE writes nothing to either destination; rs1 <= 5, rs2 <= 6; without Xcry_Zkvrot ILLEGAL; timing: both destinations share the tile DMA write port (kvrot_write_bytes_per_cycle, 64 B, D-019)` |
 
 ## Sistolicki niz (MX0 / MX1) (custom-0, funct3 = 2 / 3)
 
@@ -230,6 +230,7 @@ Ukupno: **65 instrukcija** (18 asinhronih, 47 sinhronih). Sistolicki nalozi post
 | dma_setup_cycles | 8 |
 | vpu_cycles | 1 |
 | kvrot_write_bytes_per_cycle | 64 |
+| kvrot_write_banks | True |
 | kvrot_pairs_per_cycle | 16 |
 | vpu_hist_cycles | 2 |
 | vpu_transcendental_cycles | 4 |

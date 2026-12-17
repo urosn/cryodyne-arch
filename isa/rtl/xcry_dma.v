@@ -26,7 +26,7 @@
 //     or from the raw rows (DMA.ROPE2) into the destination. Prototype limits (trap SHAPE): element type FP32, BF16 or
 //     FP8 E4M3, the same on every side; destination, raw rows, positions and cos / sin in local SRAM; at most 256
 //     rows; R <= 128. Parameters LANES (pairs per cycle) and WB (bytes
-//     per output chunk) of xcry_rope.
+//     per output chunk) of xcry_rope; defaults 16 / 64 decided in D-019.
 module xcry_dma #(parameter NT = 24, parameter ME = 0, parameter QD = 8, parameter REV = 0,
                   parameter LANES = 16, parameter WB = 64) (
   input clk, input rst,

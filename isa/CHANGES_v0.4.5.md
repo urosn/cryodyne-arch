@@ -200,6 +200,9 @@ The write width WB changes almost nothing inside the engine (the output buffer i
 
 ### 7.4 Recommendation on lanes and the write port (task 85)
 
+**Decided (D-019, Uroš, 17 Dec 2026):** 16 lanes and the 64 B write port, the defaults in RTL (`xcry_rope.v`,
+`xcry_dma.v`) and xcrysim (`kvrot_pairs_per_cycle`, `kvrot_write_bytes_per_cycle`). The recommendation it follows:
+
 16 lanes and the 64 B write port, with `LANES` and `WB` kept as parameters:
 
 - 32 lanes add 25.5 k µm² a tile (+46 % on the engine, about +5.2 mm² a chip at 14 nm, estimate) and help only
