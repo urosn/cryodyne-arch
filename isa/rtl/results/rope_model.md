@@ -89,10 +89,13 @@ in each world:
 | 128 (n = 64) | +274 | +168 | +92 |
 | 512 (n = 64) | +232 | +78 | 0 |
 
-Equation (3) closes about half of the gap left by equation (2). The rest is the start of the engine: in the RTL
-pass A requests all rows first and the first group shares the bandwidth with the rest of the read, so the engine
-starts at about 8 + 44 + 16 + 0.5(n − 16) cycles at D = 128 rather than after one group. That start is not
-modelled (open, §5).
+Equation (3) closes about half of the gap left by equation (2). **Corrected (`rope_start.md`):** the first version of
+this note blamed the rest on a late start of the engine, as if pass A requested every row first. A direct probe of
+the start shows otherwise: the engine already starts once the first group of 16 rows is in (68 cycles at D = 128,
+n = 64; 116 at D = 512), and its own time (288 cycles at D = 128, n = 64) equals the 287 of equation (3). The rest
+of the gap comes from the two LPDDR5X models (the test bench has 44 cycles of latency, so each group of pass A
+waits that long) and from pass A keeping only one group in flight, while equation (3) assumes the groups stream in
+back to back.
 
 ## 3. Whole chip (24 tiles, mesh, 8 controllers), D-chunk of the field step
 
@@ -137,9 +140,10 @@ baseline is the same. What changes in the published claims:
 
 ## 5. Open
 
-- **Start of `DMA.ROPE2`.** The RTL engine waits for pass A to request every row; equation (3) starts it after
-  the first group. Either the model gets the RTL start, or the RTL is changed to start after the first group
-  (estimate: about 100 cycles less at D = 128, n = 64). Not done.
+- **One group in flight in `DMA.ROPE2`** (corrected, `rope_start.md`): the engine starts after the first group, as
+  equation (3) assumes, but pass A fetches the next group only when the engine takes the previous one, so each group
+  waits a full LPDDR5X latency. Several groups in flight would match equation (3); it needs the acknowledgements
+  of the raw rows told apart from those of the rotated rows. Not done.
 - **Write term of equation (2)** used as the floor of `DMA.ROPE2` is pessimistic at D = 512 on one tile (648
   against the RTL's 532 for the whole instruction); it does not change the field step, where the read dominates.
 - **Copy not skipped** is 9 % long (above).

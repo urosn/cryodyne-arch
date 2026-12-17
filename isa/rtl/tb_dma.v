@@ -105,9 +105,12 @@ module tb_dma;
   // ---------------- task 85: where tile 0 spends the cycles of a DMA.ROPE / ROPE2: pass A / A2 copy, then the
   // rotation engine (pass B), whose three stages overlap: cycles with the read stage fetching, the lanes rotating and
   // the write stage sending a chunk
-  integer rc_pa, rc_en, rc_rd, rc_ln, rc_wr;
+  // rc_st: cycle the engine first starts, counted from the order (start delay of DMA.ROPE / ROPE2, -1 if it never
+  // runs; results/rope_start.md)
+  integer rc_pa, rc_en, rc_rd, rc_ln, rc_wr, rc_st;
   generate if (REV != 0) begin : rcnt
     always @(posedge clk) if (!rst && cyc > 0) begin
+      if (tile[0].dma.r_busy && rc_st < 0) rc_st = cyc;
       if (tile[0].dbusy && !tile[0].dma.r_busy) rc_pa = rc_pa + 1;
       if (tile[0].dma.r_busy) rc_en = rc_en + 1;
       if (tile[0].dma.g_rope.rope.rdo && !tile[0].dma.g_rope.rope.all_got) rc_rd = rc_rd + 1;
@@ -132,7 +135,7 @@ module tb_dma;
     end
   endtask
   initial begin
-    cyc = 0; rc_pa = 0; rc_en = 0; rc_rd = 0; rc_ln = 0; rc_wr = 0;
+    cyc = 0; rc_pa = 0; rc_en = 0; rc_rd = 0; rc_ln = 0; rc_wr = 0; rc_st = -1;
     for (t = 0; t < NT; t = t + 1) begin tb_req[t] = 0; tb_we[t] = 0; tb_addr[t] = 0; tb_wdata[t] = 0; nord[t] = 0; endc[t] = 0; end
     if (!$value$plusargs("NINIT=%d", ninit)) ninit = 0;
     if (!$value$plusargs("NDUMP=%d", ndump)) ndump = 0;
@@ -152,7 +155,7 @@ module tb_dma;
       idle = any ? 0 : idle + 1;
     end
     $display("CYCLES %0d", cyc - 20);
-    if (REV != 0) $display("ROPE0 %0d %0d %0d %0d %0d", rc_pa, rc_en, rc_rd, rc_ln, rc_wr);
+    if (REV != 0) $display("ROPE0 %0d %0d %0d %0d %0d %0d", rc_pa, rc_en, rc_rd, rc_ln, rc_wr, rc_st);
     for (t = 0; t < NT; t = t + 1) if (nord[t]) $display("END %0d %0d", t, endc[t]);
     f = $fopen("out.hex", "w");
     for (i = 0; i < ndump; i = i + 1) begin

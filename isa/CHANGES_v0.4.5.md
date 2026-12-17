@@ -260,7 +260,9 @@ equation (3) (`kvrot_model: eq3`, new default; `eq2` and `passes` stay as option
 Measured against the RTL on 21 cases (`rtl/results/rope_model.md`, all 0 bytes of difference): `DMA.ROPE` from
 SRAM within ±1 % (equation (2): 4–52 % short); the cycles `DMA.ROPE2` adds over a plain read are 168 / 78 in the
 model against 274 / 232 in the RTL at D = 128 / 512 on one tile (equation (2): 92 / 0); on the chip 142 / 81 against
-170 / 104. The remaining gap is the start of the engine in the RTL, which waits for every row to be requested.
+170 / 104. The remaining gap comes from the LPDDR5X model of the test bench (44 cycles of latency) and from pass A
+keeping one group of 16 rows in flight; the engine itself starts after the first group and takes the cycles of
+equation (3) (`rtl/results/rope_start.md`, which corrects an earlier note that blamed a late start).
 
 What changes in this file (estimate, xcrysim): the field-step numbers of §3 become, for V2D, 1.47× (D = 128) and
 1.07× (D = 512) on one tile and 1.31× / 1.06× on the chip; for V2R 1.75× / 1.21× and 1.38× / 1.06×. The RoPE of the
