@@ -249,6 +249,7 @@ timing:
   dma_setup_cycles: 8
   vpu_cycles: 1
   kvrot_write_bytes_per_cycle: 64   # 0.4.5 (DMA.ROPE2): tile DMA write port shared by both destinations (estimate = sram_bytes_per_cycle; 128 would need a second write port)
+  kvrot_write_banks: true            # 0.4.5 §6 (task 85): DMA.ROPE2 rotated and raw write streams clash on the 32 SRAM banks (in-order streams, one line per bank per cycle)
   kvrot_pairs_per_cycle: 16      # 0.4.4 (Xcry_Zkvrot): rotation lanes per tile, variant A' of Q-027 (estimate; the lane is synthesized, not simulated in RTL)
   vpu_hist_cycles: 2            # 0.4.3 (Xcry_Zsparse): VHIST, estimate (64 lane bin compute + 64-way count update)
   vpu_transcendental_cycles: 4   # task 60: product VPU = issue 1 op per cycle, simple ops 1-cycle result, exp / rsqrt / rcp / SiLU / GELU a 4-stage pipeline; VLD / VST of 64 FP32 in 2 cycles (vpu_sram_bytes_per_cycle); register file 2 read + 1 write port per lane, a load and an op result in the same cycle take a second write port (RTL prototype: 2 cycles per op, 4-5 per VLD / VST, task 60)

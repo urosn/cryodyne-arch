@@ -7,7 +7,7 @@
 // Semaphores (8-bit counters, sem0 = always free): a unit's queue head waiting on w takes one when it starts;
 // grants in a fixed order per cycle (MX0 main, MX0 drain, MX1 main, MX1 drain, DMA, STU, core).
 module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 1, parameter VPU = 1, parameter STU = 1,
-                   parameter DEPTH = 1280, parameter IMW = 1024) (
+                   parameter DEPTH = 1280, parameter IMW = 1024, parameter REV = 0) (
   input clk, input rst, input run,                       // run = 0 holds the core in reset (loading)
   // host port (chip controller): instruction memory and SRAM lines
   input h_im_we, input [31:0] h_im_addr, input [31:0] h_im_data,
@@ -43,7 +43,7 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   wire c_sw_req, c_sw_grant, c_sg_v; wire [4:0] c_sw_sem, c_sg_s;
   wire units_idle; wire c_trap; wire [7:0] c_tc;
   wire [63:0] mxbusy0, mxbusy1, dmab, stub, vpub;
-  xcry_core #(.IMW(IMW), .TILE(TILE), .NT(NT)) core (.clk(clk), .rst(c_rst), .im_we(h_im_we), .im_addr(h_im_addr),
+  xcry_core #(.IMW(IMW), .TILE(TILE), .NT(NT), .REV(REV)) core (.clk(clk), .rst(c_rst), .im_we(h_im_we), .im_addr(h_im_addr),
     .im_data(h_im_data), .d_req(d_req), .d_we(d_we), .d_addr(d_addr), .d_wdata(d_wdata), .d_wbe(d_wbe),
     .d_gnt(d_gnt), .d_rvalid(d_rv), .d_rdata(d_rdata), .v_valid(v_valid), .v_f3(v_f3), .v_f7(v_f7), .v_rd(v_rd),
     .v_rs1(v_rs1), .v_rs2(v_rs2), .v_xs1(v_xs1), .v_xs2(v_xs2), .v_fs1(v_fs1), .v_td(v_td), .v_done(v_done),
@@ -126,8 +126,8 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   localparam FD = 1596 + NT + 1, FR = 124 + NT + 1;
   wire [FD-1:0] dd; wire ddv_, ddr; wire [FR-1:0] dq; wire dqv, dqr; wire dbusy, dtv; wire [7:0] dtc; wire [8:0] ackb;
   wire [2:0] dreq; wire [95:0] daddr;
-  xcry_dma #(.NT(NT), .ME(TILE)) dma (.clk(clk), .rst(c_rst), .ord_valid(o_valid && o_unit == 2), .ord_ready(o_ready[2]),
-    .ord_op(o_op), .ord_src(o_td[127:0]), .ord_dst(o_td[255:128]), .ord_tab(o_td[383:256]), .ord_mc(o_mc),
+  xcry_dma #(.NT(NT), .ME(TILE), .REV(REV)) dma (.clk(clk), .rst(c_rst), .ord_valid(o_valid && o_unit == 2), .ord_ready(o_ready[2]),
+    .ord_op(o_op), .ord_src(o_td[127:0]), .ord_dst(o_td[255:128]), .ord_tab(o_td[383:256]), .ord_mc(o_mc), .ord_pos(o_td[511:384]), .ord_cs(o_td[639:512]),
     .ord_w(o_w), .ord_s(o_s), .sw_want(dw), .sw_sem(ds), .sw_grant(dg), .done_v(ddv), .done_s(dds), .trap_v(dtv),
     .trap_code(dtc), .d_out(dd), .d_out_v(ddv_), .d_out_r(ddr), .q_out(dq), .q_out_v(dqv), .q_out_r(dqr),
     .ack_bytes(ackb), .m_req(dreq), .m_addr(daddr), .m_gnt(gnt[8:6]), .m_rvalid(rv[8:6]), .m_rdata(rdata[6*LW +: 3*LW]),
@@ -164,7 +164,7 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   generate if (STU) begin : stu
     wire [1:0] sr, swe; wire [63:0] sa; wire [1023:0] sd; wire [127:0] sb;
     xcry_stu u (.clk(clk), .rst(c_rst), .ord_valid(o_valid && o_unit == 3), .ord_ready(o_ready[3]), .ord_td(o_td),
-      .ord_op(o_op), .ord_f(o_f),
+      .ord_op(o_op), .ord_f(o_f), .ord_var(o_acc[0]),
       .ord_w(o_w), .ord_s(o_s), .sw_want(sw), .sw_sem(ss), .sw_grant(sg), .done_v(sdv), .done_s(sds), .trap_v(stv),
       .trap_code(stc), .m_req(sr), .m_we(swe), .m_addr(sa), .m_wdata(sd), .m_wbe(sb), .m_gnt(gnt[19:18]),
       .m_rvalid(rv[19:18]), .m_rdata(rdata[18*LW +: 2*LW]), .busy(sbusy), .busy_cycles(stub));
@@ -181,4 +181,7 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   assign busy = !halted || !units_idle;
   assign trap_v = c_trap | mx_trap[0] | mx_trap[1] | dtv | stv;
   assign trap_code = c_trap ? c_tc : mx_trap[0] ? mx_tc[7:0] : mx_trap[1] ? mx_tc[15:8] : dtv ? dtc : stc;
+`ifndef SYNTHESIS
+  always @(posedge clk) if (!rst && trap_v) $display("TRAPCODE %0d %h", TILE, trap_code);   // cosim (task 85)
+`endif
 endmodule

@@ -17,13 +17,19 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = ["fpga/xcry_v80_wrap.v", "xcry_fpga_top.v", "xcry_mc_axi.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v",
-       "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v", "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_nif.v",
-       "xcry_noc.v", "xcry_vpu.v", "xcry_stu.v"]
+       "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v", "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_rope.v",
+       "xcry_nif.v", "xcry_noc.v", "xcry_vpu.v", "xcry_stu.v"]
 SIM_ONLY = ["xcry_mc_stub.v"]          # behavioural LPDDR5X controller (the product buys controller + PHY)
-YOSYS_TOPS = [("xcry_core", ["xcry_core.v", "xcry_drain.v", "xcry_vpu.v", "fp32.v"], dict(IMW=16)),
-              ("xcry_dma", ["xcry_dma.v"], {}), ("xcry_nif", ["xcry_nif.v"], {}),
-              ("xcry_noc_router", ["xcry_noc.v"], dict(W=124, X=1, Y=1)), ("xcry_mc_axi", ["xcry_mc_axi.v"], {}),
-              ("xcry_host_axil", ["xcry_mc_axi.v"], {})]
+# (top, files, parameters, files read as black boxes). Task 85: the rotation unit (xcry_rope.v, 16 or 32 lanes of
+# FP32 products) does not fit the 16 GB machine when flattened into the DMA, so the DMA is checked with the unit as a
+# black box and the unit on its own with its FP32 helpers (xcry_drain.v, xcry_vpu.v, checked in xcry_core) as black boxes.
+YOSYS_TOPS = [("xcry_core", ["xcry_core.v", "xcry_drain.v", "xcry_vpu.v", "fp32.v"], dict(IMW=16), []),
+              ("xcry_dma", ["xcry_dma.v", "xcry_drain.v", "xcry_vpu.v", "fp32.v"], dict(REV=1), ["xcry_rope.v"]),
+              ("xcry_rope", ["xcry_rope.v"], dict(LANES=16, WB=64), ["xcry_drain.v", "xcry_vpu.v"]),
+              ("xcry_rope", ["xcry_rope.v"], dict(LANES=32, WB=128), ["xcry_drain.v", "xcry_vpu.v"]),
+              ("xcry_nif", ["xcry_nif.v"], {}, []),
+              ("xcry_noc_router", ["xcry_noc.v"], dict(W=124, X=1, Y=1), []), ("xcry_mc_axi", ["xcry_mc_axi.v"], {}, []),
+              ("xcry_host_axil", ["xcry_mc_axi.v"], {}, [])]
 
 
 def verilator():
@@ -56,13 +62,15 @@ def clocks():
 
 def yosys_check():
     res = []
-    for top, files, params in YOSYS_TOPS:
+    for top, files, params, libs in YOSYS_TOPS:
         ch = "".join(f"chparam -set {k} {v} {top}; " for k, v in params.items())
-        script = (f"read_verilog -sv -DSYNTHESIS {' '.join(os.path.join(HERE, f) for f in files)}; {ch}"
+        lib = f"read_verilog -sv -lib -DSYNTHESIS {' '.join(os.path.join(HERE, f) for f in libs)}; " if libs else ""
+        script = (f"{lib}read_verilog -sv -DSYNTHESIS {' '.join(os.path.join(HERE, f) for f in files)}; {ch}"
                   f"synth -top {top} -flatten; select -assert-none t:$dlatch t:$_DLATCH_*; tee -o /dev/stdout stat")
         r = subprocess.run(["yosys", "-q", "-p", script], capture_output=True, text=True)
         cells = re.findall(r"Number of cells:\s+(\d+)", r.stdout)
-        res.append((top, r.returncode == 0, int(cells[-1]) if cells else None,
+        name = top + (" " + ", ".join(f"{k} {v}" for k, v in params.items()) if top in ("xcry_dma", "xcry_rope") else "")
+        res.append((name, r.returncode == 0, int(cells[-1]) if cells else None,
                     "" if r.returncode == 0 else ([x for x in (r.stderr + r.stdout).splitlines() if "ERROR" in x] or ["?"])[-1][-160:]))
     return res
 

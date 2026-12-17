@@ -172,3 +172,39 @@ def test_field_decode_v2d_checks_and_beats_v2r(D):
     assert v2d["cycles"] < v2r
     if D == 512:
         assert v2d["cycles"] < 1.02 * v1                              # Gemma 4 E2B: RoPE of the keys almost free
+
+
+# ---------------------------------------------------------------- 6. write streams on the SRAM banks (task 85)
+def _run_banks(n, D, dst_stride, raw_stride, dst_base, raw_base, wpc, banks):
+    t_ = dict(kvrot_pairs_per_cycle=64, kvrot_write_bytes_per_cycle=wpc, kvrot_write_banks=banks)
+    ch, K, cs, pos = rope2_chip(n, D, D, D, fp.FP8E4M3, fp.FP8E4M3, timing=t_)
+    t = ch.tiles[0]
+    t.td[4] = Desc(dst_base, n, D, dst_stride, fp.FP8E4M3)
+    t.td[5] = Desc(raw_base, n, D, raw_stride, fp.FP8E4M3)
+    cyc = ch.run()
+    assert t.trap is None
+    got = ch.mem.read(t.td[5], 0)
+    assert np.array_equal(got, K)
+    return cyc, t.stats.get("rope2_write_conflict", 0)
+
+
+def test_contiguous_streams_on_the_same_bank_phase_lose_nothing():
+    # the field decode layout: KR and KRAW start on bank 0 and are contiguous; the streams slip one line apart
+    on = _run_banks(256, 128, 128, 128, 0x100000, 0x180000, 128, True)
+    off = _run_banks(256, 128, 128, 128, 0x100000, 0x180000, 128, False)
+    assert on == off and on[1] == 0
+
+
+def test_rows_on_one_bank_halve_a_two_line_port():
+    # every row of both destinations on bank 0 (stride 2048 = 32 banks x 64 B): one line a cycle, not two
+    on, conf = _run_banks(256, 64, 2048, 2048, 0x100000, 0x180000, 128, True)
+    off, _ = _run_banks(256, 64, 2048, 2048, 0x100000, 0x180000, 128, False)
+    one_line, _ = _run_banks(256, 64, 2048, 2048, 0x100000, 0x180000, 64, True)
+    assert conf > 500 and on > off + 150      # 512 lines: 512 cycles instead of 256 (the DRAM read takes ~330)
+    assert abs(on - one_line) <= 2          # the second line of the port buys nothing here
+
+
+def test_one_line_port_never_clashes():
+    cyc_on, conf = _run_banks(256, 64, 2048, 2048, 0x100000, 0x180000, 64, True)
+    cyc_off, _ = _run_banks(256, 64, 2048, 2048, 0x100000, 0x180000, 64, False)
+    assert conf == 0 and cyc_on == cyc_off

@@ -5,12 +5,12 @@
 // Outputs: CYCLES, out.hex, mcK_out.hex, TRAP lines.
 `timescale 1ns/1ps
 module tb_chip;
-  parameter [63:0] FULL = 64'h1; parameter NMX = 1, NMAX = 16384, MCSIZE = 65536, DEPTH = 1280;
+  parameter [63:0] FULL = 64'h1; parameter NMX = 1, NMAX = 16384, MCSIZE = 65536, DEPTH = 1280, REV = 0;
   reg clk = 0, rst = 1, dump = 0;
   always #1 clk = ~clk;
   reg h_valid = 0, h_we = 0; reg [1:0] h_sel = 0; reg [4:0] h_tile = 0; reg [31:0] h_addr = 0; reg [511:0] h_wdata = 0;
   wire h_ready, h_rvalid; wire [511:0] h_rdata; wire [23:0] halted, busy, trap; wire [63:0] cycles;
-  xcry_chip #(.FULL(FULL), .NMX(NMX), .MCSIZE(MCSIZE), .DEPTH(DEPTH)) chip (.clk(clk), .rst(rst), .h_valid(h_valid),
+  xcry_chip #(.FULL(FULL), .NMX(NMX), .MCSIZE(MCSIZE), .DEPTH(DEPTH), .REV(REV)) chip (.clk(clk), .rst(rst), .h_valid(h_valid),
     .h_we(h_we), .h_sel(h_sel), .h_tile(h_tile), .h_addr(h_addr), .h_wdata(h_wdata), .h_ready(h_ready),
     .h_rvalid(h_rvalid), .h_rdata(h_rdata), .halted(halted), .busy(busy), .trap(trap), .cycles(cycles), .mc_dump(dump),
     .mc_d_in_r(8'd0), .mc_d_out(0), .mc_d_out_v(8'd0), .mc_q_in_r(8'd0), .mc_k_out(0), .mc_k_out_v(8'd0));

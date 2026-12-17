@@ -861,10 +861,72 @@ class Chip:
         need = math.ceil(src.rows * h / self.T.get("kvrot_pairs_per_cycle", 16))
         if two:     # 0.4.5: both destinations go through the tile's DMA write port (estimate)
             wb = int(dst.rows * dst.cols * fp.elem_bytes(dst.dt) + raw.rows * raw.cols * fp.elem_bytes(raw.dt))
-            need = max(need, math.ceil(wb / self.T.get("kvrot_write_bytes_per_cycle", 64)))
+            wpc = self.T.get("kvrot_write_bytes_per_cycle", 64)
+            wcyc = math.ceil(wb / wpc)
+            if self.T.get("kvrot_write_banks", True):     # 0.4.5 §6 (task 85): the two write streams share the 32 SRAM banks
+                wcyc, conf = self._rope2_write_cycles(tl, o.writes[:len(mem.regions(dst, i))],
+                                                      o.writes[len(mem.regions(dst, i)):], wpc)
+                tl.stats["rope2_write_conflict"] = tl.stats.get("rope2_write_conflict", 0) + conf
+            need = max(need, wcyc)
         extra = max(0, need - base)
         tl.stats["dma_busy"] += extra
         return cyc + extra
+
+    def _region_lines(self, tl, regs):
+        """64-byte SRAM line numbers a list of regions writes, in order (row by row for strided blocks)."""
+        out = []
+        for r in regs:
+            key = r[0]
+            if key[0] != "sram" or key[1] != tl.idx:
+                continue
+            if r.rows is not None:
+                offs, w = r.rows
+                for a in offs.tolist():
+                    out.extend(range(a // 64, (a + w - 1) // 64 + 1))
+            else:
+                out.extend(range(r[1] // 64, (r[2] - 1) // 64 + 1))
+        return out
+
+    def _rope2_write_cycles(self, tl, dregs, rregs, wpc):
+        """0.4.5 §6 (task 85, measurement): cycles the DMA.ROPE2 write port needs when the rotated stream (td_dst) and
+        the raw stream (td_raw) each write their lines in order and a bank (line mod sram_banks) takes one line per
+        cycle, as in rtl/xcry_sram.v. The port takes wpc / 64 lines per cycle; the two streams take turns for the
+        first line of a cycle. A stream whose next line hits a bank already written this cycle waits a cycle.
+        Returns (cycles, cycles in which a bank clash cost a line). Destinations off the tile are not counted."""
+        nb = self.T.get("sram_banks", 32)
+        L = max(1, int(wpc) // 64)
+        a, b = self._region_lines(tl, dregs), self._region_lines(tl, rregs)
+        if not a and not b:
+            return 0, 0
+        ia = ib = cyc = conf = 0
+        turn = 0
+        while ia < len(a) or ib < len(b):
+            used, n = set(), 0
+            order = (0, 1) if turn == 0 else (1, 0)
+            clash = False
+            progress = True
+            while n < L and progress:
+                progress = False
+                for s in order:
+                    if n >= L:
+                        break
+                    if s == 0 and ia < len(a):
+                        bk = a[ia] % nb
+                        if bk in used:
+                            clash = True
+                            continue
+                        used.add(bk); ia += 1; n += 1; progress = True
+                    elif s == 1 and ib < len(b):
+                        bk = b[ib] % nb
+                        if bk in used:
+                            clash = True
+                            continue
+                        used.add(bk); ib += 1; n += 1; progress = True
+            if clash and n < L:
+                conf += 1
+            turn ^= 1
+            cyc += 1
+        return cyc, conf
 
     def _table_offsets(self, tab, blk, i):
         """DMA.GATHER / DMA.SCATTER table: U32 byte offsets, or 0.4.3 (Xcry_Zsparse) row indices when

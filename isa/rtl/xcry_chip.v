@@ -9,10 +9,11 @@
 //   h_sel = 1: SRAM line                (h_tile, h_addr = line, h_wdata / h_rdata 512 bits; read data next cycle)
 //   h_sel = 2: run bits                 (h_wdata[NT-1:0]: 1 = core runs, 0 = core and units held in reset)
 // Status: halted / busy / trap per tile. FULL selects the tiles that carry MX0, VPU and STU (the others have
-// core, DMA and SRAM only) so that simulation and the 4-tile FPGA build (20l) stay small.
+// core, DMA and SRAM only, and with REV = 1 they stay rev D: no rotation engine) so that simulation and the 4-tile
+// FPGA build (20l) stay small.
 module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL = 64'hFFFFFF, parameter NMX = 1,
                    parameter [63:0] PRESENT = 64'hFFFFFF, parameter MC_STUB = 1, parameter MC_LAT = 0,
-                   parameter MCSIZE = 65536, parameter DEPTH = 1280, parameter [63:0] MXM = 64'hFFFFFF) (
+                   parameter MCSIZE = 65536, parameter DEPTH = 1280, parameter [63:0] MXM = 64'hFFFFFF, parameter REV = 0) (
   input clk, input rst,
   input h_valid, input h_we, input [1:0] h_sel, input [4:0] h_tile, input [31:0] h_addr, input [511:0] h_wdata,
   output h_ready, output h_rvalid, output reg [511:0] h_rdata,
@@ -109,7 +110,7 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
       assign srv[g] = 1'b0; assign srt[g*5 +: 5] = 0; assign srs[g*5 +: 5] = 0; assign brq[g] = 1'b0; assign bmk[g*32 +: 32] = 0;
     end else begin : on
     wire tv; wire [7:0] tc; wire [31:0] pc;
-    xcry_tile #(.TILE(g), .NT(NT), .NMX(FM ? NMX : 0), .VPU(F), .STU(F), .DEPTH(DEPTH)) t (.clk(clk), .rst(rst),
+    xcry_tile #(.TILE(g), .NT(NT), .NMX(FM ? NMX : 0), .VPU(F), .STU(F), .DEPTH(DEPTH), .REV(F ? REV : 0)) t (.clk(clk), .rst(rst),
       .run(run[g]), .h_im_we(h_valid && h_we && h_sel == 0 && h_tile == g), .h_im_addr(h_addr), .h_im_data(h_wdata[31:0]),
       .h_req(h_valid && h_sel == 1 && h_tile == g), .h_we(h_we), .h_addr(h_addr), .h_wdata(h_wdata),
       .h_gnt(hg[g]), .h_rvalid(hr[g]), .h_rdata(hd[g*512 +: 512]),

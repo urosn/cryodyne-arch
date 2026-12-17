@@ -2,3 +2,4 @@ __pycache__/
 .venv/
 *.tar.gz
 results/*/raw/
+isa/rtl/asap7/

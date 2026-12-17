@@ -3,7 +3,7 @@
 // VPU and STU, and MX0 on tiles 0 and 1 only (MXM: one 64 x 64 array maps to ~0.8 M LUTs, the XCV80 has 2.6 M);
 // the 8 LPDDR5X controller ports as AXI4 masters (to HBM / DDR4 through the Versal NoC in the block design,
 // fpga/v80_bd.tcl) and the host bus as an AXI4-Lite slave (PCIe BAR through QDMA).
-module xcry_fpga_top #(parameter [63:0] TILES = 64'h0C3, parameter [63:0] MXM = 64'h003, parameter DEPTH = 1280, parameter [63:0] DRAM_BASE = 64'h0) (
+module xcry_fpga_top #(parameter [63:0] TILES = 64'h0C3, parameter [63:0] MXM = 64'h003, parameter DEPTH = 1280, parameter [63:0] DRAM_BASE = 64'h0, parameter REV = 0) (
   input clk, input rst_n,
   // host AXI4-Lite
   input [11:0] s_awaddr, input s_awvalid, output s_awready, input [31:0] s_wdata, input s_wvalid, output s_wready,
@@ -23,7 +23,7 @@ module xcry_fpga_top #(parameter [63:0] TILES = 64'h0C3, parameter [63:0] MXM = 
   wire [511:0] h_wdata, h_rdata; wire [NT-1:0] halted, busy, trap; wire [63:0] cycles;
   wire [8*FD-1:0] di, dout; wire [7:0] div_, dir, dov, dor; wire [8*FR-1:0] qi; wire [7:0] qiv, qir;
   wire [8*FA-1:0] ko; wire [7:0] kov, kor;
-  xcry_chip #(.FULL(TILES), .PRESENT(TILES), .MC_STUB(0), .DEPTH(DEPTH), .MXM(MXM)) chip (.clk(clk), .rst(rst),
+  xcry_chip #(.FULL(TILES), .PRESENT(TILES), .MC_STUB(0), .DEPTH(DEPTH), .MXM(MXM), .REV(REV)) chip (.clk(clk), .rst(rst),
     .h_valid(h_valid), .h_we(h_we), .h_sel(h_sel), .h_tile(h_tile), .h_addr(h_addr), .h_wdata(h_wdata),
     .h_ready(h_ready), .h_rvalid(h_rvalid), .h_rdata(h_rdata), .halted(halted), .busy(busy), .trap(trap),
     .cycles(cycles), .mc_dump(1'b0), .mc_d_in(di), .mc_d_in_v(div_), .mc_d_in_r(dir), .mc_d_out(dout),
