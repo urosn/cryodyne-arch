@@ -13,7 +13,8 @@ module tb_chip;
   xcry_chip #(.FULL(FULL), .NMX(NMX), .MCSIZE(MCSIZE), .DEPTH(DEPTH), .REV(REV)) chip (.clk(clk), .rst(rst), .h_valid(h_valid),
     .h_we(h_we), .h_sel(h_sel), .h_tile(h_tile), .h_addr(h_addr), .h_wdata(h_wdata), .h_ready(h_ready),
     .h_rvalid(h_rvalid), .h_rdata(h_rdata), .halted(halted), .busy(busy), .trap(trap), .cycles(cycles), .mc_dump(dump),
-    .mc_d_in_r(8'd0), .mc_d_out(0), .mc_d_out_v(8'd0), .mc_q_in_r(8'd0), .mc_k_out(0), .mc_k_out_v(8'd0));
+    .mc_d_in_r(8'd0), .mc_d_out(0), .mc_d_out_v(8'd0), .mc_q_in_r(8'd0), .mc_k_out(0), .mc_k_out_v(8'd0),
+    .tck(1'b0), .tms(1'b1), .tdi(1'b0), .trst_n(1'b0), .tdo(), .tdo_en(), .test_mode(1'b0), .scan_en(1'b0), .fuse_dis(0));  // P-018: TAP held in reset
   reg [63:0] PROG [0:NMAX-1]; reg [543:0] INIT [0:NMAX-1]; reg [31:0] DUMP [0:NMAX-1];
   integer nprog, ninit, ndump, i, f, t0, maxc; reg [23:0] runm;
   task hw(input [1:0] sel, input [4:0] tl, input [31:0] a, input [511:0] d);

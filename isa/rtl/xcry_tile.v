@@ -20,9 +20,11 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
   // task 68: SEM.SIGNAL.R out (sr_*) and in (every tile's, rs_*), barrier
   output sr_v, output [4:0] sr_t, output [4:0] sr_s, input [NT-1:0] rs_v, input [NT*5-1:0] rs_t, input [NT*5-1:0] rs_s,
   output bar_req, output [31:0] bar_mask, input bar_go,
-  output halted, output busy, output trap_v, output [7:0] trap_code, output [31:0] pc
+  output halted, output busy, output trap_v, output [7:0] trap_code, output [31:0] pc,
+  // P-018: memory BIST of the tile SRAM (start honoured only while run = 0)
+  input mbist_start, output mbist_busy, output mbist_done, output mbist_fail, output [35:0] mbist_res
 );
-  localparam P = 24, LW = 512;
+  localparam P = 25, LW = 512;   // P-018: port 24 = MBIST controller
   // ---------------- SRAM
   wire [P-1:0] req, we, gnt, rv; wire [P*32-1:0] addr; wire [P*LW-1:0] wdata, rdata; wire [P*64-1:0] wbe;
   wire [63:0] hpm7;
@@ -30,6 +32,12 @@ module xcry_tile #(parameter [4:0] TILE = 0, parameter NT = 24, parameter NMX = 
     .wdata(wdata), .wbe(wbe), .gnt(gnt), .rvalid(rv), .rdata(rdata), .hpm7(hpm7));
   assign req[21] = h_req; assign we[21] = h_we; assign addr[21*32 +: 32] = h_addr; assign wdata[21*LW +: LW] = h_wdata;
   assign wbe[21*64 +: 64] = {64{1'b1}}; assign h_gnt = gnt[21]; assign h_rvalid = rv[21]; assign h_rdata = rdata[21*LW +: LW];
+  // P-018: MBIST controller on port 24; it may run only while the core and the units are held in reset
+  wire [31:0] mb_fa; wire [3:0] mb_fe;
+  xcry_mbist #(.NB(32), .DEPTH(DEPTH), .LW(LW)) mbist (.clk(clk), .rst(rst), .start(mbist_start), .enable(!run),
+    .req(req[24]), .we(we[24]), .addr(addr[24*32 +: 32]), .wdata(wdata[24*LW +: LW]), .gnt(gnt[24]), .rvalid(rv[24]),
+    .rdata(rdata[24*LW +: LW]), .busy(mbist_busy), .done(mbist_done), .fail(mbist_fail), .fail_addr(mb_fa), .fail_elem(mb_fe));
+  assign wbe[24*64 +: 64] = {64{1'b1}}; assign mbist_res = {mb_fe, mb_fa};
   // ---------------- core
   wire c_rst = rst || !run;
   wire d_req, d_we, d_gnt, d_rv; wire [31:0] d_addr; wire [511:0] d_wdata, d_rdata; wire [63:0] d_wbe;

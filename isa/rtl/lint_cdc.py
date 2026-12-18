@@ -5,8 +5,10 @@
 1. Verilator --lint-only -Wall on the V80 build (fpga/xcry_v80_wrap.v down to every unit): errors must be 0;
    warnings are counted per kind, with the files they come from.
 2. Clock domains: every always block of the synthesised RTL must be clocked by posedge clk, with synchronous
-   reset only (no "or posedge rst"). The design then has one clock domain and no crossing inside it; the only
-   crossings are at the V80 shell (AXI SmartConnect / NoC, fpga/v80_bd.tcl), which are AMD IP.
+   reset only (no "or posedge rst"). P-018 adds one more domain, tck of the JTAG TAP: it may appear only in
+   xcry_dft.v (TAP flip-flops, asynchronous trst_n as 1149.1 requires), and every signal between the TAP and the
+   clk domain must go through an xcry_sync2 instance (rule R4 of P-018, checked by name in xcry_chip.v). The
+   other crossings are at the V80 shell (AXI SmartConnect / NoC, fpga/v80_bd.tcl), which are AMD IP.
 3. Yosys: every synthesised module elaborates and maps (synth -flatten) without latches.
 """
 import collections
@@ -18,7 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = ["fpga/xcry_v80_wrap.v", "xcry_fpga_top.v", "xcry_mc_axi.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v",
        "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v", "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_rope.v",
-       "xcry_nif.v", "xcry_noc.v", "xcry_vpu.v", "xcry_stu.v"]
+       "xcry_nif.v", "xcry_noc.v", "xcry_vpu.v", "xcry_stu.v", "xcry_mbist.v", "xcry_dft.v"]
 SIM_ONLY = ["xcry_mc_stub.v"]          # behavioural LPDDR5X controller (the product buys controller + PHY)
 # (top, files, parameters, files read as black boxes). Task 85: the rotation unit (xcry_rope.v, 16 or 32 lanes of
 # FP32 products) does not fit the 16 GB machine when flattened into the DMA, so the DMA is checked with the unit as a
@@ -29,7 +31,14 @@ YOSYS_TOPS = [("xcry_core", ["xcry_core.v", "xcry_drain.v", "xcry_vpu.v", "fp32.
               ("xcry_rope", ["xcry_rope.v"], dict(LANES=32, WB=128), ["xcry_drain.v", "xcry_vpu.v"]),
               ("xcry_nif", ["xcry_nif.v"], {}, []),
               ("xcry_noc_router", ["xcry_noc.v"], dict(W=124, X=1, Y=1), []), ("xcry_mc_axi", ["xcry_mc_axi.v"], {}, []),
-              ("xcry_host_axil", ["xcry_mc_axi.v"], {}, [])]
+              ("xcry_host_axil", ["xcry_mc_axi.v"], {}, []),
+              ("xcry_mbist", ["xcry_mbist.v"], dict(DEPTH=16), []), ("xcry_dft_tap", ["xcry_dft.v"], {}, [])]
+# P-018: the only events allowed outside posedge clk, and the file they may appear in
+TCK_EVENTS = {"posedge tck or negedge trst_n", "negedge tck or negedge trst_n"}
+# P-018 rule R4: TAP-side signals in xcry_chip.v and the only lines that may name them (TAP instance, synchroniser)
+TAP_SIGNALS = {"j_go": ("xcry_dft_tap", "s_in"), "j_sel": ("xcry_dft_tap", "s_in"), "j_dis": ("xcry_dft_tap", "s_in"),
+               "mb_done_t": ("xcry_dft_tap", "s_out"), "mb_fail_t": ("xcry_dft_tap", "s_out"),
+               "mb_addr_t": ("xcry_dft_tap", "s_out")}
 
 
 def verilator():
@@ -55,8 +64,25 @@ def clocks():
                 if ev in ("*",):
                     continue
                 edges[ev] += 1
-                if ev != "posedge clk":
+                if ev != "posedge clk" and not (f == "xcry_dft.v" and ev in TCK_EVENTS):
                     bad.append(f"{f}:{i}: @({ev})")
+    # R4: a TAP-side signal may only appear in the TAP instance or in its synchroniser (a statement spans lines up
+    # to its semicolon, so whole statements are checked)
+    stmt, start = "", 0
+    for i, ln in enumerate(open(os.path.join(HERE, "xcry_chip.v")), 1):
+        code = ln.split("//")[0]
+        if not stmt:
+            start = i
+        stmt += code
+        if ";" not in code:
+            continue
+        if stmt.strip().startswith("wire ") and "=" not in stmt:   # declarations without assignment
+            stmt = ""
+            continue
+        for sig, ok in TAP_SIGNALS.items():
+            if re.search(r"\b" + sig + r"\b", stmt) and not re.search(r"\b(" + "|".join(ok) + r")\b", stmt):
+                bad.append(f"xcry_chip.v:{start}: TAP signal {sig} used outside the TAP / its synchroniser")
+        stmt = ""
     return edges, bad
 
 
@@ -96,8 +122,9 @@ def main():
           "## Clock domains", "",
           "| Event control | Blocks |", "| --- | ---: |"]
     L += [f"| @({e}) | {n} |" for e, n in edges.most_common()]
-    L += ["", ("All clocked blocks use posedge clk with synchronous reset: one clock domain, nothing to cross inside "
-               "the design. The FPGA top registers rst from the shell's rst_n (already synchronous to clk from "
+    L += ["", ("All clocked blocks of the clk domain use posedge clk with synchronous reset. The only other domain "
+               "is tck of the JTAG TAP (xcry_dft.v, P-018); every TAP signal crosses through xcry_sync2, checked "
+               "statement by statement in xcry_chip.v (rule R4), and the multi-bit crossings are quasi-static. The FPGA top registers rst from the shell's rst_n (already synchronous to clk from "
                "proc_sys_reset); the host AXI4-Lite and the 8 memory ports cross to the shell clocks in AMD IP "
                "(SmartConnect, NoC). The behavioural controller stub (" + ", ".join(SIM_ONLY) +
                ") has a dump event and is simulation only.") if not bad else "Other clocks:\n" + "\n".join(bad)]

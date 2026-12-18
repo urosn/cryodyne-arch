@@ -35,7 +35,12 @@ module xcry_sram #(parameter P = 4, parameter NB = 32, parameter DEPTH = 64, par
       if (we[win[g]]) begin
         for (y = 0; y < LW / 8; y = y + 1)
           if (wbe[win[g]*(LW/8) + y]) mem[a / NB][y*8 +: 8] <= wdata[win[g]*LW + y*8 +: 8];
-      end else q <= mem[a / NB];
+      end else q <= mem[a / NB]
+`ifdef XCRY_SRAM_FAULT
+        // P-018 tests only: stuck-at-1 cell (bank, line, bit) to check that MBIST finds and locates it
+        | ((g == `XCRY_SRAM_FAULT_BANK && a / NB == `XCRY_SRAM_FAULT_LINE) ? ({{(LW-1){1'b0}}, 1'b1} << `XCRY_SRAM_FAULT_BIT) : {LW{1'b0}})
+`endif
+        ;
     end
     assign bq[g] = q;
   end endgenerate

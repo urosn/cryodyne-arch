@@ -341,6 +341,26 @@ Polje `rowop` je puno (0–3), slobodni su bitovi 19–31 reči `MXn.CFG`. Kandi
 *Procena:* do ~10 % na sloju prediktora i slično kod transformera; nije simulirano. *Provera:* površina u `xcry_drain.v`,
 dobitak na celom sloju u xcrysim-u.
 
+**P-018 · 19. dec 2026 · Testabilnost (DFT) u RTL-u: JTAG, MBIST, isključivanje polja (predlog, nije zamrznuto)**
+RTL dobija ono što DFT alat kod DSP-a ne može sam da doda, a pravila pisanja RTL-a čuvaju mesto za ono što dodaje.
+(R1) Svaki SRAM polja dostupan je kontroleru MBIST-a (March C-, dve pozadine, 20 operacija po liniji) dok je polje
+zaustavljeno; rezultat (gotovo, greška, prva loša linija, element) izlazi iz polja. (R2) Svako polje može da se isključi,
+osiguračima (`fuse_dis`, kupljeni makro) ili preko JTAG-a: drži se u resetu, njegovi portovi na mrežama primaju i odbacuju
+svaki flit i ništa ne šalju, a ruteri (van polja) rade dalje. To je osnova za prodaju čipova sa lošim poljem kao slabije
+verzije i deo stavke „osigurači i registar ispravnih polja“ iz P-010. (R3) `test_mode` drži sva polja u resetu; `scan_en`,
+scan lance, kontrolere takta za test na punoj brzini (OCC) i granični registar (boundary scan) ubacuje DFT alat; RTL ne sme
+imati lečeve, kombinacione petlje ni gejtovanje takta mimo ćelije za to. (R4) Dva taktna domena: `clk` i `tck` (samo TAP);
+svaki prelaz kroz `xcry_sync2`, višebitni prelazi su kvazi-statični (menjaju se samo dok su polja zaustavljena ili posle
+MBIST-a); proverava `lint_cdc.py`, iskaz po iskaz. (R5) IDCODE nosi privremen kod proizvođača 0x000 do dobijanja JEDEC
+JEP106 koda. (R6) Kod DSP-a ostaju: ubacivanje scan lanaca, ATPG, OCC, granični registar, omotači i popravka memorija
+redundantnim redovima, provera ekvivalencije; njihovi izveštaji su kriterijum predaje (ICD-3).
+*Urađeno (19. dec 2026):* `isa/rtl/xcry_dft.v` (TAP po IEEE 1149.1: IDCODE, BYPASS, DFT_CTRL, TILE_DIS, MBIST_STAT,
+MBIST_ADDR; `xcry_sync2`), `isa/rtl/xcry_mbist.v` (port 24 SRAM-a polja), `xcry_tile.v`, `xcry_chip.v`, `tb_dft.v`
+(11 provera, prolaze i sa ubačenom greškom ćelije, koju MBIST nalazi i tačno locira). Yosys: kontroler ~1,8 k ćelija, TAP
+~1,0 k, bez lečeva. Detalji, šta nije urađeno i kako pokrenuti: `step2/P018_DFT.md`.
+*Otvoreno:* popravka redova (zavisi od makroa iz generatora memorije), model osiguračkog makroa, petlja i BIST PHY-ja
+(PCIe, LPDDR5X; dolaze sa kupljenim IP-om), isključivanje po nizu umesto po polju (Q-032).
+
 ## Otvorena pitanja
 
 Napomena (12. dec 2026): Q-022 (površina SerDes-a pored LPDDR5X) i Q-023 (neravnoteža eksperata među čipovima)
@@ -567,3 +587,7 @@ neporavnat pristup je ALIGN. Usput ispravljeno u RTL-u: PC izuzetka (bio je PC +
 Otvoreno ostaje izvršavanje binarnog koda u xcrysim-u (zvanični riscv-arch-test) i privilegovani CSR-ovi, ako ikad zatrebaju.
 Detalji: `isa/CHANGES_v0.4.2.md`.
 
+**Q-032 · Zrnatost isključivanja: polje ili niz (19. dec 2026).** P-018 isključuje celo polje (2 niza, SRAM, jezgro, DMA,
+VPU, STU). Loš niz tada odnosi i ispravan susedni niz i ceo SRAM polja. Isključivanje po nizu daje više čipova po
+pločici sa većim brojem aktivnih nizova (npr. 95 ili 94 umesto 94 ili 92 od 96), ali traži da raspoređivač i kompajler
+znaju za polje sa jednim nizom. Odluka posle modela prinosa za 14 nm (gustina defekata od livnice) i cene u `xcc`-u.

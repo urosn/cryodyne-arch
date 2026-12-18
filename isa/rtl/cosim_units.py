@@ -1081,7 +1081,7 @@ def unit_e_all():
 # ============================================================ 20i / 20j / 20k: tile core and chip top
 CHIP_SRC = ["tb_chip.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v", "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v",
             "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_rope.v", "xcry_nif.v", "xcry_noc.v", "xcry_mc_stub.v", "xcry_vpu.v",
-            "xcry_stu.v"]
+            "xcry_stu.v", "xcry_mbist.v", "xcry_dft.v"]
 CHIP_DEPTH = 256                     # lines per bank in simulation: 512 KB per tile
 
 

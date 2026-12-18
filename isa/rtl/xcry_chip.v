@@ -11,6 +11,13 @@
 // Status: halted / busy / trap per tile. FULL selects the tiles that carry MX0, VPU and STU (the others have
 // core, DMA and SRAM only, and with REV = 1 they stay rev D: no rotation engine) so that simulation and the 4-tile
 // FPGA build (20l) stay small.
+//
+// P-018 (DFT): JTAG TAP (tck, tms, tdi, tdo, trst_n; xcry_dft.v) with MBIST start / status of every tile and a
+// tile disable mask; fuse_dis = disable mask from the fuse macro (bought IP; harvested tiles of a binned part).
+// A disabled tile is held in reset whatever the run bits say, and its mesh ports sink every flit sent to it and
+// send nothing, so the routers (outside the tile) keep the mesh working around it. test_mode = 1 (scan test)
+// holds every tile in reset; scan_en is reserved for the DFT tool, which inserts the scan chains, the on-chip clock
+// controllers and the boundary register (P-018, what the RTL must and must not do).
 module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL = 64'hFFFFFF, parameter NMX = 1,
                    parameter [63:0] PRESENT = 64'hFFFFFF, parameter MC_STUB = 1, parameter MC_LAT = 0,
                    parameter MCSIZE = 65536, parameter DEPTH = 1280, parameter [63:0] MXM = 64'hFFFFFF, parameter REV = 0) (
@@ -23,7 +30,10 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
   output [8*(1597+COLS*ROWS)-1:0] mc_d_in, output [7:0] mc_d_in_v, input [7:0] mc_d_in_r,
   input [8*(1597+COLS*ROWS)-1:0] mc_d_out, input [7:0] mc_d_out_v, output [7:0] mc_d_out_r,
   output [8*(125+COLS*ROWS)-1:0] mc_q_in, output [7:0] mc_q_in_v, input [7:0] mc_q_in_r,
-  input [8*(9+COLS*ROWS)-1:0] mc_k_out, input [7:0] mc_k_out_v, output [7:0] mc_k_out_r
+  input [8*(9+COLS*ROWS)-1:0] mc_k_out, input [7:0] mc_k_out_v, output [7:0] mc_k_out_r,
+  // P-018: test access and harvesting
+  input tck, input tms, input tdi, input trst_n, output tdo, output tdo_en,
+  input test_mode, input scan_en, input [COLS*ROWS-1:0] fuse_dis
 );
 // MXM: of the FULL tiles, those that carry MX0 (the 4-tile V80 build fits two 64 x 64 arrays, see fpga/README.md).
 // PRESENT: tiles that exist (the 4-tile FPGA build keeps the 6 x 4 mesh and leaves 20 tile slots empty).
@@ -31,6 +41,22 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
   reg [63:0] cyc; always @(posedge clk) cyc <= rst ? 64'd0 : cyc + 1; assign cycles = cyc;
   reg [NT-1:0] run;
   always @(posedge clk) if (rst) run <= 0; else if (h_valid && h_we && h_sel == 2) run <= h_wdata[NT-1:0];
+  // ---------------- P-018: DFT. TAP in the tck domain; every crossing through xcry_sync2 (quasi-static, rule R4)
+  wire j_go; wire [4:0] j_sel; wire [NT-1:0] j_dis;
+  wire [NT-1:0] mb_busy, mb_done, mb_fail; wire [NT*36-1:0] mb_res;
+  wire [NT-1:0] mb_done_t, mb_fail_t; wire [35:0] mb_addr_t;
+  wire go_s; wire [4:0] sel_s; wire [NT-1:0] jdis_s;
+  xcry_dft_tap #(.NT(NT)) tap (.tck(tck), .tms(tms), .tdi(tdi), .trst_n(trst_n), .tdo(tdo), .tdo_en(tdo_en),
+    .mbist_go(j_go), .tile_sel(j_sel), .tile_dis(j_dis), .mb_done(mb_done_t), .mb_fail(mb_fail_t), .mb_addr(mb_addr_t));
+  xcry_sync2 #(.W(1 + 5 + NT)) s_in (.clk(clk), .rst(rst), .d({j_go, j_sel, j_dis}), .q({go_s, sel_s, jdis_s}));
+  xcry_sync2 #(.W(2 * NT + 36)) s_out (.clk(tck), .rst(1'b0), .d({mb_done, mb_fail, mb_res[sel_s*36 +: 36]}),
+    .q({mb_done_t, mb_fail_t, mb_addr_t}));
+  reg go_d; always @(posedge clk) go_d <= rst ? 1'b0 : go_s;
+  wire mb_start = go_s && !go_d;                        // rising edge of mbist_go
+  wire [NT-1:0] dis = fuse_dis | jdis_s;                 // tiles switched off (fuses or JTAG)
+  wire [NT-1:0] run_e = test_mode ? {NT{1'b0}} : run & ~dis;
+  // scan_en drives nothing in RTL: the DFT tool connects it to the scan flip-flops it inserts
+  wire unused_scan_en = scan_en;
   // ---------------- meshes
   wire [NT*FD-1:0] dti, dto; wire [NT-1:0] dtiv, dtir, dtov, dtor;
   wire [NT*FR-1:0] qti, qto; wire [NT-1:0] qtiv, qtir, qtov, qtor;
@@ -108,20 +134,28 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
       assign qtiv[g] = 0; assign qtor[g] = 1'b1; assign kti[g*FA +: FA] = 0; assign ktiv[g] = 0; assign ktor[g] = 1'b1;
       assign halted[g] = 1'b1; assign busy[g] = 1'b0; assign trap[g] = 1'b0;
       assign srv[g] = 1'b0; assign srt[g*5 +: 5] = 0; assign srs[g*5 +: 5] = 0; assign brq[g] = 1'b0; assign bmk[g*32 +: 32] = 0;
+      assign mb_busy[g] = 1'b0; assign mb_done[g] = 1'b0; assign mb_fail[g] = 1'b0; assign mb_res[g*36 +: 36] = 0;
     end else begin : on
     wire tv; wire [7:0] tc; wire [31:0] pc;
+    // P-018: a disabled tile sends nothing and sinks what it receives
+    wire t_dv, t_dr, t_qv, t_qr, t_kv, t_kr, t_hl, t_by, t_sv, t_bq;
+    assign dtiv[g] = t_dv & ~dis[g]; assign dtor[g] = t_dr | dis[g]; assign qtiv[g] = t_qv & ~dis[g];
+    assign qtor[g] = t_qr | dis[g]; assign ktiv[g] = t_kv & ~dis[g]; assign ktor[g] = t_kr | dis[g];
+    assign halted[g] = t_hl | dis[g]; assign busy[g] = t_by & ~dis[g]; assign srv[g] = t_sv & ~dis[g];
+    assign brq[g] = t_bq & ~dis[g];
     xcry_tile #(.TILE(g), .NT(NT), .NMX(FM ? NMX : 0), .VPU(F), .STU(F), .DEPTH(DEPTH), .REV(F ? REV : 0)) t (.clk(clk), .rst(rst),
-      .run(run[g]), .h_im_we(h_valid && h_we && h_sel == 0 && h_tile == g), .h_im_addr(h_addr), .h_im_data(h_wdata[31:0]),
+      .run(run_e[g]), .h_im_we(h_valid && h_we && h_sel == 0 && h_tile == g), .h_im_addr(h_addr), .h_im_data(h_wdata[31:0]),
       .h_req(h_valid && h_sel == 1 && h_tile == g), .h_we(h_we), .h_addr(h_addr), .h_wdata(h_wdata),
       .h_gnt(hg[g]), .h_rvalid(hr[g]), .h_rdata(hd[g*512 +: 512]),
-      .d_out(dti[g*FD +: FD]), .d_out_v(dtiv[g]), .d_out_r(dtir[g]), .d_in(dto[g*FD +: FD]), .d_in_v(dtov[g]),
-      .d_in_r(dtor[g]), .q_out(qti[g*FR +: FR]), .q_out_v(qtiv[g]), .q_out_r(qtir[g]), .q_in(qto[g*FR +: FR]),
-      .q_in_v(qtov[g]), .q_in_r(qtor[g]), .k_out(kti[g*FA +: FA]), .k_out_v(ktiv[g]), .k_out_r(ktir[g]),
-      .k_in(kto[g*FA +: FA]), .k_in_v(ktov[g]), .k_in_r(ktor[g]), .cyc(cyc), .sr_v(srv[g]), .sr_t(srt[g*5 +: 5]),
-      .sr_s(srs[g*5 +: 5]), .rs_v(rsv), .rs_t(rst_), .rs_s(rss), .bar_req(brq[g]), .bar_mask(bmk[g*32 +: 32]),
-      .bar_go(bgo[g]), .halted(halted[g]), .busy(busy[g]),
-      .trap_v(tv), .trap_code(tc), .pc(pc));
-    reg tr; always @(posedge clk) if (rst || !run[g]) tr <= 0; else if (tv) tr <= 1'b1;
+      .d_out(dti[g*FD +: FD]), .d_out_v(t_dv), .d_out_r(dtir[g]), .d_in(dto[g*FD +: FD]), .d_in_v(dtov[g] & ~dis[g]),
+      .d_in_r(t_dr), .q_out(qti[g*FR +: FR]), .q_out_v(t_qv), .q_out_r(qtir[g]), .q_in(qto[g*FR +: FR]),
+      .q_in_v(qtov[g] & ~dis[g]), .q_in_r(t_qr), .k_out(kti[g*FA +: FA]), .k_out_v(t_kv), .k_out_r(ktir[g]),
+      .k_in(kto[g*FA +: FA]), .k_in_v(ktov[g] & ~dis[g]), .k_in_r(t_kr), .cyc(cyc), .sr_v(t_sv), .sr_t(srt[g*5 +: 5]),
+      .sr_s(srs[g*5 +: 5]), .rs_v(rsv), .rs_t(rst_), .rs_s(rss), .bar_req(t_bq), .bar_mask(bmk[g*32 +: 32]),
+      .bar_go(bgo[g]), .halted(t_hl), .busy(t_by),
+      .trap_v(tv), .trap_code(tc), .pc(pc), .mbist_start(mb_start & ~run_e[g]), .mbist_busy(mb_busy[g]),
+      .mbist_done(mb_done[g]), .mbist_fail(mb_fail[g]), .mbist_res(mb_res[g*36 +: 36]));
+    reg tr; always @(posedge clk) if (rst || !run_e[g]) tr <= 0; else if (tv) tr <= 1'b1;
     assign trap[g] = tr;
 `ifndef SYNTHESIS
     always @(posedge clk) if (tv) $display("TRAP tile %0d code %02x pc %0d", g, tc, pc);
