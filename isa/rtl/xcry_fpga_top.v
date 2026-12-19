@@ -28,7 +28,11 @@ module xcry_fpga_top #(parameter [63:0] TILES = 64'h0C3, parameter [63:0] MXM = 
     .h_ready(h_ready), .h_rvalid(h_rvalid), .h_rdata(h_rdata), .halted(halted), .busy(busy), .trap(trap),
     .cycles(cycles), .mc_dump(1'b0), .mc_d_in(di), .mc_d_in_v(div_), .mc_d_in_r(dir), .mc_d_out(dout),
     .mc_d_out_v(dov), .mc_d_out_r(dor), .mc_q_in(qi), .mc_q_in_v(qiv), .mc_q_in_r(qir), .mc_k_out(ko),
-    .mc_k_out_v(kov), .mc_k_out_r(kor));
+    .mc_k_out_v(kov), .mc_k_out_r(kor),
+    // P-018: the Xcry TAP is held in reset on the V80 (the device JTAG belongs to the AMD shell; a later build can
+    // reach the TAP through a BSCAN primitive); no fuses, no scan
+    .tck(1'b0), .tms(1'b1), .tdi(1'b0), .trst_n(1'b0), .tdo(), .tdo_en(), .test_mode(1'b0), .scan_en(1'b0),
+    .fuse_dis({NT{1'b0}}));
   xcry_host_axil #(.NT(NT)) host (.clk(clk), .rst(rst), .s_awaddr(s_awaddr), .s_awvalid(s_awvalid),
     .s_awready(s_awready), .s_wdata(s_wdata), .s_wvalid(s_wvalid), .s_wready(s_wready), .s_bresp(s_bresp),
     .s_bvalid(s_bvalid), .s_bready(s_bready), .s_araddr(s_araddr), .s_arvalid(s_arvalid), .s_arready(s_arready),
