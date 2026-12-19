@@ -28,7 +28,7 @@ Not rerun to completion here: the whole `lint_cdc.py` report (the environment ra
 during the Yosys runs of modules this change does not touch), `cosim_units.py fpga` (~1 h) and the unit benches
 (`mxu`, `dma`, `vpu`, `stu`, `unit_e`), which do not contain the core.
 
-## Found on the way (not changed here)
+## Found on the way (fixed in the next PR, 19 Dec 2026: all 9 tests of the file pass with XCRY_SLOW=1)
 
 `tests/test_rv32im_conformance.py::test_rtl_trap_codes_and_issue_pc` fails on main too (XCRY_SLOW=1), before the RTL
 runs: it enables xcrysim traps with `functools.partial(Chip, traps=True)`, but `chip_case` now passes `traps=False`

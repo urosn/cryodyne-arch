@@ -242,16 +242,13 @@ def test_rtl_loads_stores_jumps_match_xcrysim():
 def test_rtl_trap_codes_and_issue_pc():
     """ECALL (0x0B), neporavnat lh (ALIGN 0x04) i nedodeljen funct7 VPU-a (ILLEGAL 0x01, ranije SHAPE): kod i PC
     instrukcije koja je izazvala izuzetak (ranije je RTL javljao PC + 4)."""
-    import functools
     import cosim_units as CU
     w = (7 << 25) | (2 << 20) | (1 << 15) | (3 << 7) | 0x2B
-    chip = CU.X.Chip
-    CU.X.Chip = functools.partial(chip, traps=True)
-    try:
-        for src, note in (("    li t0, 5\n    ecall\n    wfi\n", "TRAP tile 0 code 0b pc 4"),
-                          ("    li t0, 0x1001\n    lh t1, 0(t0)\n    wfi\n", "TRAP tile 0 code 04 pc 8"),
-                          (f"    .insn 0x{w:08x}\n    wfi\n", "TRAP tile 0 code 01 pc 0")):
-            r = CU.chip_case("trap", {0: src}, lambda ch: None, maxc=20000)
-            assert r["notes"] == [note], r["notes"]
-    finally:
-        CU.X.Chip = chip
+    # chip_case(traps=True) turns xcrysim traps on and returns both sides' traps (the old functools.partial on
+    # X.Chip was overridden by chip_case's explicit traps=False, so xcrysim raised on the ecall)
+    for src, code, note in (("    li t0, 5\n    ecall\n    wfi\n", 0x0B, "TRAP tile 0 code 0b pc 4"),
+                            ("    li t0, 0x1001\n    lh t1, 0(t0)\n    wfi\n", 0x04, "TRAP tile 0 code 04 pc 8"),
+                            (f"    .insn 0x{w:08x}\n    wfi\n", 0x01, "TRAP tile 0 code 01 pc 0")):
+        r = CU.chip_case("trap", {0: src}, lambda ch: None, maxc=20000, traps=True)
+        assert note in r["notes"], r["notes"]
+        assert r["sim_traps"] == r["rtl_traps"] == [(0, code)], (r["sim_traps"], r["rtl_traps"])
