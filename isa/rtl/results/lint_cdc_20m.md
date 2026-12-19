@@ -33,7 +33,7 @@ All clocked blocks use posedge clk with synchronous reset: one clock domain, not
 
 | Module | Maps, no latch | Cells | Note |
 | --- | --- | ---: | --- |
-| xcry_core | yes | 103126 |  |
+| xcry_core | yes | 105583 |  |
 | xcry_dma REV 1 | yes | 255884 |  |
 | xcry_rope LANES 16, WB 64 | yes | 236032 |  |
 | xcry_rope LANES 32, WB 128 | yes | 244284 |  |
