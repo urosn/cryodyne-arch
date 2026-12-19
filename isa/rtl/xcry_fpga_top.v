@@ -32,7 +32,8 @@ module xcry_fpga_top #(parameter [63:0] TILES = 64'h0C3, parameter [63:0] MXM = 
     // P-018: the Xcry TAP is held in reset on the V80 (the device JTAG belongs to the AMD shell; a later build can
     // reach the TAP through a BSCAN primitive); no fuses, no scan
     .tck(1'b0), .tms(1'b1), .tdi(1'b0), .trst_n(1'b0), .tdo(), .tdo_en(), .test_mode(1'b0), .scan_en(1'b0),
-    .fuse_dis({NT{1'b0}}));
+    .fuse_dis({NT{1'b0}}),
+    .mc_clk(clk));   // P-019: on the V80 the clock crossing to the memory is in the AMD NoC (MC_ASYNC = 0)
   xcry_host_axil #(.NT(NT)) host (.clk(clk), .rst(rst), .s_awaddr(s_awaddr), .s_awvalid(s_awvalid),
     .s_awready(s_awready), .s_wdata(s_wdata), .s_wvalid(s_wvalid), .s_wready(s_wready), .s_bresp(s_bresp),
     .s_bvalid(s_bvalid), .s_bready(s_bready), .s_araddr(s_araddr), .s_arvalid(s_arvalid), .s_arready(s_arready),

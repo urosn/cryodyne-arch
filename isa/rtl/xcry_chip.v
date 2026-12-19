@@ -20,7 +20,8 @@
 // controllers and the boundary register (P-018, what the RTL must and must not do).
 module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL = 64'hFFFFFF, parameter NMX = 1,
                    parameter [63:0] PRESENT = 64'hFFFFFF, parameter MC_STUB = 1, parameter MC_LAT = 0,
-                   parameter MCSIZE = 65536, parameter DEPTH = 1280, parameter [63:0] MXM = 64'hFFFFFF, parameter REV = 0) (
+                   parameter MCSIZE = 65536, parameter DEPTH = 1280, parameter [63:0] MXM = 64'hFFFFFF, parameter REV = 0,
+                   parameter MC_ASYNC = 0) (
   input clk, input rst,
   input h_valid, input h_we, input [1:0] h_sel, input [4:0] h_tile, input [31:0] h_addr, input [511:0] h_wdata,
   output h_ready, output h_rvalid, output reg [511:0] h_rdata,
@@ -33,7 +34,10 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
   input [8*(9+COLS*ROWS)-1:0] mc_k_out, input [7:0] mc_k_out_v, output [7:0] mc_k_out_r,
   // P-018: test access and harvesting
   input tck, input tms, input tdi, input trst_n, output tdo, output tdo_en,
-  input test_mode, input scan_en, input [COLS*ROWS-1:0] fuse_dis
+  input test_mode, input scan_en, input [COLS*ROWS-1:0] fuse_dis,
+  // P-019: clock of the LPDDR5X controller side. MC_ASYNC = 1: every controller port crosses through xcry_afifo and
+  // the mc_* ports (or the stub) live in mc_clk; MC_ASYNC = 0: one clock, mc_clk unused
+  input mc_clk
 );
 // MXM: of the FULL tiles, those that carry MX0 (the 4-tile V80 build fits two 64 x 64 arrays, see fpga/README.md).
 // PRESENT: tiles that exist (the 4-tile FPGA build keeps the 6 x 4 mesh and leaves 20 tile slots empty).
@@ -78,20 +82,49 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
     .e_out_v(keov), .e_out_r(keor));
   // ---------------- LPDDR5X controller ports (north row: k = 0..3, south row: k = 4..7)
   genvar g, e;
+  // P-019: reset of the controller side, brought into mc_clk (single bit, xcry_sync2); rst must last >= 3 mc_clk cycles
+  wire mc_rst;
+  generate if (MC_ASYNC) begin : mcr
+    xcry_sync2 #(.W(1)) s_mcrst (.clk(mc_clk), .rst(1'b0), .d(rst), .q(mc_rst));
+  end else begin : mcr0
+    assign mc_rst = rst;
+  end endgenerate
+  wire mck = MC_ASYNC ? mc_clk : clk;                     // clock of the controller side
   generate for (e = 0; e < 2 * COLS; e = e + 1) begin : eg
     localparam C = e % COLS, NORTH = e < COLS;
     localparam KI = (C == 0) ? 0 : (C == 2) ? 1 : (C == 3) ? 2 : (C == 5) ? 3 : -1;
-    if (KI >= 0 && MC_STUB) begin : mc
-      xcry_mc_stub #(.NT(NT), .K(NORTH ? KI : KI + 4), .SIZE(MCSIZE), .LAT(MC_LAT)) m (.clk(clk), .rst(rst),
-        .d_in(deo[e*FD +: FD]), .d_in_v(deov[e]), .d_in_r(deor[e]), .d_out(dei[e*FD +: FD]), .d_out_v(deiv[e]),
-        .d_out_r(deir[e]), .q_in(qeo[e*FR +: FR]), .q_in_v(qeov[e]), .q_in_r(qeor[e]),
-        .k_out(kei[e*FA +: FA]), .k_out_v(keiv[e]), .k_out_r(keir[e]), .dump(mc_dump));
-    end else if (KI >= 0) begin : port
-      localparam K = NORTH ? KI : KI + 4;
-      assign mc_d_in[K*FD +: FD] = deo[e*FD +: FD]; assign mc_d_in_v[K] = deov[e]; assign deor[e] = mc_d_in_r[K];
-      assign dei[e*FD +: FD] = mc_d_out[K*FD +: FD]; assign deiv[e] = mc_d_out_v[K]; assign mc_d_out_r[K] = deir[e];
-      assign mc_q_in[K*FR +: FR] = qeo[e*FR +: FR]; assign mc_q_in_v[K] = qeov[e]; assign qeor[e] = mc_q_in_r[K];
-      assign kei[e*FA +: FA] = mc_k_out[K*FA +: FA]; assign keiv[e] = mc_k_out_v[K]; assign mc_k_out_r[K] = keir[e];
+    if (KI >= 0) begin : cp
+      // controller-side view of the edge port (c_*): in mc_clk when MC_ASYNC, else the mesh signals themselves
+      wire [FD-1:0] c_di, c_do; wire c_div, c_dir, c_dov, c_dor;
+      wire [FR-1:0] c_qi; wire c_qiv, c_qir;
+      wire [FA-1:0] c_ko; wire c_kov, c_kor;
+      if (MC_ASYNC) begin : x
+        // P-019: the four streams of the port cross through xcry_afifo (depth 4)
+        xcry_afifo #(.W(FD), .AW(2)) f_di (.wclk(clk), .wrst(rst), .w_valid(deov[e]), .w_data(deo[e*FD +: FD]),
+          .w_ready(deor[e]), .rclk(mc_clk), .rrst(mc_rst), .r_valid(c_div), .r_data(c_di), .r_ready(c_dir));
+        xcry_afifo #(.W(FD), .AW(2)) f_do (.wclk(mc_clk), .wrst(mc_rst), .w_valid(c_dov), .w_data(c_do),
+          .w_ready(c_dor), .rclk(clk), .rrst(rst), .r_valid(deiv[e]), .r_data(dei[e*FD +: FD]), .r_ready(deir[e]));
+        xcry_afifo #(.W(FR), .AW(2)) f_qi (.wclk(clk), .wrst(rst), .w_valid(qeov[e]), .w_data(qeo[e*FR +: FR]),
+          .w_ready(qeor[e]), .rclk(mc_clk), .rrst(mc_rst), .r_valid(c_qiv), .r_data(c_qi), .r_ready(c_qir));
+        xcry_afifo #(.W(FA), .AW(2)) f_ko (.wclk(mc_clk), .wrst(mc_rst), .w_valid(c_kov), .w_data(c_ko),
+          .w_ready(c_kor), .rclk(clk), .rrst(rst), .r_valid(keiv[e]), .r_data(kei[e*FA +: FA]), .r_ready(keir[e]));
+      end else begin : d
+        assign c_di = deo[e*FD +: FD]; assign c_div = deov[e]; assign deor[e] = c_dir;
+        assign dei[e*FD +: FD] = c_do; assign deiv[e] = c_dov; assign c_dor = deir[e];
+        assign c_qi = qeo[e*FR +: FR]; assign c_qiv = qeov[e]; assign qeor[e] = c_qir;
+        assign kei[e*FA +: FA] = c_ko; assign keiv[e] = c_kov; assign c_kor = keir[e];
+      end
+      if (MC_STUB) begin : mc
+        xcry_mc_stub #(.NT(NT), .K(NORTH ? KI : KI + 4), .SIZE(MCSIZE), .LAT(MC_LAT)) m (.clk(mck), .rst(mc_rst),
+          .d_in(c_di), .d_in_v(c_div), .d_in_r(c_dir), .d_out(c_do), .d_out_v(c_dov), .d_out_r(c_dor),
+          .q_in(c_qi), .q_in_v(c_qiv), .q_in_r(c_qir), .k_out(c_ko), .k_out_v(c_kov), .k_out_r(c_kor), .dump(mc_dump));
+      end else begin : port
+        localparam K = NORTH ? KI : KI + 4;
+        assign mc_d_in[K*FD +: FD] = c_di; assign mc_d_in_v[K] = c_div; assign c_dir = mc_d_in_r[K];
+        assign c_do = mc_d_out[K*FD +: FD]; assign c_dov = mc_d_out_v[K]; assign mc_d_out_r[K] = c_dor;
+        assign mc_q_in[K*FR +: FR] = c_qi; assign mc_q_in_v[K] = c_qiv; assign c_qir = mc_q_in_r[K];
+        assign c_ko = mc_k_out[K*FA +: FA]; assign c_kov = mc_k_out_v[K]; assign mc_k_out_r[K] = c_kor;
+      end
     end else begin : none
       assign dei[e*FD +: FD] = 0; assign deiv[e] = 0; assign deor[e] = 1'b1;
       assign qeor[e] = 1'b1; assign kei[e*FA +: FA] = 0; assign keiv[e] = 0;

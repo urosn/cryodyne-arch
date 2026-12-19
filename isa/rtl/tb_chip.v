@@ -6,15 +6,19 @@
 `timescale 1ns/1ps
 module tb_chip;
   parameter [63:0] FULL = 64'h1; parameter NMX = 1, NMAX = 16384, MCSIZE = 65536, DEPTH = 1280, REV = 0;
+  // P-019: MCA = 1 puts the LPDDR5X controller stubs on their own clock (half period MCH ns, clk: 1 ns)
+  parameter MCA = 0; parameter real MCH = 1.37;
   reg clk = 0, rst = 1, dump = 0;
   always #1 clk = ~clk;
+  reg mclk = 0; always #(MCH) mclk = ~mclk;
   reg h_valid = 0, h_we = 0; reg [1:0] h_sel = 0; reg [4:0] h_tile = 0; reg [31:0] h_addr = 0; reg [511:0] h_wdata = 0;
   wire h_ready, h_rvalid; wire [511:0] h_rdata; wire [23:0] halted, busy, trap; wire [63:0] cycles;
-  xcry_chip #(.FULL(FULL), .NMX(NMX), .MCSIZE(MCSIZE), .DEPTH(DEPTH), .REV(REV)) chip (.clk(clk), .rst(rst), .h_valid(h_valid),
+  xcry_chip #(.FULL(FULL), .NMX(NMX), .MCSIZE(MCSIZE), .DEPTH(DEPTH), .REV(REV), .MC_ASYNC(MCA)) chip (.clk(clk), .rst(rst), .h_valid(h_valid),
     .h_we(h_we), .h_sel(h_sel), .h_tile(h_tile), .h_addr(h_addr), .h_wdata(h_wdata), .h_ready(h_ready),
     .h_rvalid(h_rvalid), .h_rdata(h_rdata), .halted(halted), .busy(busy), .trap(trap), .cycles(cycles), .mc_dump(dump),
     .mc_d_in_r(8'd0), .mc_d_out(0), .mc_d_out_v(8'd0), .mc_q_in_r(8'd0), .mc_k_out(0), .mc_k_out_v(8'd0),
-    .tck(1'b0), .tms(1'b1), .tdi(1'b0), .trst_n(1'b0), .tdo(), .tdo_en(), .test_mode(1'b0), .scan_en(1'b0), .fuse_dis(0));  // P-018: TAP held in reset
+    .tck(1'b0), .tms(1'b1), .tdi(1'b0), .trst_n(1'b0), .tdo(), .tdo_en(), .test_mode(1'b0), .scan_en(1'b0), .fuse_dis(0),  // P-018: TAP held in reset
+    .mc_clk(MCA ? mclk : clk));
   reg [63:0] PROG [0:NMAX-1]; reg [543:0] INIT [0:NMAX-1]; reg [31:0] DUMP [0:NMAX-1];
   integer nprog, ninit, ndump, i, f, t0, maxc; reg [23:0] runm;
   task hw(input [1:0] sel, input [4:0] tl, input [31:0] a, input [511:0] d);
@@ -31,7 +35,7 @@ module tb_chip;
     if (!$value$plusargs("RUN=%h", runm)) runm = 1;
     if (!$value$plusargs("MAXC=%d", maxc)) maxc = 200000;
     $readmemh("prog.hex", PROG); $readmemh("init.hex", INIT); $readmemh("dump.hex", DUMP);
-    repeat (3) @(negedge clk); rst = 0;
+    repeat (MCA ? 20 : 3) @(negedge clk); rst = 0;   // P-019: >= 3 mc_clk cycles
     for (i = 0; i < nprog; i = i + 1) hw(0, PROG[i][63:56], PROG[i][55:32], {480'd0, PROG[i][31:0]});
     for (i = 0; i < ninit; i = i + 1) hw(1, INIT[i][543:536], INIT[i][535:512], INIT[i][511:0]);
     hw(2, 0, 0, {488'd0, runm});
