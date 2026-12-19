@@ -21,7 +21,7 @@ module tb_dft;
     .cycles(cycles), .mc_dump(1'b0), .mc_d_in(), .mc_d_in_v(), .mc_d_in_r(8'd0), .mc_d_out(0), .mc_d_out_v(8'd0),
     .mc_d_out_r(), .mc_q_in(), .mc_q_in_v(), .mc_q_in_r(8'd0), .mc_k_out(0), .mc_k_out_v(8'd0), .mc_k_out_r(),
     .tck(tck), .tms(tms), .tdi(tdi), .trst_n(trst_n), .tdo(tdo), .tdo_en(tdo_en), .test_mode(1'b0),
-    .scan_en(1'b0), .fuse_dis(fuse));
+    .scan_en(1'b0), .fuse_dis(fuse), .mc_clk(clk));
   integer errors = 0;
   task check(input cond, input [8*64-1:0] what);
     begin

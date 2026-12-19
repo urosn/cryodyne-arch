@@ -361,6 +361,21 @@ MBIST_ADDR; `xcry_sync2`), `isa/rtl/xcry_mbist.v` (port 24 SRAM-a polja), `xcry_
 *Otvoreno:* popravka redova (zavisi od makroa iz generatora memorije), model osiguračkog makroa, petlja i BIST PHY-ja
 (PCIe, LPDDR5X; dolaze sa kupljenim IP-om), isključivanje po nizu umesto po polju (Q-032).
 
+**P-019 · 19. dec 2026 · Plan taktova i prelazi između domena (predlog, nije zamrznuto)**
+(C1) Sve što projektujemo sami radi na jednom taktu `clk`; nove domene uvode samo kupljeni IP (`mc_clk` kontrolera
+LPDDR5X, `pcie_clk`, `k1l_clk` MAC-a za K1-link) i JTAG (`tck`, P-018). (C2) Tok podataka sa više bita prelazi samo kroz
+`xcry_afifo`, pojedinačni bitovi i kvazi-statične reči samo kroz `xcry_sync2`. (C3) Reset je sinhron u svakom domenu,
+u drugi domen se unosi kroz `xcry_sync2` i traje najmanje 3 takta najsporijeg domena. (C4) `lint_cdc.py` dozvoljava
+ivicu drugog takta samo u fajlovima ta dva bloka i proverava prelaze TAP-a iskaz po iskaz. (C5) CDC alat kod DSP-a je
+potvrda, sa spiskom namernih prelaza kao ulazom (ICD-3).
+*Urađeno (19. dec 2026):* `isa/rtl/xcry_afifo.v` (Grejevi pokazivači; formalno: BMC 40 koraka, k-indukcija dubine 16
+uspešna, cover, negativna provera nalazi grešku; `formal/run_afifo.py`, `results/formal_afifo.md`), `tb_afifo.v` (tri
+odnosa taktova), `xcry_chip.v` parametar `MC_ASYNC` (četiri FIFO-a po portu kontrolera, kontroler na `mc_clk`).
+Regresija čipa: sa `MC_ASYNC = 0` identična ranijoj, sa `MC_ASYNC = 1` isti podaci bajt po bajt, drugačiji samo broj
+taktova (`results/mc_async.md`). Detalji: `step2/P019_TAKTOVI.md`.
+*Otvoreno:* `pcie_clk` i `k1l_clk` u RTL-u; u proizvodu prelaz na užoj AXI magistrali kontrolera umesto na celom flitu
+(model: ~110 k flip-flopova, reda pola mm² na 14 nm, procena); dubina FIFO-a za pun protok; Q-033.
+
 ## Otvorena pitanja
 
 Napomena (12. dec 2026): Q-022 (površina SerDes-a pored LPDDR5X) i Q-023 (neravnoteža eksperata među čipovima)
@@ -591,3 +606,9 @@ Detalji: `isa/CHANGES_v0.4.2.md`.
 VPU, STU). Loš niz tada odnosi i ispravan susedni niz i ceo SRAM polja. Isključivanje po nizu daje više čipova po
 pločici sa većim brojem aktivnih nizova (npr. 95 ili 94 umesto 94 ili 92 od 96), ali traži da raspoređivač i kompajler
 znaju za polje sa jednim nizom. Odluka posle modela prinosa za 14 nm (gustina defekata od livnice) i cene u `xcc`-u.
+
+**Q-033 · Jedan takt za ceo čip ili takt po polju (19. dec 2026).** P-019 pretpostavlja jedan `clk` za sva polja i mreže.
+Na velikom čipu na 14 nm stablo takta (ili mreža takta) preko cele površine troši snagu i teško drži razliku kašnjenja
+(skew). Alternativa je takt po polju (GALS ili mezohrono: ista učestanost, nepoznata faza), sa prelazom na svakom portu
+polja prema mreži; to je 48 do 96 novih prelaza kroz `xcry_afifo` i nekoliko taktova kašnjenja na svakom skoku mreže.
+Odlučuje se sa DSP-om u fizičkom planiranju, posle procene snage takta za izabrani čvor.

@@ -22,6 +22,9 @@ module xcry_sync2 #(parameter W = 1) (input clk, input rst, input [W-1:0] d, out
     if (rst) begin s0 <= 0; s1 <= 0; end else begin s0 <= d; s1 <= s0; end
   end
   assign q = s1;
+`ifdef FORMAL
+  initial begin s0 = 0; s1 = 0; end                    // formal start state = after reset
+`endif
 endmodule
 
 module xcry_dft_tap #(parameter NT = 24, parameter [31:0] IDCODE = 32'h0014_E001) (

@@ -1081,7 +1081,7 @@ def unit_e_all():
 # ============================================================ 20i / 20j / 20k: tile core and chip top
 CHIP_SRC = ["tb_chip.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v", "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v",
             "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_rope.v", "xcry_nif.v", "xcry_noc.v", "xcry_mc_stub.v", "xcry_vpu.v",
-            "xcry_stu.v", "xcry_mbist.v", "xcry_dft.v"]
+            "xcry_stu.v", "xcry_mbist.v", "xcry_dft.v", "xcry_afifo.v"]
 CHIP_DEPTH = 256                     # lines per bank in simulation: 512 KB per tile
 
 
@@ -1128,7 +1128,8 @@ def chip_case(name, progs, setup, consts=None, regs=None, maxc=200000, tds=None,
         # MX0 only where a program runs (simulation speed; the build has MX0 on tiles 0 and 1)
         cmd = runner("tb_fpga", FPGA_SRC, dict(DEPTH=CHIP_DEPTH, DSIZE=8 * MC_SIZE, MXM=full & 0x003))
     else:
-        cmd = runner("tb_chip", CHIP_SRC, dict(FULL=full, DEPTH=CHIP_DEPTH, MCSIZE=MC_SIZE, **({"REV": 1} if rev != "D" else {})))
+        cmd = runner("tb_chip", CHIP_SRC, dict(FULL=full, DEPTH=CHIP_DEPTH, MCSIZE=MC_SIZE, **({"REV": 1} if rev != "D" else {}),
+                                                **({"MCA": 1} if os.environ.get("XCRY_MC_ASYNC") else {})))   # P-019
     d = tempfile.mkdtemp()
     nprog = 0
     with open(os.path.join(d, "prog.hex"), "w") as f:

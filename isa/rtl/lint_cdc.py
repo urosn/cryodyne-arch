@@ -8,6 +8,8 @@
    reset only (no "or posedge rst"). P-018 adds one more domain, tck of the JTAG TAP: it may appear only in
    xcry_dft.v (TAP flip-flops, asynchronous trst_n as 1149.1 requires), and every signal between the TAP and the
    clk domain must go through an xcry_sync2 instance (rule R4 of P-018, checked by name in xcry_chip.v). The
+   P-019: multi-bit streams cross only through xcry_afifo (posedge wclk / rclk allowed in that file); with
+   MC_ASYNC = 1 the LPDDR5X controller ports of xcry_chip.v use it. The
    other crossings are at the V80 shell (AXI SmartConnect / NoC, fpga/v80_bd.tcl), which are AMD IP.
 3. Yosys: every synthesised module elaborates and maps (synth -flatten) without latches.
 """
@@ -20,7 +22,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = ["fpga/xcry_v80_wrap.v", "xcry_fpga_top.v", "xcry_mc_axi.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v",
        "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v", "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_rope.v",
-       "xcry_nif.v", "xcry_noc.v", "xcry_vpu.v", "xcry_stu.v", "xcry_mbist.v", "xcry_dft.v"]
+       "xcry_nif.v", "xcry_noc.v", "xcry_vpu.v", "xcry_stu.v", "xcry_mbist.v", "xcry_dft.v", "xcry_afifo.v"]
 SIM_ONLY = ["xcry_mc_stub.v"]          # behavioural LPDDR5X controller (the product buys controller + PHY)
 # (top, files, parameters, files read as black boxes). Task 85: the rotation unit (xcry_rope.v, 16 or 32 lanes of
 # FP32 products) does not fit the 16 GB machine when flattened into the DMA, so the DMA is checked with the unit as a
@@ -32,9 +34,12 @@ YOSYS_TOPS = [("xcry_core", ["xcry_core.v", "xcry_drain.v", "xcry_vpu.v", "fp32.
               ("xcry_nif", ["xcry_nif.v"], {}, []),
               ("xcry_noc_router", ["xcry_noc.v"], dict(W=124, X=1, Y=1), []), ("xcry_mc_axi", ["xcry_mc_axi.v"], {}, []),
               ("xcry_host_axil", ["xcry_mc_axi.v"], {}, []),
-              ("xcry_mbist", ["xcry_mbist.v"], dict(DEPTH=16), []), ("xcry_dft_tap", ["xcry_dft.v"], {}, [])]
+              ("xcry_mbist", ["xcry_mbist.v"], dict(DEPTH=16), []), ("xcry_dft_tap", ["xcry_dft.v"], {}, []),
+              ("xcry_afifo", ["xcry_afifo.v", "xcry_dft.v"], dict(W=64, AW=2), [])]
 # P-018: the only events allowed outside posedge clk, and the file they may appear in
 TCK_EVENTS = {"posedge tck or negedge trst_n", "negedge tck or negedge trst_n"}
+# P-019: the write / read clocks of the asynchronous FIFO, the only multi-bit crossing block
+AFIFO_EVENTS = {"posedge wclk", "posedge rclk"}
 # P-018 rule R4: TAP-side signals in xcry_chip.v and the only lines that may name them (TAP instance, synchroniser)
 TAP_SIGNALS = {"j_go": ("xcry_dft_tap", "s_in"), "j_sel": ("xcry_dft_tap", "s_in"), "j_dis": ("xcry_dft_tap", "s_in"),
                "mb_done_t": ("xcry_dft_tap", "s_out"), "mb_fail_t": ("xcry_dft_tap", "s_out"),
@@ -64,7 +69,8 @@ def clocks():
                 if ev in ("*",):
                     continue
                 edges[ev] += 1
-                if ev != "posedge clk" and not (f == "xcry_dft.v" and ev in TCK_EVENTS):
+                if ev != "posedge clk" and not (f == "xcry_dft.v" and ev in TCK_EVENTS) and \
+                        not (f == "xcry_afifo.v" and ev in AFIFO_EVENTS):
                     bad.append(f"{f}:{i}: @({ev})")
     # R4: a TAP-side signal may only appear in the TAP instance or in its synchroniser (a statement spans lines up
     # to its semicolon, so whole statements are checked)
