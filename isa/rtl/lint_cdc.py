@@ -20,14 +20,14 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = ["fpga/xcry_v80_wrap.v", "xcry_fpga_top.v", "xcry_mc_axi.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v",
+SRC = ["fpga/xcry_v80_wrap.v", "xcry_fpga_top.v", "xcry_mc_axi.v", "xcry_chip.v", "xcry_tile.v", "xcry_core.v", "xcry_dec.v",
        "xcry_mxu.v", "xcry_mx.v", "xcry_pe.v", "fp32.v", "xcry_drain.v", "xcry_sram.v", "xcry_dma.v", "xcry_rope.v",
        "xcry_nif.v", "xcry_noc.v", "xcry_vpu.v", "xcry_stu.v", "xcry_mbist.v", "xcry_dft.v", "xcry_afifo.v"]
 SIM_ONLY = ["xcry_mc_stub.v"]          # behavioural LPDDR5X controller (the product buys controller + PHY)
 # (top, files, parameters, files read as black boxes). Task 85: the rotation unit (xcry_rope.v, 16 or 32 lanes of
 # FP32 products) does not fit the 16 GB machine when flattened into the DMA, so the DMA is checked with the unit as a
 # black box and the unit on its own with its FP32 helpers (xcry_drain.v, xcry_vpu.v, checked in xcry_core) as black boxes.
-YOSYS_TOPS = [("xcry_core", ["xcry_core.v", "xcry_drain.v", "xcry_vpu.v", "fp32.v"], dict(IMW=16), []),
+YOSYS_TOPS = [("xcry_core", ["xcry_core.v", "xcry_dec.v", "xcry_drain.v", "xcry_vpu.v", "fp32.v"], dict(IMW=16), []),
               ("xcry_dma", ["xcry_dma.v", "xcry_drain.v", "xcry_vpu.v", "fp32.v"], dict(REV=1), ["xcry_rope.v"]),
               ("xcry_rope", ["xcry_rope.v"], dict(LANES=16, WB=64), ["xcry_drain.v", "xcry_vpu.v"]),
               ("xcry_rope", ["xcry_rope.v"], dict(LANES=32, WB=128), ["xcry_drain.v", "xcry_vpu.v"]),
