@@ -58,6 +58,11 @@ Trajanje testa memorije: ~30 taktova po liniji po pozadini kroz arbitar SRAM-a. 
 = 40.960 linija) to je ~2,5 miliona taktova, ~2,5 ms na 1 GHz, za sva polja istovremeno. Kontroler u proizvodu, na
 makroima, radi ovo brže, ali i ovako je prihvatljivo za test na testeru.
 
+Regresija čipa (`python3 cosim_units.py chip`, 8 programa na 24 polja protiv xcrysim-a): rezultati su identični onima
+pre P-018, bajt po bajt i takt po takt (razlike u SRAM-u kod `matmul_v03`, `gdn_v03`, `attn_decode_v03` i `gdn.s`
+postojale su i pre, nisu od ove izmene). Vrhovi bez JTAG-a (`tb_chip.v`, V80) drže `trst_n = 0`; tada se kontrole
+TAP-a prisilno postavljaju na 0 pre sinhronizatora, pa domen `clk` nikad ne vidi neresetovane flip-flopove TAP-a.
+
 Verilator `--lint-only -Wall` na V80 vrhu: 0 grešaka (novi su samo upozorenja za `scan_en`, `tdo_en` i nepovezan `tdo` na
 FPGA vrhu). Yosys `synth -flatten`: kontroler (DEPTH = 16) 1.785 ćelija, TAP 989, bez lečeva. Poređenja radi, jedno polje
 ima stotine hiljada ćelija, pa je trošak površine zanemarljiv.

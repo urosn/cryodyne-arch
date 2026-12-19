@@ -48,7 +48,10 @@ module xcry_chip #(parameter COLS = 6, parameter ROWS = 4, parameter [63:0] FULL
   wire go_s; wire [4:0] sel_s; wire [NT-1:0] jdis_s;
   xcry_dft_tap #(.NT(NT)) tap (.tck(tck), .tms(tms), .tdi(tdi), .trst_n(trst_n), .tdo(tdo), .tdo_en(tdo_en),
     .mbist_go(j_go), .tile_sel(j_sel), .tile_dis(j_dis), .mb_done(mb_done_t), .mb_fail(mb_fail_t), .mb_addr(mb_addr_t));
-  xcry_sync2 #(.W(1 + 5 + NT)) s_in (.clk(clk), .rst(rst), .d({j_go, j_sel, j_dis}), .q({go_s, sel_s, jdis_s}));
+  // while the TAP is held in reset (trst_n = 0, as on boards and tops without JTAG) its controls are forced to 0
+  // before the synchroniser, so the clk domain never sees TAP flip-flops that have not been reset
+  xcry_sync2 #(.W(1 + 5 + NT)) s_in (.clk(clk), .rst(rst), .d(trst_n ? {j_go, j_sel, j_dis} : {(1 + 5 + NT){1'b0}}),
+    .q({go_s, sel_s, jdis_s}));
   xcry_sync2 #(.W(2 * NT + 36)) s_out (.clk(tck), .rst(1'b0), .d({mb_done, mb_fail, mb_res[sel_s*36 +: 36]}),
     .q({mb_done_t, mb_fail_t, mb_addr_t}));
   reg go_d; always @(posedge clk) go_d <= rst ? 1'b0 : go_s;
